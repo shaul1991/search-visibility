@@ -196,3 +196,33 @@ With `--crawl`, the CLI follows server-rendered `<a href>` links in breadth-firs
 The report lists 4xx and 5xx links with their referring pages, redirect chains of two or more hops and loops, and sitemap URLs unreachable from the start URL. The crawler uses the configured `sitemap`, same-origin declarations in robots.txt, or the root `/sitemap.xml`, in that order. It withholds orphan findings if sitemap collection or traversal is incomplete. With a config file, supply one start URL in `targets`.
 
 The HTML and JSON reports combine start-page technical checks with crawl findings. Broken links cause exit code 1 in `seo-check` and in `search-visibility` when run with `--fail-on-findings`.
+
+## Use the local MCP server
+
+Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newline-delimited JSON-RPC over stdio and returns tool data as JSON in a text content block. Supported MCP revisions are 2025-06-18 and 2025-11-25.
+
+| Tool | Input |
+| --- | --- |
+| `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` |
+| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25) and `expectIndexable` |
+| `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
+| `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |
+
+For Claude Desktop, merge this entry into `claude_desktop_config.json`. For Cursor, use the same entry in `.cursor/mcp.json` and add `"type": "stdio"` to the server object. Use absolute paths to Node and the script from a checkout with MCP support.
+
+```json
+{
+  "mcpServers": {
+    "search-visibility": {
+      "command": "/abs/path/to/node",
+      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
+    }
+  }
+}
+```
+
+Register the same server in Codex.
+
+```sh
+codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang en
+```

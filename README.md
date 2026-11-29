@@ -196,3 +196,33 @@ seo-check https://example.org/ --crawl --json --lang ko
 보고서에는 4xx·5xx 링크와 링크가 있던 페이지, 2홉 이상의 리다이렉트 경로 및 루프, 사이트맵에 있지만 탐색에서 도달하지 못한 URL을 표시합니다. 사이트맵은 설정의 `sitemap`, robots.txt의 동일 출처 선언, 루트의 `/sitemap.xml` 순으로 선택합니다. 사이트맵을 읽지 못했거나 탐색이 불완전하면 고아 페이지 판정을 보류합니다. 크롤링을 설정 파일과 함께 실행할 때는 `targets`에 시작 URL 하나를 지정합니다.
 
 시작 페이지의 기술 진단과 크롤링 결과를 같은 HTML·JSON 보고서에서 확인할 수 있습니다. 깨진 링크는 `seo-check`에서 종료 코드 1, `search-visibility`에서는 `--fail-on-findings`와 함께 사용했을 때 종료 코드 1을 반환합니다.
+
+## 로컬 MCP 서버 사용
+
+Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. 서버는 표준 입출력에서 줄바꿈으로 구분된 JSON-RPC를 처리하고 도구 결과를 텍스트 블록 안의 JSON으로 반환합니다. MCP 2025-06-18과 2025-11-25를 지원합니다.
+
+| 도구 | 입력 |
+| --- | --- |
+| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` |
+| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25) 및 `expectIndexable` |
+| `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
+| `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |
+
+Claude Desktop에서는 `claude_desktop_config.json`에 아래 항목을 추가합니다. Cursor에서는 `.cursor/mcp.json`에 같은 항목을 추가하고 서버 객체에 `"type": "stdio"`를 지정합니다. Node 실행 파일과 MCP를 지원하는 체크아웃의 스크립트에 절대 경로를 지정합니다.
+
+```json
+{
+  "mcpServers": {
+    "search-visibility": {
+      "command": "/abs/path/to/node",
+      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "ko"]
+    }
+  }
+}
+```
+
+Codex에서는 다음 명령으로 같은 서버를 등록합니다.
+
+```sh
+codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang ko
+```

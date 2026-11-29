@@ -2,6 +2,8 @@
 
 ## 미출시
 
+- `search-visibility mcp`로 URL·사이트 감사, 보고서 전후 비교, AI 답변 관측 분석을 한영 stdio MCP 도구로 호출할 수 있습니다.
+
 - `--crawl`과 `--max-pages`로 동일 출처 내부 링크를 탐색하고 깨진 링크, 리다이렉트 체인·루프, 고아 페이지를 한영 CLI·HTML·JSON에 표시합니다.
 - URL 감사에서 루트의 `llms.txt`와 `llms-full.txt`를 검사하고 HTTP 응답, Markdown 구조·크기, 동일 출처 링크 표본을 한영 HTML·JSON과 CLI 진단에 표시합니다.
 - 관측한 AI 답변에서 자사와 경쟁사의 언급률·인용률·SoV를 집계하고 경쟁사만 인용된 질문과 출처를 한영 HTML·JSON 및 전후 비교 보고서에 표시합니다.

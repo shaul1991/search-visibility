@@ -26,3 +26,7 @@ Search Visibility counts each tracked brand at most once per answer in SoV. This
 ## Internal link discovery
 
 Search Visibility adds `--crawl` to cover broken links and redirects addressed by SiteOne Crawler. On Node.js 18+, it follows same-origin HTML anchors, reports broken links and redirect chains or loops, and checks the sitemap for orphan pages. Crawl findings appear alongside technical checks and AI answer observations in Korean and English reports. [Usage](../README.en.md#crawl-internal-links)
+
+## Local MCP tools
+
+Search Visibility adds a Node.js stdio server with no runtime dependencies. It exposes technical URL and sitemap audits, before-and-after report comparisons, and analysis of supplied AI answers and citations. Limelit Open exposes its stored answer measurements via MCP. [Search Visibility configuration](../README.en.md#use-the-local-mcp-server) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)

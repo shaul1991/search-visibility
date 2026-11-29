@@ -24,11 +24,18 @@ test("the npm tarball installs both executable commands outside the checkout", a
     }
     await writeFile(join(cwd, "package.json"), '{"private":true}');
     npm(["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", join(cwd, pack.filename)]);
-    const run = (command, args) => spawnSync(
+    const run = (command, args, input) => spawnSync(
       join(cwd, "node_modules", ".bin", command + (process.platform === "win32" ? ".cmd" : "")),
       args,
-      { cwd, encoding: "utf8", shell: process.platform === "win32" },
+      { cwd, encoding: "utf8", input, shell: process.platform === "win32" },
     );
+    const initialize = {
+      jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "package-test", version: "1" } },
+    };
+    const mcp = run("search-visibility", ["mcp"], JSON.stringify(initialize) + "\n");
+    assert.equal(mcp.status, 0, mcp.stderr);
+    assert.equal(JSON.parse(mcp.stdout).result.serverInfo.version, pack.version);
     const init = run("search-visibility", ["init", "starter.json", "--lang", "en"]);
     assert.equal(init.status, 0, init.stderr);
     assert.equal(JSON.parse(await readFile(join(cwd, "starter.json"), "utf8")).locale, "en");

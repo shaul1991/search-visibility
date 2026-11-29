@@ -85,3 +85,7 @@ Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영�
 ## 내부 링크 탐색
 
 SiteOne Crawler가 제공하는 링크 오류와 리다이렉트 분석을 참고해 Search Visibility에 `--crawl`을 추가했다. Node.js 18+ 환경에서 동일 출처의 HTML 링크를 탐색해 깨진 링크와 체인·루프를 표시하고, 사이트맵과 대조해 고아 페이지를 찾는다. 한국어·영어 보고서에서 시작 페이지의 기술 진단 및 AI 답변 관측과 함께 볼 수 있다. [사용법](../README.md#내부-링크-크롤링)
+
+## 로컬 MCP 도구
+
+Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP 서버를 제공합니다. URL·사이트맵 기술 감사, 전후 보고서 비교, 입력한 AI 답변의 언급·인용 분석을 도구로 호출할 수 있습니다. Limelit Open은 저장한 AI 답변 측정 데이터를 MCP로 조회합니다. [Search Visibility 설정](../README.md#로컬-mcp-서버-사용) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
