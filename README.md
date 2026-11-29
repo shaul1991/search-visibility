@@ -172,3 +172,14 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
 
 `search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 브랜드 설정과 질문 수집 조건은 동일하게 유지하세요.
+
+## `llms.txt` 및 `llms-full.txt` 진단
+
+```bash
+npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com/docs --lang ko --out docs-audit
+npx --yes --package=github:shaul1991/search-visibility seo-check https://example.com/docs --lang ko --json
+```
+
+URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
+
+두 파일은 선택 사항입니다. 일반적인 404·410은 INFO입니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)

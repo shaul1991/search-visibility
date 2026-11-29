@@ -227,6 +227,18 @@ function pageDetails(page) {
     ${results.length ? findingsList(results) : `<p>${t("수집된 진단 항목이 없습니다.", "No checks were collected.")}</p>`}</details>`;
 }
 
+function llmsSection(pages) {
+  const files = pages.flatMap(page => page.llms ?? []);
+  if (!files.length) return "";
+  return `<section aria-labelledby="llms"><h3 id="llms">${t("llms.txt 진단", "llms.txt diagnostics")}</h3>
+    ${files.map(file => `<details open><summary>${html(file.url)} · ${file.status == null ? t("응답 없음", "No response") : `HTTP ${html(file.status)}`}</summary>
+      <p>${html(file.contentType ?? t("Content-Type 없음", "No Content-Type"))}${file.bytes == null ? "" : ` · ${number(file.bytes)} B`}</p>
+      <ul>${file.findings.map(finding => `<li>${html(finding.level)} · ${html(finding.detail)}</li>`).join("")}</ul>
+      ${file.samples.length ? `<p>${t("내부 링크 표본", "Internal link sample")} (${number(file.samples.length)}/${number(file.internalLinkCount)})</p>
+      <ul>${file.samples.map(sample => `<li>${sourceLink(sample.url)} · ${sample.status == null ? html(sample.error) : `HTTP ${html(sample.status)}`}</li>`).join("")}</ul>` : ""}
+    </details>`).join("")}</section>`;
+}
+
 function siteSection(site) {
   const notices = site.warnings ?? [];
   const discoveryErrors = site.discoveryErrors ?? [];
@@ -235,6 +247,7 @@ function siteSection(site) {
     ${site.truncated ? `<p class="note">${t("수집 상한에 도달해 일부 대상만 점검했습니다.", "The collection limit was reached. Only some targets were audited.")}</p>` : ""}
     ${discoveryErrors.length ? `<details><summary>${currentLocale() === "en" ? `Sitemap collection errors: ${number(discoveryErrors.length)}` : `사이트맵 수집 오류 ${discoveryErrors.length}건`}</summary>
       <ul>${discoveryErrors.map((entry) => `<li>${html(entry.target)} · ${html(entry.error)}</li>`).join("")}</ul></details>` : ""}
+    ${llmsSection(site.pages)}
     ${site.pages.length ? `<div class="controls" id="audit-controls" hidden>
       <label>${t("심각도", "Severity")}<select id="audit-severity"><option value="">${t("모든 진단", "All checks")}</option>${[...priorities.keys()].map((level) => `<option>${level}</option>`).join("")}</select></label>
       <label>${t("페이지 정렬", "Page order")}<select id="audit-order"><option value="">${t("점검 순서", "Audit order")}</option><option value="severity">${t("심각도 순", "Highest severity")}</option></select></label>

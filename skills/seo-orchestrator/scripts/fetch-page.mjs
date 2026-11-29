@@ -36,13 +36,13 @@ async function readBytes(response, maxBytes) {
 }
 
 // Keep individual X-Robots-Tag lines. A bot prefix never carries to the next header.
-export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, signal, accept = "text/html,*/*" } = {}) {
+export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, signal, readBody = true, accept = "text/html,*/*" } = {}) {
   const chain = [];
   let current = new URL(url);
   for (let redirects = 0; redirects <= 5; redirects++) {
     if (!["https:", "http:"].includes(current.protocol)) throw new Error(t("HTTP(S) URL만 점검할 수 있습니다.", "Only HTTP(S) URLs can be audited."));
     if (current.username || current.password) throw new Error(t("인증정보가 포함된 URL은 점검할 수 없습니다.", "URLs with credentials cannot be audited."));
-    if (allowedOrigin && current.origin !== allowedOrigin) throw new Error(t("사이트맵과 다른 출처(origin)로 연결되어 요청을 생략했습니다.", "Skipped a request that redirected outside the sitemap origin."));
+    if (allowedOrigin && current.origin !== allowedOrigin) throw new Error(t("허용된 출처(origin)를 벗어나는 요청을 생략했습니다.", "Skipped a request outside the allowed origin."));
     const client = current.protocol === "https:" ? https : http;
     const response = await new Promise((resolve, reject) => {
       const request = client.get(current, {
@@ -62,7 +62,21 @@ export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, s
     for (let i = 0; i < response.rawHeaders.length; i += 2) {
       if (response.rawHeaders[i].toLowerCase() === "x-robots-tag") robotsHeaders.push(response.rawHeaders[i + 1]);
     }
-    return { status, headers: response.headers, robotsHeaders, bytes: await readBytes(response, maxBytes), chain, finalUrl: current.href };
+    const metadata = { status, headers: response.headers, robotsHeaders, chain, finalUrl: current.href };
+    if (!readBody) {
+      response.destroy();
+      return metadata;
+    }
+    try {
+      return { ...metadata, bytes: await readBytes(response, maxBytes) };
+    } catch (error) {
+      error.response = metadata;
+      if (error.code === "ERR_BUFFER_TOO_LARGE") {
+        error.message = t(`압축 해제한 응답이 점검 한도 ${maxBytes}바이트를 넘었습니다.`,
+          `Decompressed response exceeds the ${maxBytes}-byte audit limit.`);
+      }
+      throw error;
+    }
   }
   throw new Error(t("리다이렉트 5회 초과", "More than 5 redirects"));
 }

@@ -10,6 +10,7 @@ import { parseArgs } from "node:util";
 import { isCliEntry } from "./cli-entry.mjs";
 
 import { parseHtml, checkCanonical, httpUrl } from "./html.mjs";
+import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
 import { indexingRules, reportIndexing } from "./indexing.mjs";
 
@@ -404,10 +405,10 @@ async function checkRobots(url, add, pageNoindex = false, expectIndexable = fals
   } catch (e) { add("WARN", t("공통", "General"), "robots.txt", (currentLocale() === "en" ? `Fetch failed: ${String(e.message).slice(0, 80)}` : `가져오기 실패: ${String(e.message).slice(0, 80)}`), "google-search"); }
 }
 
-export async function run(target, { expectIndexable = false, network } = {}) {
+export async function run(target, { expectIndexable = false, network, llmsByOrigin = new Map() } = {}) {
   const results = [];
   const add = (level, channel, item, detail, skill) => results.push({ level, channel, item, detail, skill });
-  let html, baseUrl = null, robots, hreflang, status;
+  let html, baseUrl = null, robots, hreflang, status, llms;
   if (/^https?:\/\//i.test(target)) {
     const page = await fetchPage(target, UA, network);
     const { chain, finalUrl } = page;
@@ -429,7 +430,15 @@ export async function run(target, { expectIndexable = false, network } = {}) {
     checkJsonLd(p.jsonLd, add);
     if (ogImage && /^https?:/i.test(ogImage)) await checkImage(ogImage, add, network);
     hreflang = reportHreflang(p, add, baseUrl);
-    robots = await checkRobots(new URL(baseUrl), add, pageNoindex, expectIndexable, network);
+    const final = new URL(baseUrl);
+    robots = await checkRobots(final, add, pageNoindex, expectIndexable, network);
+    if (!llmsByOrigin.has(final.origin)) {
+      llmsByOrigin.set(final.origin, auditLlms(final.origin, UA));
+    }
+    llms = await llmsByOrigin.get(final.origin);
+    for (const file of llms) {
+      for (const { level, detail } of file.findings) add(level, t("AI 검색", "AI search"), file.path, detail, "ai-crawlers");
+    }
   } else {
     html = await readFile(target, "utf8");
     const p = parseHtml(html);
@@ -438,7 +447,7 @@ export async function run(target, { expectIndexable = false, network } = {}) {
     checkJsonLd(p.jsonLd, add);
     add("INFO", t("공통", "General"), t("범위", "Scope"), t("로컬 파일: HTTP 헤더·robots.txt·리다이렉트·이미지 응답은 확인하지 않음", "Local file. HTTP headers, robots.txt, redirects and image responses were skipped"), "seo-orchestrator");
   }
-  return { target, checkedAt: new Date().toISOString(), results, status, hreflang, robots };
+  return { target, checkedAt: new Date().toISOString(), results, status, hreflang, robots, llms };
 }
 
 function toMarkdown({ target, checkedAt, results }) {
