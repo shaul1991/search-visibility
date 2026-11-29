@@ -12,7 +12,7 @@
 | [Ahrefs Brand Radar](https://ahrefs.com/brand-radar) | Offers a provider AI answer index and custom prompts, with brand mentions, citations and competitive visibility. |
 | [Semrush AI Visibility Toolkit](https://www.semrush.com/kb/1607-semrush-ai-visibility-data) | Uses a provider prompt database for competitive research and tracks visibility for custom prompts. |
 | [Elmo](https://www.elmohq.com/features/citation-tracking) | Tracks cited URLs and identifies prompts that cite competitors and omit the tracked brand. |
-| search-visibility v1.1.0 | Uses supplied observations to compute brand mention and citation rates, answer-level SoV, and prompt-level citation gaps locally. Provides HTML and JSON snapshots and comparisons. |
+| search-visibility v1.1.0 | Uses supplied observations to compute brand mention and citation rates, answer-level SoV, and prompt-level citation gaps locally. Adds Wilson 95% intervals for mention and citation rates, with HTML and JSON snapshots and comparisons. |
 
 Search Visibility counts each tracked brand at most once per answer in SoV. This makes the calculation independent of repeated mentions in a single response. See the [configuration and comparison workflow](../README.en.md#compare-ai-answer-visibility-with-competitors).
 

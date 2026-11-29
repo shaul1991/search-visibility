@@ -71,7 +71,7 @@
 | [Elmo](https://www.elmohq.com/features/citation-tracking) | 인용 URL과 경쟁사 인용 중 자사 출처가 빠진 질문을 추적한다. |
 | [Ahrefs Brand Radar](https://ahrefs.com/brand-radar) | 공급자 AI 답변 인덱스와 사용자 지정 프롬프트를 제공하며 브랜드 언급, 인용과 경쟁 노출을 비교합니다. |
 | [Semrush AI Visibility Toolkit](https://www.semrush.com/kb/1607-semrush-ai-visibility-data) | 공급자 프롬프트 데이터베이스로 경쟁사를 조사하고 사용자 지정 질문의 가시성을 추적합니다. |
-| search-visibility v1.1.0 | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. HTML과 JSON으로 전후 비교를 제공한다. |
+| search-visibility v1.1.0 | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. 언급률과 인용률의 Wilson 95% 신뢰구간을 제공하고 HTML·JSON으로 전후 비교를 제공한다. |
 
 Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.
 
