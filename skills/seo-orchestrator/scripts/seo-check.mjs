@@ -203,6 +203,11 @@ export function robotsDecision(txt, agent, path = "/") {
   return { blocked, via };
 }
 
+export function robotsAllowsPath(txt, agent) {
+  const groups = robotsGroups(txt);
+  return path => !decideRobotsPath(groups, agent, normalizeRobotsPath(path)).blocked;
+}
+
 export function robotsBlocksRoot(txt, agent) {
   return robotsDecision(txt, agent).blocked;
 }
@@ -405,12 +410,12 @@ async function checkRobots(url, add, pageNoindex = false, expectIndexable = fals
   } catch (e) { add("WARN", t("공통", "General"), "robots.txt", (currentLocale() === "en" ? `Fetch failed: ${String(e.message).slice(0, 80)}` : `가져오기 실패: ${String(e.message).slice(0, 80)}`), "google-search"); }
 }
 
-export async function run(target, { expectIndexable = false, network, llmsByOrigin = new Map() } = {}) {
+export async function run(target, { expectIndexable = false, network, llmsByOrigin = new Map(), fetchedPage } = {}) {
   const results = [];
   const add = (level, channel, item, detail, skill) => results.push({ level, channel, item, detail, skill });
   let html, baseUrl = null, robots, hreflang, status, llms;
   if (/^https?:\/\//i.test(target)) {
-    const page = await fetchPage(target, UA, network);
+    const page = fetchedPage ?? await fetchPage(target, UA, network);
     const { chain, finalUrl } = page;
     status = page.status;
     baseUrl = finalUrl;
@@ -433,7 +438,7 @@ export async function run(target, { expectIndexable = false, network, llmsByOrig
     const final = new URL(baseUrl);
     robots = await checkRobots(final, add, pageNoindex, expectIndexable, network);
     if (!llmsByOrigin.has(final.origin)) {
-      llmsByOrigin.set(final.origin, auditLlms(final.origin, UA));
+      llmsByOrigin.set(final.origin, auditLlms(final.origin, UA, network));
     }
     llms = await llmsByOrigin.get(final.origin);
     for (const file of llms) {
@@ -479,14 +484,16 @@ async function main() {
     options: {
       lang: { type: "string" },
       json: { type: "boolean" },
+      crawl: { type: "boolean" },
+      "max-pages": { type: "string" },
       "expect-indexable": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   return withLocale(values.lang ?? "ko", async () => {
     const help = t(
-      "사용법: node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable] [--lang en|ko]",
-      "Usage: node scripts/seo-check.mjs <URL | HTML file> [--json] [--expect-indexable] [--lang en|ko]",
+      "사용법: node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable] [--crawl [--max-pages n]] [--lang en|ko]",
+      "Usage: node scripts/seo-check.mjs <URL | HTML file> [--json] [--expect-indexable] [--crawl [--max-pages n]] [--lang en|ko]",
     );
     if (values.help) {
       console.log(help);
@@ -494,9 +501,24 @@ async function main() {
     }
     if (positionals.length !== 1) throw new Error(help);
     try {
-      const report = await run(positionals[0], { expectIndexable: values["expect-indexable"] });
-      console.log(values.json ? JSON.stringify(report, null, 2) : toMarkdown(report));
-      return report.results.some((finding) => finding.level === "FAIL") ? 1 : 0;
+      const { crawlLimit, crawlSite, crawlLines } = await import("./internal-crawl.mjs");
+      const maxPages = crawlLimit(values.crawl, values["max-pages"]);
+      const target = positionals[0];
+      const scope = maxPages === undefined ? null : await crawlSite(target, maxPages);
+      const report = scope && !scope.seedPage
+        ? { target, checkedAt: new Date().toISOString(), results: [] }
+        : await run(target, {
+          expectIndexable: values["expect-indexable"], fetchedPage: scope?.seedPage,
+          network: scope ? { allowedOrigin: scope.origin, allowRequest: scope.allowRequest, maxBytes: 2 * 1024 * 1024, signal: AbortSignal.timeout(5000) } : undefined,
+        });
+      if (scope) report.crawl = scope.report;
+      const markdown = () => [
+        ...(!scope || scope.seedPage ? [toMarkdown(report)] : []),
+        ...(scope ? crawlLines(scope.report) : []),
+      ].join("\n");
+      console.log(values.json ? JSON.stringify(report, null, 2) : markdown());
+      if ((scope?.report.startStatus ?? 0) >= 400 || scope?.report.brokenLinks.length || report.results.some(finding => finding.level === "FAIL")) return 1;
+      return scope && !scope.seedPage ? 2 : 0;
     } catch (error) {
       throw new Error(t("오류: ", "Error: ") + error.message, { cause: error });
     }

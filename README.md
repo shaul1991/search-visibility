@@ -183,3 +183,16 @@ npx --yes --package=github:shaul1991/search-visibility seo-check https://example
 URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
 
 두 파일은 선택 사항입니다. 일반적인 404·410은 INFO입니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)
+
+## 내부 링크 크롤링
+
+```sh
+search-visibility https://example.org/ --crawl --max-pages 40 --lang ko
+seo-check https://example.org/ --crawl --json --lang ko
+```
+
+`--crawl`은 시작 URL에서 서버 HTML의 `<a href>`를 너비 우선으로 따라갑니다. 동일 출처에서만 순차 요청하며, 시작 URL과 각 리다이렉트 대상에 `robots.txt` 정책을 적용합니다. `--max-pages`는 시작 URL을 포함한 링크 탐색 상한이며 기본값은 40, 허용 범위는 1~100입니다. 한 링크의 리다이렉트는 최대 5홉까지 따라갑니다.
+
+보고서에는 4xx·5xx 링크와 링크가 있던 페이지, 2홉 이상의 리다이렉트 경로 및 루프, 사이트맵에 있지만 탐색에서 도달하지 못한 URL을 표시합니다. 사이트맵은 설정의 `sitemap`, robots.txt의 동일 출처 선언, 루트의 `/sitemap.xml` 순으로 선택합니다. 사이트맵을 읽지 못했거나 탐색이 불완전하면 고아 페이지 판정을 보류합니다. 크롤링을 설정 파일과 함께 실행할 때는 `targets`에 시작 URL 하나를 지정합니다.
+
+시작 페이지의 기술 진단과 크롤링 결과를 같은 HTML·JSON 보고서에서 확인할 수 있습니다. 깨진 링크는 `seo-check`에서 종료 코드 1, `search-visibility`에서는 `--fail-on-findings`와 함께 사용했을 때 종료 코드 1을 반환합니다.

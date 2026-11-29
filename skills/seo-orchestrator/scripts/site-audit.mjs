@@ -74,7 +74,7 @@ function parseSitemap(xml) {
   return { type, locations };
 }
 
-async function discover(roots, selected, report) {
+async function discover(roots, selected, report, { allowRequest, signal, optionalMissing } = {}) {
   const queue = roots.slice(0, MAX_SITEMAPS).map(url => url.href);
   const seen = new Set(queue);
   let skipped = 0, cappedSitemaps = roots.length > MAX_SITEMAPS;
@@ -87,8 +87,9 @@ async function discover(roots, selected, report) {
     const origin = new URL(target).origin;
     try {
       const res = await fetchResource(target, UA, {
-        allowedOrigin: origin, maxBytes: SITEMAP_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS), accept: "application/xml,text/xml,*/*",
+        allowedOrigin: origin, maxBytes: SITEMAP_BYTES, allowRequest, signal: signal ?? AbortSignal.timeout(TIMEOUT_MS), accept: "application/xml,text/xml,*/*",
       });
+      if (optionalMissing && target === roots[0].href && res.chain.length === 1 && [404, 410].includes(res.status)) continue;
       if (res.status !== 200) throw new Error((currentLocale() === "en" ? `Sitemap HTTP ${res.status}` : `사이트맵 HTTP ${res.status}`));
       // .xml.gz files may also be served without a Content-Encoding header.
       const bytes = res.bytes[0] === 0x1f && res.bytes[1] === 0x8b ? gunzipSync(res.bytes, { maxOutputLength: SITEMAP_BYTES }) : res.bytes;
@@ -120,15 +121,22 @@ async function discover(roots, selected, report) {
   }
 }
 
-export async function auditSite({ targets = [], sitemap, baseDir = process.cwd(), limit = 25, expectIndexable = false } = {}) {
+export async function discoverCrawlSitemaps(roots, options) {
+  const selected = new Map();
+  const report = { limit: 1000, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
+  await discover(roots, selected, report, options);
+  return { ...report, urls: [...selected.keys()] };
+}
+
+export async function auditSite({ targets = [], sitemap, baseDir = process.cwd(), limit = 25, expectIndexable = false, crawlScope } = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error(t("limit은 1~100 사이 정수여야 합니다.", "limit must be an integer from 1 to 100."));
   if (!Array.isArray(targets)) throw new Error(t("targets는 URL 또는 로컬 HTML 경로의 배열이어야 합니다.", "targets must be an array of URLs or local HTML paths."));
   if (typeof baseDir !== "string" || !baseDir) throw new Error(t("baseDir에는 디렉터리 경로를 지정하세요.", "baseDir must be a directory path."));
   if (typeof expectIndexable !== "boolean") throw new Error(t("expectIndexable은 true 또는 false여야 합니다.", "expectIndexable must be true or false."));
-  const root = sitemap === undefined ? null : webUrl(sitemap);
+  const root = !crawlScope && sitemap !== undefined ? webUrl(sitemap) : null;
   const selected = new Map();
   const report = { pages: [], limit, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
-  for (const input of targets) {
+  for (const input of (crawlScope && !crawlScope.seedPage ? [] : targets)) {
     if (typeof input !== "string" || !input.trim()) throw new Error(t("targets 항목에 빈 값이 있습니다.", "targets contains an empty entry."));
     const target = input.trim();
     const windowsDrive = /^[a-z]:[\\/]/i.test(target);
@@ -161,8 +169,8 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
         const file = await stat(source);
         if (!file.isFile() || file.size > PAGE_BYTES) throw new Error((currentLocale() === "en" ? `Local HTML must be a regular file of at most ${PAGE_BYTES} bytes.` : `로컬 HTML은 ${PAGE_BYTES}바이트 이하의 일반 파일이어야 합니다.`));
       }
-      const network = { allowedOrigin, maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) };
-      const page = await run(source, { expectIndexable, network, llmsByOrigin });
+      const network = { allowedOrigin: crawlScope?.origin ?? allowedOrigin, allowRequest: crawlScope?.allowRequest, maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) };
+      const page = await run(source, { expectIndexable, network, llmsByOrigin, fetchedPage: crawlScope?.seedPage });
       return { ...page, target };
     } catch (error) {
       return { target, results: [], error: error.message };
@@ -170,7 +178,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
   }
   if (root) {
     await discover([root], selected, report);
-  } else {
+  } else if (!crawlScope) {
     await auditSelected();
     const roots = new Map();
     for (const page of audited.values()) {

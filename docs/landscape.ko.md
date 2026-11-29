@@ -81,3 +81,7 @@ Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영�
 | search-visibility (v1.1.0 예정) | 두 루트 파일의 HTTP·미디어 유형·Markdown·크기를 확인하고 동일 출처 링크 표본의 응답을 한영 HTML·JSON에 기록합니다. |
 
 [자동 감사 사용법](../README.md#llmstxt-및-llms-fulltxt-진단)
+
+## 내부 링크 탐색
+
+SiteOne Crawler가 제공하는 링크 오류와 리다이렉트 분석을 참고해 Search Visibility에 `--crawl`을 추가했다. Node.js 18+ 환경에서 동일 출처의 HTML 링크를 탐색해 깨진 링크와 체인·루프를 표시하고, 사이트맵과 대조해 고아 페이지를 찾는다. 한국어·영어 보고서에서 시작 페이지의 기술 진단 및 AI 답변 관측과 함께 볼 수 있다. [사용법](../README.md#내부-링크-크롤링)

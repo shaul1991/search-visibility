@@ -36,13 +36,14 @@ async function readBytes(response, maxBytes) {
 }
 
 // Keep individual X-Robots-Tag lines. A bot prefix never carries to the next header.
-export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, signal, readBody = true, accept = "text/html,*/*" } = {}) {
+export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, signal, readBody = true, followRedirects = true, allowRequest, accept = "text/html,*/*" } = {}) {
   const chain = [];
   let current = new URL(url);
   for (let redirects = 0; redirects <= 5; redirects++) {
     if (!["https:", "http:"].includes(current.protocol)) throw new Error(t("HTTP(S) URL만 점검할 수 있습니다.", "Only HTTP(S) URLs can be audited."));
     if (current.username || current.password) throw new Error(t("인증정보가 포함된 URL은 점검할 수 없습니다.", "URLs with credentials cannot be audited."));
     if (allowedOrigin && current.origin !== allowedOrigin) throw new Error(t("허용된 출처(origin)를 벗어나는 요청을 생략했습니다.", "Skipped a request outside the allowed origin."));
+    if (allowRequest && !allowRequest(current)) throw new Error(t("robots.txt 규칙으로 요청을 생략했습니다.", "Request skipped by robots.txt policy."));
     const client = current.protocol === "https:" ? https : http;
     const response = await new Promise((resolve, reject) => {
       const request = client.get(current, {
@@ -53,7 +54,7 @@ export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, s
     });
     const status = response.statusCode;
     chain.push({ url: current.href, status });
-    if (status >= 300 && status < 400 && response.headers.location) {
+    if (followRedirects && status >= 300 && status < 400 && response.headers.location) {
       response.destroy();
       current = new URL(response.headers.location, current);
       continue;
@@ -63,7 +64,7 @@ export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, s
       if (response.rawHeaders[i].toLowerCase() === "x-robots-tag") robotsHeaders.push(response.rawHeaders[i + 1]);
     }
     const metadata = { status, headers: response.headers, robotsHeaders, chain, finalUrl: current.href };
-    if (!readBody) {
+    if (!(typeof readBody === "function" ? readBody(metadata) : readBody)) {
       response.destroy();
       return metadata;
     }
