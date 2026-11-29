@@ -30,3 +30,13 @@ Search Visibility adds `--crawl` to cover broken links and redirects addressed b
 ## Local MCP tools
 
 Search Visibility adds a Node.js stdio server with no runtime dependencies. It exposes technical URL and sitemap audits, before-and-after report comparisons, and analysis of supplied AI answers and citations. Limelit Open exposes its stored answer measurements via MCP. [Search Visibility configuration](../README.en.md#use-the-local-mcp-server) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
+
+## AI referral traffic
+
+| Tool | Referral workflow |
+| --- | --- |
+| [GEOInflow](https://github.com/yaojingang/GEOInflow/blob/7007a2f533e689031b1ebddfe88e80daa005e330/README.md) | Collects website visits, AI referrers and crawler logs through site-side tracking. |
+| [Profound Agent Analytics](https://www.tryprofound.com/blog/introducing-agent-analytics-nodes-for-profound-agents) | Tracks human referrals through its connected analytics and breaks them down by page or source. |
+| search-visibility (upcoming v1.1.0) | Imports existing GA4 exports and access logs locally. Reports engine and landing page counts beside supplied citation observations in HTML and JSON. |
+
+[Import AI referral data](../README.en.md#analyze-ai-referrals)

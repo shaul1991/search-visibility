@@ -37,6 +37,21 @@ npx --yes --package=github:shaul1991/search-visibility seo-check https://example
 
 To see the output without auditing your site, download and open the [sample HTML report with synthetic data](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html).
 
+## Analyze AI referrals
+
+Add **Session source / medium** as a secondary dimension to the GA4 Landing page report and export it as CSV. Include **Sessions**, **Views**, or both. A landing page column adds the per-engine landing page breakdown. [GA4 landing page report](https://support.google.com/analytics/answer/12931766?hl=en)
+
+```bash
+search-visibility site.config.json --ai-referrals ./ga4.csv --lang en
+search-visibility https://example.org/ --ai-referrals ./access.log --lang en
+search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
+```
+
+- Use `"aiReferrals": "./ga4.csv"` in a config to resolve the path relative to that file. The CLI option overrides it and resolves paths from the working directory.
+- The parser accepts UTF-8 BOM, comma or semicolon delimiters, and Korean, English, or Japanese headers. It groups both ChatGPT hosts and counts Perplexity, Gemini, Claude, Copilot, You.com, and Phind separately.
+- For access CSV, supply `Referrer,Path`. Optional `Method,Status` columns filter for `GET` and 2xx respectively. Apache/Nginx Combined Log counts successful GETs. Raw referral request counts can include bots and resource requests. Supply CSV metrics for measured sessions and views.
+- HTML shows referrals alongside the owned-source citation rate for matching engine names. Align the measurement windows before comparing them. The data cannot attribute individual visits to specific answers. Reports retain landing paths and query strings.
+
 ## Features
 
 | Feature | What you can check |

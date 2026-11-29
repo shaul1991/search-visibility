@@ -37,6 +37,21 @@ npx --yes --package=github:shaul1991/search-visibility seo-check https://example
 
 사이트 없이 결과를 살펴보려면 [합성 샘플 HTML 보고서](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html)를 다운로드해 여세요.
 
+## AI 유입 분석
+
+GA4 방문 페이지 보고서에 **세션 소스 / 매체**를 보조 측정기준으로 추가하고 CSV를 내보냅니다. **세션**과 **조회수**는 내보내기에 포함된 지표를 각각 집계합니다. 방문 페이지 열이 있으면 엔진별 랜딩 페이지도 표시합니다. [GA4 방문 페이지 보고서](https://support.google.com/analytics/answer/12931766)
+
+```bash
+search-visibility site.config.json --ai-referrals ./ga4.csv --lang ko
+search-visibility https://example.org/ --ai-referrals ./access.log --lang ko
+search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
+```
+
+- 설정의 `"aiReferrals": "./ga4.csv"`는 설정 파일 기준으로 해석합니다. CLI 옵션이 우선하며 현재 작업 디렉터리를 기준으로 해석합니다.
+- UTF-8 BOM, 쉼표·세미콜론 구분자, 한·영·일 헤더를 지원합니다. ChatGPT의 두 호스트는 합산하고 Perplexity, Gemini, Claude, Copilot, You.com, Phind는 각각 집계합니다.
+- 서버 CSV에는 `Referrer,Path`를 넣습니다. 선택적 `Method,Status`가 있으면 각각 `GET`과 2xx로 제한합니다. Apache/Nginx Combined Log는 성공한 GET만 집계합니다. 원시 로그에서 얻은 유입 요청 수에는 봇이나 리소스 요청이 포함될 수 있으며, 실제 세션·조회수는 해당 지표를 담은 CSV가 있어야 표시됩니다.
+- HTML은 이름이 일치하는 엔진의 소유 출처 인용률과 유입을 함께 표시합니다. 관측과 유입의 기간은 입력에서 맞춰야 하며, 개별 방문을 특정 답변에 귀속할 수 없습니다. 랜딩 경로와 쿼리 문자열이 보고서에 남습니다.
+
 ## 주요 기능
 
 | 기능 | 확인할 수 있는 것 |

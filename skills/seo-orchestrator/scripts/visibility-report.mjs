@@ -1,3 +1,4 @@
+import { referralMetric } from "./ai-referrals.mjs";
 import { crawlLines } from "./internal-crawl.mjs";
 import { createHash } from "node:crypto";
 import { currentLocale, t, withLocale } from "./locale.mjs";
@@ -345,11 +346,40 @@ function searchSection(performance) {
     </table></section>`;
 }
 
+function referralSection(referrals, ai) {
+  if (!referrals) return "";
+  const metrics = Object.keys(referrals.totals);
+  const metricHeaders = metrics.map(key => `<th scope="col">${referralMetric(key)}</th>`).join("");
+  const cells = row => metrics.map(key => `<td>${number(row[key])}</td>`).join("");
+  const engineLabel = t("AI 엔진", "AI engine");
+  const citations = t("소유 출처를 인용한 관측 답변", "Observed answers citing owned sources");
+  const observed = new Map(ai.byEngine.map(row => [row.engine.normalize("NFKC").toLowerCase(), row]));
+  const engineRows = referrals.byEngine.map(row => {
+    const observation = observed.get(row.engine.toLowerCase());
+    const citation = observation ? rateCell(observation.citationRate, observation.citations, observation.sampleSize) : "—";
+    return `<tr><th scope="row">${html(row.engine)}</th><td>${citation}</td>${cells(row)}</tr>`;
+  }).join("");
+  const pageRows = referrals.byEngine.flatMap(row => row.landingPages.map(page =>
+    `<tr><th scope="row">${html(page.page)}</th><td>${html(row.engine)}</td>${cells(page)}</tr>`)).join("");
+  const isLog = metrics.includes("requests");
+  const landingLabel = isLog ? t("유입 요청 경로", "Referral request paths") : t("랜딩 페이지", "Landing pages");
+  return `<section aria-labelledby="referrals"><h2 id="referrals">${t("AI 답변 인용과 실제 유입", "AI answer citations and referral traffic")}</h2>
+    <p>${t("같은 이름의 엔진별로 관측한 인용과 유입을 나란히 표시합니다. 개별 답변과 방문의 인과관계는 확인할 수 없습니다.",
+      "Observed citations and traffic are shown together for matching engine names. These data cannot attribute individual visits to specific answers.")}</p>
+    ${isLog ? `<p>${t("로그는 유입 요청 건수를 집계합니다. 세션과 페이지뷰는 측정할 수 없습니다.",
+      "Log counts represent referral requests. Session and pageview counts are unavailable.")}</p>` : ""}
+    <table><thead><tr><th scope="col">${engineLabel}</th><th scope="col">${citations}</th>${metricHeaders}</tr></thead>
+    <tbody>${engineRows}</tbody><tfoot><tr><th scope="row">${t("AI 유입 합계", "Total AI referrals")}</th><td>—</td>${cells(referrals.totals)}</tr></tfoot></table>
+    ${pageRows ? `<table><caption>${landingLabel}</caption><thead><tr><th scope="col">${landingLabel}</th><th scope="col">${engineLabel}</th>${metricHeaders}</tr></thead><tbody>${pageRows}</tbody></table>` :
+      `<p>${t("표시할 유입 경로가 없습니다.", "No referral paths to display.")}</p>`}
+  </section>`;
+}
+
 export function renderReport(report) {
   return withLocale(report.locale ?? "ko", () => renderLocalizedReport(report));
 }
 
-function renderLocalizedReport({ brand, generatedAt, site, ai, searchPerformance, sample = false }) {
+function renderLocalizedReport({ brand, generatedAt, site, ai, searchPerformance, aiReferrals, sample = false }) {
   const failedPages = site.pages.filter((p) => p.error).length;
   const title = t("검색 가시성 보고서", "Search Visibility Report");
   const brandTitle = brand ? `${html(brand)}${t(" ", " · ")}${title}` : title;
@@ -371,7 +401,7 @@ function renderLocalizedReport({ brand, generatedAt, site, ai, searchPerformance
 <body><header><div class="sheet"><div class="product" lang="en">Search Visibility</div><h1>${brandTitle}</h1>
 ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데이터로 생성했습니다.", "This report uses synthetic sample data.")}</p>` : ""}
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
-<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a></nav>
+<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}</nav>
 <section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2><dl class="metrics">
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages)}${t("개", "")}<small>${audited}</small></dd></div>
   <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small></dd></div>
@@ -380,5 +410,5 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>
 <p id="copy-status" role="status" data-copied="${t("요약을 복사했습니다.", "Overview copied.")}" data-manual="${t("선택된 요약을 복사하세요.", "Copy the selected overview.")}"></p>
-</section>${siteSection(site)}${searchSection(searchPerformance)}${observationSection(ai)}${competitionSection(ai.competition)}</main><script>${interactions}</script></body></html>\n`;
+</section>${siteSection(site)}${searchSection(searchPerformance)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
 }
