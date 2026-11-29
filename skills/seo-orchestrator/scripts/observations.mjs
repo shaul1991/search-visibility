@@ -81,18 +81,56 @@ function summarize(records, tracksCitations) {
   };
 }
 
-export function analyzeObservations({ brand, aliases = [], domains = [], ownedUrlPrefixes = [], observations = [] } = {}) {
-  list(observations, "observations");
-  const brandName = brand === undefined && !observations.length ? "" : requiredText(brand, "brand");
-  const names = list(aliases, "aliases").map(name => requiredText(name, "aliases"));
+const brandKey = name => name.normalize("NFKC").toLowerCase();
+
+function brandMatcher({ brand, aliases = [], domains = [], ownedUrlPrefixes = [] }) {
   const terms = new Map();
-  for (const name of [brandName, ...names].filter(Boolean)) {
-    const key = name.normalize("NFKC").toLowerCase();
+  for (const name of [brand, ...list(aliases, "aliases").map(name => requiredText(name, "aliases"))].filter(Boolean)) {
+    const key = brandKey(name);
     if (!terms.has(key)) terms.set(key, { name, pattern: termPattern(name) });
   }
   const hosts = [...new Set(list(domains, "domains").map(canonicalDomain))];
   const prefixes = list(ownedUrlPrefixes, "ownedUrlPrefixes").map(ownedPrefix);
   const tracksCitations = hosts.length > 0 || prefixes.length > 0;
+  const definition = {
+    terms: [...terms.keys()].sort(), hosts: hosts.slice().sort(),
+    prefixes: [...new Set(prefixes.map(({ origin, path }) => origin + path))].sort(),
+  };
+  function match(body, urls) {
+    const matchedTerms = [...terms.values()].filter(({ pattern }) => pattern.test(body)).map(({ name }) => name);
+    const matchedSources = [];
+    for (const url of urls.values()) {
+      const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+      const path = comparablePath(url);
+      const owned = hosts.some(host => hostname === host || hostname.endsWith("." + host)) ||
+        prefixes.some(prefix => url.origin === prefix.origin && (path === prefix.path || path.startsWith(prefix.path + "/")));
+      if (owned) matchedSources.push(url.href);
+    }
+    return { mentioned: matchedTerms.length > 0, matchedTerms,
+      cited: tracksCitations ? matchedSources.length > 0 : null, matchedSources };
+  }
+  return { brand, tracksCitations, definition, match };
+}
+
+export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes, competitors = [], observations = [] } = {}) {
+  list(observations, "observations");
+  list(competitors, "competitors");
+  const brandName = brand === undefined && !observations.length && !competitors.length ? "" : requiredText(brand, "brand");
+  const own = brandMatcher({ brand: brandName, aliases, domains, ownedUrlPrefixes });
+  const seen = new Set([brandKey(brandName)]);
+  const rivals = competitors.map((entry, index) => {
+    const field = `competitors[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(t(`${field}에는 경쟁사 객체를 입력하세요.`, `${field} must be a competitor object.`));
+    }
+    const name = requiredText(entry.brand, field + ".brand");
+    const key = brandKey(name);
+    if (seen.has(key)) throw new Error(t(`중복 브랜드: ${name}`, `Duplicate brand: ${name}`));
+    seen.add(key);
+    return brandMatcher({ ...entry, brand: name });
+  });
+  const rivalRecords = rivals.map(() => []);
+  const citationGaps = [];
   const engines = new Map();
 
   const records = observations.map((row, index) => {
@@ -104,28 +142,25 @@ export function analyzeObservations({ brand, aliases = [], domains = [], ownedUr
     const answer = requiredText(row.answer, field + ".answer").normalize("NFKC");
     // 링크 대상의 호스트·경로에 있는 이름은 답변 본문의 브랜드 언급에서 제외한다.
     const body = answer.replace(/https?:\/\/[^\s<>()\[\]{}]+/giu, " ");
-    const matchedTerms = [...terms.values()].filter(({ pattern }) => pattern.test(body)).map(({ name }) => name);
     const urls = new Map();
     for (const value of list(row.sources, field + ".sources")) {
       const url = parseSource(value, field + ".sources");
       urls.set(url.href, url);
     }
-    const matchedSources = [];
-    for (const url of urls.values()) {
-      const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
-      const path = comparablePath(url);
-      const owned = hosts.some(host => hostname === host || hostname.endsWith("." + host)) ||
-        prefixes.some(prefix => url.origin === prefix.origin && (path === prefix.path || path.startsWith(prefix.path + "/")));
-      if (owned) matchedSources.push(url.href);
-    }
-    const record = {
-      engine, query, observedAt, mentioned: matchedTerms.length > 0, matchedTerms,
-      cited: tracksCitations ? matchedSources.length > 0 : null,
-      matchedSources, sources: [...urls.keys()],
-    };
+    const record = { engine, query, observedAt, ...own.match(body, urls), sources: [...urls.keys()] };
     if (row.evidenceUrl !== undefined) record.evidenceUrl = parseSource(row.evidenceUrl, field + ".evidenceUrl").href;
     for (const name of ["model", "locale"]) {
       if (row[name] !== undefined) record[name] = requiredText(row[name], field + "." + name);
+    }
+    const citedCompetitors = [];
+    rivals.forEach((rival, index) => {
+      const result = rival.match(body, urls);
+      rivalRecords[index].push(result);
+      if (result.cited) citedCompetitors.push({ brand: rival.brand, matchedSources: result.matchedSources });
+    });
+    if (record.cited === false && citedCompetitors.length) {
+      const { engine, query, observedAt, model, locale, evidenceUrl } = record;
+      citationGaps.push({ engine, query, observedAt, model, locale, evidenceUrl, competitors: citedCompetitors });
     }
     const engineKey = engine.normalize("NFKC").toLowerCase();
     if (!engines.has(engineKey)) engines.set(engineKey, []);
@@ -134,7 +169,21 @@ export function analyzeObservations({ brand, aliases = [], domains = [], ownedUr
   });
 
   const byEngine = [...engines.values()].map(rows => ({
-    engine: rows[0].engine, ...summarize(rows, tracksCitations),
+    engine: rows[0].engine, ...summarize(rows, own.tracksCitations),
   }));
-  return { ...summarize(records, tracksCitations), byEngine, records };
+  const summary = summarize(records, own.tracksCitations);
+  const report = { ...summary, byEngine, records };
+  if (rivals.length) {
+    const brands = [summary, ...rivals.map((rival, index) => summarize(rivalRecords[index], rival.tracksCitations))];
+    const totalMentions = brands.reduce((total, row) => total + row.mentions, 0);
+    report.competition = {
+      brands: [own, ...rivals].map(({ brand, definition }, index) => ({
+        brand, own: index === 0, definition, ...brands[index],
+        shareOfVoice: totalMentions ? brands[index].mentions / totalMentions : null,
+      })),
+      citationGaps,
+      tracksCitationGaps: own.tracksCitations && rivals.some(rival => rival.tracksCitations),
+    };
+  }
+  return report;
 }

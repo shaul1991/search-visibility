@@ -92,7 +92,7 @@ npx --yes --package=github:shaul1991/search-visibility seo-check https://example
 | Gemini 웹 앱 출처 관측 | [한국어](docs/gemini-app.ko.md) · [English](docs/gemini-app.en.md) |
 | Bing·Copilot 인용과 콘솔 지표 | [한국어](docs/bing-ai.ko.md) · [English](docs/bing-ai.en.md) |
 | AI 관측 조건과 전후 비교 | [한국어](docs/ai-comparison.ko.md) · [English](docs/ai-comparison.en.md) |
-| 공개 프로젝트 비교 | [한국어](docs/landscape.ko.md) |
+| 공개 프로젝트 비교 | [한국어](docs/landscape.ko.md) · [English](docs/landscape.en.md) |
 
 ## 개별 Agent Skill 설치
 
@@ -148,3 +148,27 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 ## 출처와 라이선스
 
 [공식 정책과 출처 목록](REFERENCES.md) · [MIT 라이선스](LICENSE). Search Visibility는 독립 오픈소스 프로젝트입니다. 플랫폼 정책을 적용할 때는 최신 원문을 확인하세요.
+
+### AI 답변에서 경쟁사 가시성 비교
+
+설정에 자사 `brand`와 `domains` 또는 `ownedUrlPrefixes`, 수집한 `observations`를 입력하세요. 같은 답변에서 경쟁사를 집계하려면 `competitors`를 추가합니다.
+
+```json
+{
+  "brand": "가온",
+  "domains": ["gaon.example"],
+  "observations": "observations.json",
+  "competitors": [
+    {
+      "brand": "노바",
+      "aliases": ["Nova Labs"],
+      "domains": ["nova.example"],
+      "ownedUrlPrefixes": ["https://profiles.example/nova"]
+    }
+  ]
+}
+```
+
+언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
+
+`search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 브랜드 설정과 질문 수집 조건은 동일하게 유지하세요.

@@ -270,6 +270,28 @@ function observationRow(record) {
     ${record.evidenceUrl ? `<p>${t("답변 근거 링크", "Answer evidence")} · ${sourceLink(record.evidenceUrl)}</p>` : ""}</details>`;
 }
 
+export function renderCitationGaps(competition) {
+  if (!competition?.tracksCitationGaps) return `<p>${t("인용 격차를 측정할 소유 출처 설정이 없습니다.", "Citation gaps are unavailable without source ownership settings.")}</p>`;
+  if (!competition.citationGaps.length) return `<p>${t("관측된 인용 격차가 없습니다.", "No citation gaps observed.")}</p>`;
+  return `<ul>${competition.citationGaps.map(gap =>
+    `<li><strong>${html(gap.query)}</strong> · ${html(gap.engine)} · <time>${html(gap.observedAt)}</time>
+    ${[gap.model, gap.locale].filter(Boolean).map(value => " · " + html(value)).join("")}
+    ${gap.evidenceUrl ? sourceLink(gap.evidenceUrl) : ""}
+    <ul>${gap.competitors.map(rival => `<li>${html(rival.brand)} · ${rival.matchedSources.map(sourceLink).join(", ")}</li>`).join("")}</ul></li>`).join("")}</ul>`;
+}
+
+function competitionSection(competition) {
+  if (!competition) return "";
+  return `<section aria-labelledby="competition"><h2 id="competition">${t("경쟁사 가시성", "Competitive visibility")}</h2>
+    <p>${t("SoV는 설정한 전체 브랜드의 언급 건수 중 해당 브랜드의 비중입니다.", "SoV is each brand’s share of mentions across all configured brands.")}</p>
+    <table><caption>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</caption>
+    <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">${t("인용률", "Citation rate")}</th><th scope="col">SoV</th></tr></thead>
+    <tbody>${competition.brands.map(row => `<tr><th scope="row">${html(row.brand)}${row.own ? t(" (자사)", " (own)") : ""}</th>
+      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}</td><td>${rateCell(row.citationRate, row.citations, row.sampleSize)}</td>
+      <td>${row.shareOfVoice === null ? t("측정 안 됨", "Not measured") : rateText(row.shareOfVoice)}</td></tr>`).join("")}</tbody></table>
+    <h3>${t("인용 격차", "Citation Gap")}</h3>${renderCitationGaps(competition)}</section>`;
+}
+
 function observationSection(ai) {
   if (!ai.sampleSize) {
     return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p></section>`;
@@ -342,5 +364,5 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>
 <p id="copy-status" role="status" data-copied="${t("요약을 복사했습니다.", "Overview copied.")}" data-manual="${t("선택된 요약을 복사하세요.", "Copy the selected overview.")}"></p>
-</section>${siteSection(site)}${searchSection(searchPerformance)}${observationSection(ai)}</main><script>${interactions}</script></body></html>\n`;
+</section>${siteSection(site)}${searchSection(searchPerformance)}${observationSection(ai)}${competitionSection(ai.competition)}</main><script>${interactions}</script></body></html>\n`;
 }
