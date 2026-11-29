@@ -2,6 +2,7 @@ import { test } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
+import { analyzeObservations } from "../skills/seo-orchestrator/scripts/observations.mjs";
 
 function emptyReport() {
   return {
@@ -55,6 +56,7 @@ test("report shows denominators, missing configuration, and source evidence", ()
   let html = renderReport(report);
   assert.match(html, /0% \(0\/2\)/);
   assert.match(html, /50% \(1\/2\)/);
+  assert.doesNotMatch(html, /95% 신뢰구간|표본 신뢰도/);
   assert.match(html, /href="https:\/\/brand\.example\/one"[^>]*>[^<]+<\/a> · 소유 출처/);
   assert.match(html, /href="https:\/\/other\.example\/"/);
   report.ai.citationRate = null;
@@ -131,4 +133,26 @@ test("bilingual report exposes severity totals and targeted actions with one CSP
   const hash = createHash("sha256").update(script[1]).digest("base64");
   assert.ok(en.includes(`script-src 'sha256-${hash}'`));
   assert.doesNotMatch(en, /<script[^>]*\bsrc=|script-src[^;]*'unsafe-inline'/);
+});
+
+test("reports show localized Wilson intervals and badges for supplied answers only", () => {
+  const report = emptyReport();
+  report.ai = analyzeObservations({
+    brand: "가온",
+    observations: [{ engine: "Example", query: "Question", answer: "가온", observedAt: "2026-05-01", sources: [] }],
+  });
+  const ko = renderReport(report);
+  const en = renderReport({ ...report, locale: "en" });
+  assert.match(ko, /표본 신뢰도 · 낮음/);
+  assert.match(ko, /95% 신뢰구간 20\.7%–100%/);
+  assert.match(en, /Sample confidence · Low/);
+  assert.match(en, /95% CI 20\.7%–100%/);
+  assert.equal((en.match(/95% CI /g) ?? []).length, 2);
+  assert.doesNotMatch(renderReport({ ...emptyReport(), locale: "en" }), /95% CI|Sample confidence/);
+
+  report.ai = analyzeObservations({
+    brand: "가온", domains: ["example.org"],
+    observations: report.ai.records.map(row => ({ ...row, answer: "가온" })),
+  });
+  assert.match(renderReport({ ...report, locale: "en" }), /0% \(0\/1\)<small>95% CI 0%–79\.3%<\/small>/);
 });

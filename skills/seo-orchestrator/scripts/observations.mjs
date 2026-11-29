@@ -70,12 +70,28 @@ function termPattern(term) {
   return new RegExp(`(?<!${word})${escaped}(?=(?:${particle})?(?!${word}))`, "iu");
 }
 
+function wilsonInterval(successes, sampleSize) {
+  if (!sampleSize) return null;
+  const z = 1.959963984540054;
+  const rate = successes / sampleSize;
+  const adjustment = z ** 2 / sampleSize;
+  const center = (rate + adjustment / 2) / (1 + adjustment);
+  const margin = z * Math.sqrt((rate * (1 - rate) + adjustment / 4) / sampleSize) / (1 + adjustment);
+  return {
+    lower: successes === 0 ? 0 : Math.max(0, center - margin),
+    upper: successes === sampleSize ? 1 : Math.min(1, center + margin),
+  };
+}
+
 function summarize(records, tracksCitations) {
   const sampleSize = records.length;
   const mentions = records.filter(row => row.mentioned).length;
   const citations = records.filter(row => row.cited).length;
   return {
     sampleSize, mentions, citations,
+    sampleConfidence: sampleSize < 30 ? "low" : sampleSize < 100 ? "medium" : "high",
+    mentionInterval: wilsonInterval(mentions, sampleSize),
+    citationInterval: tracksCitations ? wilsonInterval(citations, sampleSize) : null,
     mentionRate: sampleSize ? mentions / sampleSize : null,
     citationRate: sampleSize && tracksCitations ? citations / sampleSize : null,
   };

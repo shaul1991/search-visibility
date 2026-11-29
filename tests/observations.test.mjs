@@ -16,8 +16,12 @@ test("separates mentions from source citations and gives each observed answer on
     { ...sample, engine: "다른 엔진", answer: "C++를 지원합니다.", sources: ["https://example.org/b"] },
     { ...sample, engine: "다른 엔진", answer: "다른 브랜드입니다." },
   ] });
-  const { byEngine, records, ...totals } = result;
+  const { byEngine, records, sampleConfidence, mentionInterval, citationInterval, ...totals } = result;
   assert.deepEqual(totals, { sampleSize: 4, mentions: 2, citations: 2, mentionRate: 0.5, citationRate: 0.5 });
+  assert.equal(sampleConfidence, "low");
+  assert.equal(mentionInterval.lower.toFixed(4), "0.1500");
+  assert.equal(mentionInterval.upper.toFixed(4), "0.8500");
+  assert.deepEqual(citationInterval, mentionInterval);
   assert.deepEqual(byEngine.map(entry => [entry.engine, entry.sampleSize, entry.mentions, entry.citations]), [
     ["ChatGPT", 2, 1, 1], ["다른 엔진", 2, 1, 1],
   ]);
@@ -115,5 +119,28 @@ test("rejects missing evidence, non-HTTP URLs and impossible or ambiguous observ
   assert.throws(() => analyzeObservations({ observations: [sample] }), /brand/);
   for (const domain of ["example.org/path", "*.example.org", "example.org:44", "com", "a..org"]) {
     assert.throws(() => analyzeObservations({ ...config, domains: [domain] }), /domains/);
+  }
+});
+
+test("Wilson intervals cover empty, untracked and boundary outcomes with answer-count confidence", () => {
+  const empty = analyzeObservations(config);
+  assert.equal(empty.mentionInterval, null);
+  assert.equal(empty.citationInterval, null);
+  const result = analyzeObservations({
+    brand: "가온", competitors: [{ brand: "Other", domains: ["other.example"] }],
+    observations: [{ ...sample, answer: "가온", sources: [] }],
+  });
+  assert.equal(result.mentionInterval.upper, 1);
+  assert.equal(result.mentionInterval.lower.toFixed(4), "0.2065");
+  assert.equal(result.citationInterval, null);
+  assert.deepEqual(result.byEngine[0].mentionInterval, result.mentionInterval);
+  assert.equal(result.competition.brands[1].citationInterval.lower, 0);
+  assert.equal(result.competition.brands[1].citationInterval.upper.toFixed(4), "0.7935");
+
+  for (const [size, confidence] of [[29, "low"], [30, "medium"], [99, "medium"], [100, "high"]]) {
+    const observed = analyzeObservations({ ...config, observations: Array(size).fill(sample) });
+    assert.equal(observed.sampleConfidence, confidence);
+    assert.equal(observed.byEngine[0].sampleConfidence, confidence);
+    assert.equal(observed.mentionInterval.lower, 0);
   }
 });

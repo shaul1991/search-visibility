@@ -14,7 +14,7 @@ test("the npm tarball installs both executable commands outside the checkout", a
     const npm = (args, directory = cwd) => execFileSync(
       process.env.npm_execpath ? process.execPath : "npm",
       [...(process.env.npm_execpath ? [process.env.npm_execpath] : []), ...args],
-      { cwd: directory, encoding: "utf8" },
+      { cwd: directory, encoding: "utf8", env: { ...process.env, npm_config_cache: join(cwd, "npm-cache") } },
     );
     const [pack] = JSON.parse(npm(["pack", "--json", "--pack-destination", cwd], root));
     assert.equal(pack.name, "search-visibility");
