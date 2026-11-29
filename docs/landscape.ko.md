@@ -72,3 +72,12 @@
 | search-visibility (미출시) | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. HTML과 JSON으로 전후 비교를 제공한다. |
 
 Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.
+
+## LLM 문서 파일 기술 감사
+
+| 도구 | 진단 범위 |
+| --- | --- |
+| [seo-audit (seo-analysis)](https://github.com/davo20019/seo-analysis) | 두 LLM 문서 파일, 제목·섹션·링크·크기, Markdown 콘텐츠 협상을 검사합니다. |
+| search-visibility (v1.1.0 예정) | 두 루트 파일의 HTTP·미디어 유형·Markdown·크기를 확인하고 동일 출처 링크 표본의 응답을 한영 HTML·JSON에 기록합니다. |
+
+[자동 감사 사용법](../README.md#llmstxt-및-llms-fulltxt-진단)

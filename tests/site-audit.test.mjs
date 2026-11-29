@@ -98,15 +98,15 @@ test("sitemap document budget includes the index itself", async (t) => {
   assert.ok(report.warnings.some(w => w.includes("10개 문서")));
 });
 
-test("sitemap-derived pages restrict auxiliary robots and social preview redirects to the site", async (t) => {
+test("sitemap-derived pages restrict auxiliary robots, social preview and llms.txt redirects to the site", async (t) => {
   const { origin } = await startHttpFixture(t, (url) => {
     if (url.pathname === "/map") return { body: `<urlset>${loc("url", url.origin + "/page")}</urlset>` };
     if (url.pathname === "/page") return { body: `<html><head><meta property="og:image" content="${url.origin}/img"></head></html>` };
     return { status: 302, headers: { location: "https://example.invalid/resource" } };
   });
   const report = await auditSite({ sitemap: origin + "/map" });
-  const skipped = report.pages[0].results.filter(r => r.detail.includes("다른 출처"));
-  assert.deepEqual(skipped.map(r => r.item), ["og:image 응답", "robots.txt"]);
+  const skipped = report.pages[0].results.filter(r => r.detail.includes("허용된 출처"));
+  assert.deepEqual(skipped.map(r => r.item), ["og:image 응답", "robots.txt", "/llms.txt", "/llms-full.txt"]);
 });
 
 test("robots sitemap discovery stays on the final origin and checks audited language variants", async (t) => {

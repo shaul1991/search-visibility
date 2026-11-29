@@ -13,3 +13,12 @@
 | search-visibility (upcoming) | Uses supplied observations to compute brand mention and citation rates, answer-level SoV, and prompt-level citation gaps locally. Provides HTML and JSON snapshots and comparisons. |
 
 Search Visibility counts each tracked brand at most once per answer in SoV. This makes the calculation independent of repeated mentions in a single response. See the [configuration and comparison workflow](../README.en.md#compare-ai-answer-visibility-with-competitors).
+
+## Technical audit of LLM documentation files
+
+| Tool | Audit coverage |
+| --- | --- |
+| [seo-audit (seo-analysis)](https://github.com/davo20019/seo-analysis) | Checks both LLM documentation files, headings, sections, links, size, and Markdown content negotiation. |
+| search-visibility (upcoming v1.1.0) | Checks both root files for HTTP status, media type, Markdown structure and size. Records same-origin link sample responses in bilingual HTML and JSON. |
+
+[Run the automatic audit](../README.en.md#audit-llmstxt-and-llms-fulltxt)

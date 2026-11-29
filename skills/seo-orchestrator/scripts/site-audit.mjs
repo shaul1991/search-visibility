@@ -140,6 +140,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
     else selected.set(source, { target: hasScheme ? source : target, local: !hasScheme });
   }
   const audited = new Map();
+  const llmsByOrigin = new Map();
   async function auditSelected() {
     const pending = [...selected].filter(([source]) => !audited.has(source));
     const pages = new Array(pending.length);
@@ -161,7 +162,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
         if (!file.isFile() || file.size > PAGE_BYTES) throw new Error((currentLocale() === "en" ? `Local HTML must be a regular file of at most ${PAGE_BYTES} bytes.` : `로컬 HTML은 ${PAGE_BYTES}바이트 이하의 일반 파일이어야 합니다.`));
       }
       const network = { allowedOrigin, maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) };
-      const page = await run(source, { expectIndexable, network });
+      const page = await run(source, { expectIndexable, network, llmsByOrigin });
       return { ...page, target };
     } catch (error) {
       return { target, results: [], error: error.message };
@@ -186,6 +187,17 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
   if (root && !selected.size && !report.discoveryErrors.length) report.warnings.push(t("사이트맵에서 점검할 페이지를 찾지 못했습니다.", "The sitemap contained no pages to audit."));
   await auditSelected();
   report.pages = [...audited.values()];
+  const seenLlms = new Set();
+  for (const page of report.pages) {
+    if (!page.llms) continue;
+    if (seenLlms.has(page.llms)) {
+      const paths = new Set(page.llms.map(file => file.path));
+      page.results = page.results.filter(finding => !paths.has(finding.item));
+      delete page.llms;
+    } else {
+      seenLlms.add(page.llms);
+    }
+  }
   checkReciprocity(report.pages);
   return report;
 }
