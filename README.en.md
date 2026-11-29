@@ -199,7 +199,7 @@ The HTML and JSON reports combine start-page technical checks with crawl finding
 
 ## Use the local MCP server
 
-Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newline-delimited JSON-RPC over stdio and returns tool data as JSON in a text content block.
+Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newline-delimited JSON-RPC over stdio and returns tool data as JSON in a text content block. Supported MCP revisions are 2025-06-18 and 2025-11-25.
 
 | Tool | Input |
 | --- | --- |

@@ -109,7 +109,7 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
   const afterPath = join(dir, "after");
   await execute(origin, "--lang", "ko", "--out", beforePath, "--crawl");
   const rpc = client(t, "en");
-  assert.equal(await rpc.initialize("2024-11-05"), "2024-11-05");
+  assert.equal(await rpc.initialize("2025-06-18"), "2025-06-18");
   const page = await rpc.result("audit_url", { url: origin, expectIndexable: true });
   assert.equal(page.status, 200);
   assert.ok(page.results.some(row => row.level === "FAIL" && /noindex/i.test(row.detail)));

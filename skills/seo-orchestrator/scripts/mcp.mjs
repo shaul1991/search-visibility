@@ -7,7 +7,7 @@ import { run } from "./seo-check.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { compareReports } from "./visibility-comparison.mjs";
 
-const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const versions = ["2025-11-25", "2025-06-18"];
 const object = { type: "object" };
 const string = { type: "string" };
 const url = { type: "string", pattern: "^https?://", format: "uri" };
