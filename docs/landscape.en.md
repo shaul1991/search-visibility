@@ -22,3 +22,7 @@ Search Visibility counts each tracked brand at most once per answer in SoV. This
 | search-visibility (upcoming v1.1.0) | Checks both root files for HTTP status, media type, Markdown structure and size. Records same-origin link sample responses in bilingual HTML and JSON. |
 
 [Run the automatic audit](../README.en.md#audit-llmstxt-and-llms-fulltxt)
+
+## Internal link discovery
+
+Search Visibility adds `--crawl` to cover broken links and redirects addressed by SiteOne Crawler. On Node.js 18+, it follows same-origin HTML anchors, reports broken links and redirect chains or loops, and checks the sitemap for orphan pages. Crawl findings appear alongside technical checks and AI answer observations in Korean and English reports. [Usage](../README.en.md#crawl-internal-links)

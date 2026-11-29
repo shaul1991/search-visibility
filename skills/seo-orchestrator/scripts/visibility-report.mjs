@@ -1,3 +1,4 @@
+import { crawlLines } from "./internal-crawl.mjs";
 import { createHash } from "node:crypto";
 import { currentLocale, t, withLocale } from "./locale.mjs";
 
@@ -247,6 +248,8 @@ function siteSection(site) {
     ${site.truncated ? `<p class="note">${t("수집 상한에 도달해 일부 대상만 점검했습니다.", "The collection limit was reached. Only some targets were audited.")}</p>` : ""}
     ${discoveryErrors.length ? `<details><summary>${currentLocale() === "en" ? `Sitemap collection errors: ${number(discoveryErrors.length)}` : `사이트맵 수집 오류 ${discoveryErrors.length}건`}</summary>
       <ul>${discoveryErrors.map((entry) => `<li>${html(entry.target)} · ${html(entry.error)}</li>`).join("")}</ul></details>` : ""}
+    ${site.crawl ? `<section aria-labelledby="crawl"><h3 id="crawl">${t("내부 링크 크롤링", "Internal link crawl")}</h3>
+      <ul>${crawlLines(site.crawl).map(line => `<li>${html(line)}</li>`).join("")}</ul></section>` : ""}
     ${llmsSection(site.pages)}
     ${site.pages.length ? `<div class="controls" id="audit-controls" hidden>
       <label>${t("심각도", "Severity")}<select id="audit-severity"><option value="">${t("모든 진단", "All checks")}</option>${[...priorities.keys()].map((level) => `<option>${level}</option>`).join("")}</select></label>

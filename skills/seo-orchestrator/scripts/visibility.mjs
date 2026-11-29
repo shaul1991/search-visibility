@@ -6,20 +6,21 @@ import { isCliEntry } from "./cli-entry.mjs";
 import { parseArgs } from "node:util";
 import { analyzeObservations } from "./observations.mjs";
 import { parseSearchPerformance } from "./search-performance.mjs";
+import { crawlLimit, crawlLines, crawlSite } from "./internal-crawl.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { compareReports, renderComparison } from "./visibility-comparison.mjs";
 import { renderReport } from "./visibility-report.mjs";
 
-const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--lang en|ko]
-       node visibility.mjs --url <URL> [--out <new folder>] [--fail-on-findings] [--lang en|ko]
+const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--lang en|ko]
+       node visibility.mjs --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--lang en|ko]
        node visibility.mjs init [config.json] [--lang en|ko]
        node visibility.mjs compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
 Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json by default.
 Relative input paths are resolved from the config file. Writes report.json and index.html.
 Language: --lang overrides config locale. The default is ko.
 The default output is a new folder under visibility-reports/ in the current directory.
-Exit codes: 0 completed, 1 FAIL found with --fail-on-findings, 2 input, collection or write error.` : `사용법: node visibility.mjs <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--lang en|ko]
-        node visibility.mjs --url <URL> [--out <새 폴더>] [--fail-on-findings] [--lang en|ko]
+Exit codes: 0 completed, 1 FAIL found with --fail-on-findings, 2 input, collection or write error.` : `사용법: node visibility.mjs <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--lang en|ko]
+        node visibility.mjs --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--lang en|ko]
         node visibility.mjs init [설정.json] [--lang en|ko]
         node visibility.mjs compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
 HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. init의 기본 파일은 visibility.config.json입니다.
@@ -42,16 +43,16 @@ async function readJson(file) {
   catch (error) { throw new Error((currentLocale() === "en" ? `Invalid JSON (${file}): ${error.message}` : `JSON 형식 오류 (${file}): ${error.message}`)); }
 }
 
-export async function collectReport(configFile, { lang } = {}) {
+export async function collectReport(configFile, { lang, maxPages } = {}) {
   return withLocale(lang ?? "ko", async () => {
     const config = await readJson(configFile);
     if (config && Object.hasOwn(config, "locale")) validateLocale(config.locale);
     const locale = lang ?? config?.locale ?? "ko";
-    return withLocale(locale, () => collectConfig(config, dirname(resolve(configFile)), locale));
+    return withLocale(locale, () => collectConfig(config, dirname(resolve(configFile)), locale, maxPages));
   });
 }
 
-async function collectConfig(config, baseDir, locale) {
+async function collectConfig(config, baseDir, locale, maxPages) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
   const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "observations", "searchConsole", "sample", "locale"]);
   for (const key of Object.keys(config)) {
@@ -69,8 +70,13 @@ async function collectConfig(config, baseDir, locale) {
     if (typeof config.searchConsole !== "string" || !config.searchConsole.trim()) throw new Error(t("searchConsole에는 CSV 파일 경로가 필요합니다.", "searchConsole must be a CSV file path."));
     searchPerformance = parseSearchPerformance(await readText(resolve(baseDir, config.searchConsole)));
   }
-  const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, baseDir});
-  if (!site.pages.length && !config.sitemap && !ai.sampleSize && !searchPerformance) {
+  if (maxPages !== undefined && (!Array.isArray(config.targets) || config.targets.length !== 1)) {
+    throw new Error(t("--crawl에는 targets에 시작 URL 하나가 필요합니다.", "--crawl requires one start URL in targets."));
+  }
+  const crawlScope = maxPages === undefined ? undefined : await crawlSite(config.targets[0], maxPages, { sitemap: config.sitemap });
+  const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, baseDir, crawlScope});
+  if (crawlScope) site.crawl = crawlScope.report;
+  if (!site.pages.length && !site.crawl && !config.sitemap && !ai.sampleSize && !searchPerformance) {
     throw new Error(t("targets, sitemap, observations 또는 searchConsole 중 점검할 자료를 지정하세요.", "Specify at least one input: targets, sitemap, observations or searchConsole."));
   }
   return {schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai};
@@ -125,7 +131,7 @@ async function initConfig(file) {
 
 async function main() {
   const {values, positionals, tokens} = parseArgs({allowPositionals:true, tokens:true, options:{
-    out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"}, help:{type:"boolean", short:"h"},
+    crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"}, help:{type:"boolean", short:"h"},
   }});
   return withLocale(values.lang ?? "ko", async () => {
     if (values.help) {
@@ -136,9 +142,10 @@ async function main() {
     if (urlOptions.length > 1) {
       throw new Error(t("--url은 한 번만 지정하세요.", "Specify --url only once."));
     }
+    const maxPages = crawlLimit(values.crawl, values["max-pages"]);
     const [input, configPath] = positionals;
     if (input === "compare") {
-      if (positionals.length !== 3 || values.url !== undefined || values["fail-on-findings"] !== undefined) {
+      if (positionals.length !== 3 || values.url !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined) {
         throw new Error(help());
       }
       const [before, after] = await Promise.all(positionals.slice(1).map(readJson));
@@ -149,7 +156,7 @@ async function main() {
       return 0;
     }
     if (input === "init") {
-      if (positionals.length > 2 || values.url !== undefined || values.out !== undefined || values["fail-on-findings"] !== undefined) {
+      if (positionals.length > 2 || values.url !== undefined || values.out !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined) {
         throw new Error(help());
       }
       return initConfig(configPath ?? "visibility.config.json");
@@ -162,8 +169,8 @@ async function main() {
       throw new Error(t("HTTP(S) 절대 URL을 입력하세요.", "Enter an absolute HTTP(S) URL."));
     }
     const report = url === undefined
-      ? await collectReport(input, {lang: values.lang})
-      : await collectConfig({targets: [url], expectIndexable: true}, process.cwd(), currentLocale());
+      ? await collectReport(input, {lang: values.lang, maxPages})
+      : await collectConfig({targets: [url], expectIndexable: true}, process.cwd(), currentLocale(), maxPages);
     return withLocale(report.locale, () => writeAndSummarize(report, values));
   });
 }
@@ -180,8 +187,12 @@ async function writeAndSummarize(report, values) {
   console.log(`${sample}${summary}
 HTML ${join(target, "index.html")}
 JSON ${join(target, "report.json")}`);
+  if (report.site.crawl) console.log(crawlLines(report.site.crawl).join("\n"));
   if (report.site.discoveryErrors.length || report.site.pages.some(page => page.error)) return 2;
-  const failed = report.site.pages.some(page => page.results.some(finding => finding.level === "FAIL"));
+  const crawl = report.site.crawl;
+  const failed = report.site.pages.some(page => page.results.some(finding => finding.level === "FAIL")) ||
+    (crawl?.brokenLinks.length ?? 0) > 0 || (crawl?.startStatus ?? 0) >= 400;
+  if (crawl && !pages.length && !failed) return 2;
   return values["fail-on-findings"] && failed ? 1 : 0;
 }
 

@@ -183,3 +183,16 @@ npx --yes --package=github:shaul1991/search-visibility seo-check https://example
 Auditing a URL automatically checks both files at the root of its final origin. **llms.txt diagnostics** in HTML and the `llms` array in JSON show HTTP status, media type, download size, Markdown title and summary checks, and sampled internal links. Site reports audit each origin once. HTTP diagnostics are skipped for local HTML files.
 
 Both files are optional. Ordinary 404 and 410 responses are informational. A missing index alongside a published full file, an incorrect media type, an HTML error page, or broken Markdown links generates a warning. Each file is sampled for its first five distinct same-origin links. Recommended sizes are 64 KiB and 1 MiB respectively, with a 2 MiB read limit per file. [llms.txt proposal](https://llmstxt.org/)
+
+## Crawl internal links
+
+```sh
+search-visibility https://example.org/ --crawl --max-pages 40 --lang en
+seo-check https://example.org/ --crawl --json --lang en
+```
+
+With `--crawl`, the CLI follows server-rendered `<a href>` links in breadth-first order from the start URL. It makes sequential, same-origin requests and applies `robots.txt` to the start URL and each redirect destination. `--max-pages` limits link traversal including the start URL, defaults to 40, and accepts 1–100. The crawler follows up to five redirect hops per link.
+
+The report lists 4xx and 5xx links with their referring pages, redirect chains of two or more hops and loops, and sitemap URLs unreachable from the start URL. The crawler uses the configured `sitemap`, same-origin declarations in robots.txt, or the root `/sitemap.xml`, in that order. It withholds orphan findings if sitemap collection or traversal is incomplete. With a config file, supply one start URL in `targets`.
+
+The HTML and JSON reports combine start-page technical checks with crawl findings. Broken links cause exit code 1 in `seo-check` and in `search-visibility` when run with `--fail-on-findings`.

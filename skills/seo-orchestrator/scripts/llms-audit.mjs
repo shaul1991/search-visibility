@@ -90,8 +90,8 @@ export function inspectLlmsMarkdown(markdown, url, index) {
   return { hasTitle, hasDescription, internal: [...internal], invalidLines: [...invalidLines] };
 }
 
-export async function auditLlms(origin, userAgent) {
-  const options = { allowedOrigin: origin, accept: "text/markdown,text/plain,*/*", maxBytes: HARD_LIMIT };
+export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
+  const options = { allowedOrigin: origin, allowRequest, accept: "text/markdown,text/plain,*/*", maxBytes: HARD_LIMIT };
   const deadline = Date.now() + 8000;
   const request = (url, readBody = true) => fetchResource(url, userAgent, {
     ...options, readBody, signal: AbortSignal.timeout(Math.max(1, Math.min(2500, deadline - Date.now()))),
