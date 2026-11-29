@@ -92,7 +92,7 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 | Gemini web app source observations | [한국어](docs/gemini-app.ko.md) · [English](docs/gemini-app.en.md) |
 | Bing and Copilot citations and console metrics | [한국어](docs/bing-ai.ko.md) · [English](docs/bing-ai.en.md) |
 | AI observation conditions and before-and-after comparison | [한국어](docs/ai-comparison.ko.md) · [English](docs/ai-comparison.en.md) |
-| Open-source project comparison | [한국어](docs/landscape.ko.md) |
+| Open-source project comparison | [한국어](docs/landscape.ko.md) · [English](docs/landscape.en.md) |
 
 ## Install individual Agent Skills
 
@@ -148,3 +148,27 @@ The CLI accepts local HTTP URLs. Use an accessible deployed URL for tools that n
 ## Sources and license
 
 [Official sources and references](REFERENCES.md) · [MIT license](LICENSE). Search Visibility is an independent open-source project. Check the latest official documentation when applying platform policies.
+
+### Compare AI answer visibility with competitors
+
+Set `brand` and your `domains` or `ownedUrlPrefixes` in the config alongside the collected `observations`. Add a `competitors` array to track rivals on those same answers.
+
+```json
+{
+  "brand": "Acme",
+  "domains": ["acme.example"],
+  "observations": "observations.json",
+  "competitors": [
+    {
+      "brand": "Nova",
+      "aliases": ["Nova Labs"],
+      "domains": ["nova.example"],
+      "ownedUrlPrefixes": ["https://profiles.example/nova"]
+    }
+  ]
+}
+```
+
+Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
+
+Run `search-visibility visibility.config.json --lang en --out before` and repeat with updated observations and `--out after`. Run `search-visibility compare before/report.json after/report.json --lang en --out comparison` for both gap lists and metric changes. Keep the tracking definitions and prompt collection conditions consistent.

@@ -58,3 +58,17 @@
 3. 네이버 등 채널별 점검 절차는 독립 스킬에 두고 여러 채널을 함께 확인할 때 조합한다. 위 프로젝트에서 수집 방식과 결과 표시 방식을 비교했으며, 이 저장소의 코드와 예제는 자체 구현했다.
 
 국내 서비스 화면을 비교하려면 Ainnect가 공개한 네이버 AI 브리핑 사례에서 질문·브랜드별 노출을 확인할 수 있다. 이 사례는 상용 서비스가 설명하는 측정 화면이며, 위의 오픈소스 21개와 별도로 참고했다. [Ainnect 공식 소개](https://ainnect.co.kr/blog/insights/naver-ai-briefing-brand-visibility/)
+
+## 경쟁사 가시성과 인용 비교
+
+[English summary](landscape.en.md)
+
+| 도구 | 경쟁사 분석 |
+| --- | --- |
+| [Peec AI](https://peec.ai/changelog) | 응답 내 반복 언급을 포함하여 SoV를 계산한다. |
+| [Otterly.AI](https://help.otterly.ai/compare-competitors) | 추적하는 질문에서 브랜드 노출, SoV, 도메인 인용을 비교한다. |
+| [Profound](https://www.tryprofound.com/blog/go-from-insights-to-action-faster-with-the-refreshed-answer-engine-insights) | 경쟁사별 가시성, SoV, 인용 비중과 인용 커버리지를 비교한다. |
+| [Elmo](https://www.elmohq.com/features/citation-tracking) | 인용 URL과 경쟁사 인용 중 자사 출처가 빠진 질문을 추적한다. |
+| search-visibility (미출시) | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. HTML과 JSON으로 전후 비교를 제공한다. |
+
+Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.

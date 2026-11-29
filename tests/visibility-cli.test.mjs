@@ -184,6 +184,7 @@ test("init writes a localized starter and preserves existing paths", async t => 
   const config = JSON.parse(original);
   assert.equal(config.locale, "en");
   assert.equal(config.expectIndexable, true);
+  assert.deepEqual(config.competitors, []);
   assert.equal(new URL(config.targets[0]).protocol, "https:");
   assert.equal(run(cwd, "init").status, 2);
   assert.equal(await readFile(path, "utf8"), original);

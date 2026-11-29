@@ -1,0 +1,12 @@
+{
+  "brand": "가온",
+  "domains": ["gaon.example"],
+  "competitors": [
+    {"brand": "Nova", "aliases": ["노바"], "ownedUrlPrefixes": ["https://profiles.example/nova"]},
+    {"brand": "Echo"}
+  ],
+  "observations": [
+    {"engine":"Test", "query":"<hubble>", "observedAt":"2026-11-29", "answer":"노바는 Nova와 같은 브랜드입니다.", "sources":["https://profiles.example/nova/docs","https://profiles.example/nova/docs"]},
+    {"engine":"Test", "query":"Hubble UI", "observedAt":"2026-11-29", "answer":"가온과 Echo", "sources":["https://docs.gaon.example/","https://profiles.example/novak","https://gaon.example.evil.example/"]}
+  ]
+}

@@ -1,5 +1,5 @@
 import { currentLocale, t } from "./locale.mjs";
-import { html } from "./visibility-report.mjs";
+import { html, renderCitationGaps } from "./visibility-report.mjs";
 
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const rate = value => value === null || (Number.isFinite(value) && value >= 0 && value <= 1);
@@ -42,13 +42,62 @@ function snapshot(report, label) {
     if (engines.has(key)) throw invalid();
     engines.set(key, row);
   }
+  const competition = report.ai.competition ?? null;
+  if (competition) {
+    const names = new Set();
+    const text = value => typeof value === "string" && value.trim();
+    const strings = values => Array.isArray(values) && values.every(text);
+    if (!Array.isArray(competition.brands) || competition.brands.length < 2 ||
+        competition.brands.filter(row => row?.own === true).length !== 1 ||
+        typeof competition.tracksCitationGaps !== "boolean" || !Array.isArray(competition.citationGaps)) throw invalid();
+    for (const brand of competition.brands) {
+      if (!text(brand?.brand) || names.has(engineKey(brand.brand)) || typeof brand.own !== "boolean" ||
+          !strings(brand.definition?.terms) || !strings(brand.definition?.hosts) || !strings(brand.definition?.prefixes) ||
+          !count(brand.sampleSize) || !rate(brand.mentionRate) || !rate(brand.citationRate) || !rate(brand.shareOfVoice)) throw invalid();
+      names.add(engineKey(brand.brand));
+    }
+    for (const gap of competition.citationGaps) {
+      if (!text(gap?.engine) || !text(gap.query) || !text(gap.observedAt) || !Array.isArray(gap.competitors) ||
+          !gap.competitors.every(row => text(row?.brand) && strings(row.matchedSources))) throw invalid();
+    }
+  }
   const metadata = { generatedAt: report.generatedAt, brand: report.brand ?? "", sample: report.sample === true };
-  return { metadata, site, targets, search, engines };
+  return { metadata, site, targets, search, engines, competition };
 }
 
 function change(before, after, comparable = true) {
   const delta = comparable && before !== null && after !== null ? after - before : null;
   return { before, after, delta };
+}
+
+function compareCompetition(before, after) {
+  if (!before && !after) return null;
+  const index = competition => new Map((competition?.brands ?? []).map(row => [engineKey(row.brand), row]));
+  const first = index(before);
+  const last = index(after);
+  const keys = [...new Set([...first.keys(), ...last.keys()])];
+  const sameBrand = key => {
+    const a = first.get(key);
+    const b = last.get(key);
+    return a && b && a.own === b.own && JSON.stringify(a.definition) === JSON.stringify(b.definition);
+  };
+  const sameRoster = Boolean(before && after && keys.every(sameBrand));
+  return {
+    sameRoster,
+    brands: keys.map(key => {
+      const a = first.get(key);
+      const b = last.get(key);
+      return {
+        brand: b?.brand ?? a.brand,
+        sampleSize: change(a?.sampleSize ?? null, b?.sampleSize ?? null, Boolean(sameBrand(key))),
+        mentionRate: change(a?.mentionRate ?? null, b?.mentionRate ?? null, Boolean(sameBrand(key))),
+        citationRate: change(a?.citationRate ?? null, b?.citationRate ?? null, Boolean(sameBrand(key))),
+        shareOfVoice: change(a?.shareOfVoice ?? null, b?.shareOfVoice ?? null, sameRoster),
+      };
+    }),
+    before: before && { citationGaps: before.citationGaps, tracksCitationGaps: before.tracksCitationGaps },
+    after: after && { citationGaps: after.citationGaps, tracksCitationGaps: after.tracksCitationGaps },
+  };
 }
 
 export function compareReports(beforeReport, afterReport) {
@@ -75,7 +124,7 @@ export function compareReports(beforeReport, afterReport) {
       clicks: change(before.search?.clicks ?? null, after.search?.clicks ?? null, searchComparable),
       ctr: change(before.search?.ctr ?? null, after.search?.ctr ?? null, searchComparable),
     },
-    ai: { byEngine: keys.map(key => {
+    ai: { competition: compareCompetition(before.competition, after.competition), byEngine: keys.map(key => {
       const first = before.engines.get(key);
       const last = after.engines.get(key);
       return {
@@ -105,6 +154,17 @@ export function renderComparison({ before, after, site, searchPerformance: searc
   const table = (caption, rows) => `<table><caption>${html(caption)}</caption><thead><tr><th scope="col">${t("지표", "Metric")}</th><th scope="col">${beforeLabel}</th><th scope="col">${afterLabel}</th><th scope="col">${t("증감", "Change")}</th></tr></thead><tbody>${rows}</tbody></table>`;
   const coverage = (label, key) => row(label, change(site.before[key], site.after[key], false));
   const source = (label, input) => `<li>${label} · ${html(input.generatedAt)} ${html(input.brand)} ${input.sample ? t("(합성 예시)", "(synthetic sample)") : ""}</li>`;
+  const competition = ai.competition;
+  const competitionSection = competition ? `<section><h2>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</h2>
+    <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같을 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides.")}</p>
+    ${competition.brands.map(brand => table(brand.brand,
+      row(t("관측 답변", "Observed answers"), brand.sampleSize) +
+      row(t("언급률", "Mention rate"), brand.mentionRate, true) +
+      row(t("인용률", "Citation rate"), brand.citationRate, true) +
+      row("SoV", brand.shareOfVoice, true))).join("")}
+    <h3>${t("인용 격차", "Citation Gap")}</h3>
+    <h4>${beforeLabel}</h4>${renderCitationGaps(competition.before)}
+    <h4>${afterLabel}</h4>${renderCitationGaps(competition.after)}</section>` : "";
   return `<!doctype html>
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -132,5 +192,5 @@ ${ai.byEngine.length ? ai.byEngine.map(engine => table(engine.engine,
     row(t("관측 답변", "Observed answers"), engine.sampleSize) +
     row(t("브랜드 언급률", "Brand mention rate"), engine.mentionRate, true) +
     row(t("소유 출처 인용률", "Owned-source citation rate"), engine.citationRate, true))).join("\n")
-    : `<p>${t("관측 답변 없음", "No observed answers")}</p>`}</section></main></body></html>\n`;
+    : `<p>${t("관측 답변 없음", "No observed answers")}</p>`}</section>${competitionSection}</main></body></html>\n`;
 }

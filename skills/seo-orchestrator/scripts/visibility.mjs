@@ -53,7 +53,7 @@ export async function collectReport(configFile, { lang } = {}) {
 
 async function collectConfig(config, baseDir, locale) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
-  const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "targets", "sitemap", "limit", "expectIndexable", "observations", "searchConsole", "sample", "locale"]);
+  const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "observations", "searchConsole", "sample", "locale"]);
   for (const key of Object.keys(config)) {
     if (!keys.has(key)) throw new Error((currentLocale() === "en" ? `Unknown config setting: ${key}` : `알 수 없는 설정: ${key}`));
   }
@@ -62,7 +62,7 @@ async function collectConfig(config, baseDir, locale) {
     ? await readJson(resolve(baseDir, config.observations)) : config.observations;
   const ai = analyzeObservations({
     brand: config.brand, aliases: config.aliases, domains: config.domains,
-    ownedUrlPrefixes: config.ownedUrlPrefixes, observations,
+    ownedUrlPrefixes: config.ownedUrlPrefixes, competitors: config.competitors, observations,
   });
   let searchPerformance = null;
   if (config.searchConsole !== undefined) {
@@ -107,6 +107,7 @@ async function initConfig(file) {
   const config = {
     targets: ["https://example.org/"],
     expectIndexable: true,
+    competitors: [],
     locale: currentLocale(),
   };
   const path = resolve(file);
