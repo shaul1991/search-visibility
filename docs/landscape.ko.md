@@ -89,3 +89,13 @@ SiteOne Crawler가 제공하는 링크 오류와 리다이렉트 분석을 참�
 ## 로컬 MCP 도구
 
 Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP 서버를 제공합니다. URL·사이트맵 기술 감사, 전후 보고서 비교, 입력한 AI 답변의 언급·인용 분석을 도구로 호출할 수 있습니다. Limelit Open은 저장한 AI 답변 측정 데이터를 MCP로 조회합니다. [Search Visibility 설정](../README.md#로컬-mcp-서버-사용) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
+
+## 로컬 AI 유입 분석
+
+| 도구 | 유입 수집 방식 |
+| --- | --- |
+| [GEOInflow](https://github.com/yaojingang/GEOInflow/blob/7007a2f533e689031b1ebddfe88e80daa005e330/README.md) | 사이트에 추적을 연결해 방문·AI 리퍼러·크롤러 로그를 수집합니다. |
+| [Profound Agent Analytics](https://www.tryprofound.com/blog/introducing-agent-analytics-nodes-for-profound-agents) | 연결된 분석 데이터를 통해 방문 유입을 추적하고 페이지나 소스별로 확인합니다. |
+| search-visibility (v1.1.0 예정) | 기존 GA4 내보내기와 액세스 로그를 로컬에서 집계해 엔진·랜딩 페이지별 유입을 인용 관측과 함께 HTML·JSON에 표시합니다. |
+
+[AI 유입 자료 가져오기](../README.md#ai-유입-분석)

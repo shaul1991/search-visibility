@@ -7,7 +7,7 @@ const HEADER_NAMES = new Map(Object.entries({
   impressions: ["impressions", "노출", "노출수", "노출 수", "表示回数", "インプレッション", "インプレッション数", "impressionen", "impresiones"],
 }).flatMap(([key, headers]) => headers.map(name => [name, key])));
 
-function* csvRecords(text, delimiter) {
+export function* csvRecords(text, delimiter) {
   let row = [];
   let field = "";
   let quoted = false;
@@ -65,7 +65,7 @@ function columnIndexes(fields) {
   return { dimension, label: indexes.get(dimension), clicks: indexes.get("clicks"), impressions: indexes.get("impressions") };
 }
 
-function openTable(text) {
+export function openTable(text, getIndexes = columnIndexes) {
   const candidates = [];
   let error;
   let widestHeader = 0;
@@ -75,7 +75,7 @@ function openTable(text) {
     try {
       header = records.next().value;
       if (!header) throw new Error(t("CSV 헤더가 비어 있습니다.", "The CSV header is empty."));
-      candidates.push({ records, header, indexes: columnIndexes(header.fields) });
+      candidates.push({ records, header, indexes: getIndexes(header.fields) });
     } catch (failure) {
       const width = header?.fields.length ?? 0;
       if (!error || width > widestHeader) {
@@ -91,7 +91,7 @@ function openTable(text) {
   return candidates[0];
 }
 
-function count(field, name, row) {
+export function csvCount(field, name, row) {
   const text = field.trim();
   if (!/^(?:\d+|[1-9]\d{0,2}([,. \u00A0\u202F])\d{3}(?:\1\d{3})*)$/.test(text)) {
     throw new Error((currentLocale() === "en" ? `CSV record ${row}, ${name}: enter a nonnegative integer.` : `CSV ${row}번째 레코드의 ${name}에 0 이상의 정수를 입력하세요.`));
@@ -115,8 +115,8 @@ export function parseSearchPerformance(csv) {
     if (!label) throw new Error((currentLocale() === "en" ? `CSV record ${recordNumber} has an empty ${indexes.dimension} value.` : `CSV ${recordNumber}번째 레코드의 ${indexes.dimension} 값이 비었습니다.`));
     if (labels.has(label)) throw new Error((currentLocale() === "en" ? `CSV record ${recordNumber} has a duplicate ${indexes.dimension} value.` : `CSV ${recordNumber}번째 레코드의 ${indexes.dimension} 값이 중복됩니다.`));
     labels.add(label);
-    const rowClicks = count(fields[indexes.clicks], t("클릭수", "Clicks"), recordNumber);
-    const rowImpressions = count(fields[indexes.impressions], t("노출수", "Impressions"), recordNumber);
+    const rowClicks = csvCount(fields[indexes.clicks], t("클릭수", "Clicks"), recordNumber);
+    const rowImpressions = csvCount(fields[indexes.impressions], t("노출수", "Impressions"), recordNumber);
     clicks += rowClicks;
     impressions += rowImpressions;
     if (!Number.isSafeInteger(clicks) || !Number.isSafeInteger(impressions)) throw new Error(t("CSV 합계가 안전한 정수 범위를 넘습니다.", "CSV totals exceed the safe integer range."));

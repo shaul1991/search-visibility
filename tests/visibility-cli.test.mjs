@@ -273,3 +273,25 @@ test("compare reports preserves zero, marks unavailable deltas and escapes HTML"
   assert.match(invalid.stderr, /after input must be a valid v1/);
   await assert.rejects(readFile(join(cwd, "invalid/report.json")), {code:"ENOENT"});
 });
+
+test("AI referral CLI supports standalone input and overrides config-relative paths", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "visibility-referrals-"));
+  t.after(() => rm(cwd, {recursive: true, force: true}));
+  const csv = fileURLToPath(new URL("../examples/ai-referrals/ga4.csv", import.meta.url));
+  const standalone = run(cwd, "--ai-referrals", csv, "--out", "standalone", "--lang", "en");
+  assert.equal(standalone.status, 0, standalone.stderr);
+  assert.match(standalone.stdout, /AI referral engines: 2 · Sessions 6 · Views 11/);
+  await writeFile(join(cwd, "access.csv"), "Referrer,Path\nhttps://claude.ai/,/vpa");
+  await writeFile(join(cwd, "config.json"), JSON.stringify({ aiReferrals: "access.csv" }));
+  const config = run(cwd, "config.json", "--out", "config", "--lang", "ko");
+  assert.equal(config.status, 0, config.stderr);
+  assert.match(config.stdout, /AI 유입 엔진 1개 · 유입 요청 1/);
+  const override = run(cwd, "config.json", "--ai-referrals", csv, "--out", "override");
+  assert.equal(override.status, 0, override.stderr);
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, "override/report.json"), "utf8")).aiReferrals.totals,
+    { sessions: 6, views: 11 });
+  for (const args of [
+    ["--ai-referrals", "missing.csv"], ["--ai-referrals", csv, "--ai-referrals", csv],
+    ["init", "--ai-referrals", csv], ["compare", "before.json", "after.json", "--ai-referrals", csv],
+  ]) assert.equal(run(cwd, ...args).status, 2);
+});

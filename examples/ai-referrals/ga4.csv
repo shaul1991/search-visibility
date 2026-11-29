@@ -1,0 +1,7 @@
+# Synthetic GA4 export
+Landing page,Session source / medium,Sessions,Views
+,,16,23
+/k8s/vpa,chatgpt.com / referral,3,5
+"/k8s/vpa?topic=cpu,memory",chat.openai.com / referral,2,4
+/k8s/vpa/updates,perplexity.ai / referral,1,2
+/k8s/vpa/updates,google / organic,10,12
