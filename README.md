@@ -186,6 +186,8 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 
 언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
 
+HTML과 JSON은 전체·엔진별·브랜드별 언급률과 인용률에 Wilson 95% 신뢰구간을 제공합니다. JSON의 `mentionInterval`과 `citationInterval`은 0~1 범위의 `lower`/`upper` 값을 담습니다. 관측이 없거나 소유 출처를 설정하지 않은 인용률의 구간은 `null`입니다. 표본 신뢰도(`sampleConfidence`)는 답변 수 30개 미만이면 `low`, 30–99개면 `medium`, 100개 이상이면 `high`입니다. 구간은 독립 표본을 가정하며 질문 선택이나 반복 응답의 편향은 반영하지 않습니다.
+
 `search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 브랜드 설정과 질문 수집 조건은 동일하게 유지하세요.
 
 ## `llms.txt` 및 `llms-full.txt` 진단

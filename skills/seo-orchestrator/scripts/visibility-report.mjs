@@ -84,6 +84,8 @@ const styles = `
   .action { border-inline-start: .2rem solid var(--line); padding-inline-start: .65rem; }
   @media (max-width: 35rem) { th, td { padding: .4rem .2rem; font-size: .88rem; } details { padding: .65rem; } }
   @media print { body { background: white; font-size: 10pt; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
+  td small { display: block; }
+  .sample-confidence { display: inline-block; padding: .1rem .4rem; border: 1px solid currentColor; border-radius: .4rem; }
 `;
 
 const priorities = new Map([["FAIL", 0], ["WARN", 1], ["INFO", 2], ["PASS", 3]]);
@@ -297,6 +299,18 @@ export function renderCitationGaps(competition) {
     <ul>${gap.competitors.map(rival => `<li>${html(rival.brand)} · ${rival.matchedSources.map(sourceLink).join(", ")}</li>`).join("")}</ul></li>`).join("")}</ul>`;
 }
 
+function intervalText(interval) {
+  if (!interval) return "";
+  const range = `${rateText(interval.lower)}–${rateText(interval.upper)}`;
+  return `<small>${t("95% 신뢰구간", "95% CI")} ${range}</small>`;
+}
+
+function confidenceBadge(row) {
+  const labels = { low: t("낮음", "Low"), medium: t("보통", "Medium"), high: t("높음", "High") };
+  if (!Object.hasOwn(labels, row.sampleConfidence)) return "";
+  return `<small><strong class="sample-confidence">${t("표본 신뢰도", "Sample confidence")} · ${labels[row.sampleConfidence]}</strong></small>`;
+}
+
 function competitionSection(competition) {
   if (!competition) return "";
   return `<section aria-labelledby="competition"><h2 id="competition">${t("경쟁사 가시성", "Competitive visibility")}</h2>
@@ -304,7 +318,7 @@ function competitionSection(competition) {
     <table><caption>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</caption>
     <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">${t("인용률", "Citation rate")}</th><th scope="col">SoV</th></tr></thead>
     <tbody>${competition.brands.map(row => `<tr><th scope="row">${html(row.brand)}${row.own ? t(" (자사)", " (own)") : ""}</th>
-      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}</td><td>${rateCell(row.citationRate, row.citations, row.sampleSize)}</td>
+      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td><td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${intervalText(row.citationInterval)}</td>
       <td>${row.shareOfVoice === null ? t("측정 안 됨", "Not measured") : rateText(row.shareOfVoice)}</td></tr>`).join("")}</tbody></table>
     <h3>${t("인용 격차", "Citation Gap")}</h3>${renderCitationGaps(competition)}</section>`;
 }
@@ -315,11 +329,12 @@ function observationSection(ai) {
   }
   return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2>
     <p>${currentLocale() === "en" ? `Brand mentions and owned-source citations are counted across ${number(ai.sampleSize)} supplied answers.` : `입력한 답변 ${html(ai.sampleSize)}개를 기준으로 브랜드 언급과 소유 출처 인용을 집계합니다.`}</p>
+    ${ai.mentionInterval ? `<p>${confidenceBadge(ai)} ${t("Wilson 95% 신뢰구간은 독립 표본을 가정합니다. 표본 신뢰도는 답변 수로만 정합니다(30개 미만 낮음, 30–99개 보통, 100개 이상 높음). 질문 선택이나 반복 응답에 따른 편향은 반영하지 않습니다.", "Wilson 95% intervals assume independent samples. Sample confidence uses answer count alone (under 30 low, 30–99 medium, 100+ high). Prompt selection bias and repeated answers can affect coverage.")}</p>` : ""}
     ${ai.citationRate == null ? `<p class="notice">${t("인용을 집계할 도메인이나 계정 URL 경로가 지정되지 않았습니다.", "Specify domains or account URL prefixes to measure owned citations.")}</p>` : ""}
     <table><caption>${t("엔진별 관측 결과", "Observations by engine")}</caption><thead><tr><th scope="col">${t("엔진", "Engine")}</th><th scope="col">${t("답변 수", "Answers")}</th><th scope="col">${t("브랜드 언급률", "Brand mention rate")}</th><th scope="col">${t("소유 출처 인용률", "Owned-source citation rate")}</th></tr></thead><tbody>
-    ${ai.byEngine.map((row) => `<tr><th scope="row">${html(row.engine)}</th><td>${number(row.sampleSize)}</td>
-      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}</td>
-      <td>${rateCell(row.citationRate, row.citations, row.sampleSize)}</td></tr>`).join("")}</tbody></table>
+    ${ai.byEngine.map((row) => `<tr><th scope="row">${html(row.engine)}</th><td>${number(row.sampleSize)}${confidenceBadge(row)}</td>
+      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td>
+      <td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${intervalText(row.citationInterval)}</td></tr>`).join("")}</tbody></table>
     <h3>${t("질문별 근거", "Evidence by question")}</h3>${ai.records.map(observationRow).join("")}</section>`;
 }
 
@@ -404,8 +419,8 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}</nav>
 <section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2><dl class="metrics">
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages)}${t("개", "")}<small>${audited}</small></dd></div>
-  <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small></dd></div>
-  <div><dt>${t("소유 출처 인용률", "Owned-source citation rate")}</dt><dd>${rateText(ai.citationRate)}<small>${countText(ai.citations, ai.sampleSize, ai.citationRate)}</small></dd></div>
+  <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small>${intervalText(ai.mentionInterval)}</dd></div>
+  <div><dt>${t("소유 출처 인용률", "Owned-source citation rate")}</dt><dd>${rateText(ai.citationRate)}<small>${countText(ai.citations, ai.sampleSize, ai.citationRate)}</small>${intervalText(ai.citationInterval)}</dd></div>
 </dl>${severityBadges(counts)}
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>

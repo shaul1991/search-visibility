@@ -69,7 +69,9 @@
 | [Otterly.AI](https://help.otterly.ai/compare-competitors) | 추적하는 질문에서 브랜드 노출, SoV, 도메인 인용을 비교한다. |
 | [Profound](https://www.tryprofound.com/blog/go-from-insights-to-action-faster-with-the-refreshed-answer-engine-insights) | 경쟁사별 가시성, SoV, 인용 비중과 인용 커버리지를 비교한다. |
 | [Elmo](https://www.elmohq.com/features/citation-tracking) | 인용 URL과 경쟁사 인용 중 자사 출처가 빠진 질문을 추적한다. |
-| search-visibility (미출시) | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. HTML과 JSON으로 전후 비교를 제공한다. |
+| [Ahrefs Brand Radar](https://ahrefs.com/brand-radar) | 공급자 AI 답변 인덱스와 사용자 지정 프롬프트를 제공하며 브랜드 언급, 인용과 경쟁 노출을 비교합니다. |
+| [Semrush AI Visibility Toolkit](https://www.semrush.com/kb/1607-semrush-ai-visibility-data) | 공급자 프롬프트 데이터베이스로 경쟁사를 조사하고 사용자 지정 질문의 가시성을 추적합니다. |
+| search-visibility v1.1.0 | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. HTML과 JSON으로 전후 비교를 제공한다. |
 
 Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.
 
@@ -78,7 +80,9 @@ Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영�
 | 도구 | 진단 범위 |
 | --- | --- |
 | [seo-audit (seo-analysis)](https://github.com/davo20019/seo-analysis) | 두 LLM 문서 파일, 제목·섹션·링크·크기, Markdown 콘텐츠 협상을 검사합니다. |
-| search-visibility (v1.1.0 예정) | 두 루트 파일의 HTTP·미디어 유형·Markdown·크기를 확인하고 동일 출처 링크 표본의 응답을 한영 HTML·JSON에 기록합니다. |
+| [crawlie](https://github.com/spronta/crawlie) | 로컬 CLI와 MCP로 기술 SEO·GEO·접근성을 크롤링하고 감사 결과를 비교합니다. |
+| [SiteOne Crawler](https://crawler.siteone.io/ai-assistant/ai-assistant/) | 내부 링크와 리다이렉트를 크롤링하고 HTML로 보고합니다. 선택적 AI 보조 기능은 llms.txt를 생성합니다. |
+| search-visibility v1.1.0 | 두 루트 파일의 HTTP·미디어 유형·Markdown·크기를 확인하고 동일 출처 링크 표본의 응답, 깨진 링크, 리다이렉트 체인, 사이트맵 고아 페이지를 한영 HTML·JSON에 기록합니다. 로컬 stdio MCP를 제공합니다. |
 
 [자동 감사 사용법](../README.md#llmstxt-및-llms-fulltxt-진단)
 
@@ -96,6 +100,8 @@ Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP
 | --- | --- |
 | [GEOInflow](https://github.com/yaojingang/GEOInflow/blob/7007a2f533e689031b1ebddfe88e80daa005e330/README.md) | 사이트에 추적을 연결해 방문·AI 리퍼러·크롤러 로그를 수집합니다. |
 | [Profound Agent Analytics](https://www.tryprofound.com/blog/introducing-agent-analytics-nodes-for-profound-agents) | 연결된 분석 데이터를 통해 방문 유입을 추적하고 페이지나 소스별로 확인합니다. |
-| search-visibility (v1.1.0 예정) | 기존 GA4 내보내기와 액세스 로그를 로컬에서 집계해 엔진·랜딩 페이지별 유입을 인용 관측과 함께 HTML·JSON에 표시합니다. |
+| search-visibility v1.1.0 | 기존 GA4 내보내기와 액세스 로그를 로컬에서 집계해 엔진·랜딩 페이지별 유입을 인용 관측과 함께 HTML·JSON에 표시합니다. |
 
 [AI 유입 자료 가져오기](../README.md#ai-유입-분석)
+
+비교표는 2026-11-29 공식 제품 문서와 저장소 기준입니다. Search Visibility v1.1.0은 직접 수집한 답변의 언급률·인용률에 Wilson 95% 신뢰구간과 답변 수 기준 표본 신뢰도를 표시합니다. 유료 제품은 지원 범위에 따라 프롬프트 실행·수집 또는 인덱스를 제공합니다. SoV의 분모와 관측 범위는 제품별로 다릅니다.
