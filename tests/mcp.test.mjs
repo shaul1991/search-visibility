@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { startHttpFixture } from "./loopback.mjs";
+
+const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility.mjs", import.meta.url));
+const execute = (...args) => promisify(execFile)(process.execPath, [cli, ...args]);
+const rpc = (method, params, id) => JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
+
+function client(t, lang) {
+  const child = spawn(process.execPath, [cli, "mcp", "--lang", lang], { stdio: ["pipe", "pipe", "pipe"] });
+  const closed = once(child, "close");
+  t.after(() => { if (child.exitCode === null) child.kill(); });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let stderr = "";
+  child.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
+  let id = 0;
+  const send = text => child.stdin.write(text);
+  async function read(expectedId) {
+    const { value, done } = await lines.next();
+    assert.equal(done, false, stderr);
+    const reply = JSON.parse(value);
+    assert.equal(reply.jsonrpc, "2.0");
+    assert.equal(reply.id, expectedId);
+    return reply;
+  }
+  async function request(method, params) {
+    send(rpc(method, params, ++id));
+    return read(id);
+  }
+  async function initialize(protocolVersion) {
+    const reply = await request("initialize", { protocolVersion, capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    assert.deepEqual(reply.result.capabilities, { tools: {} });
+    assert.equal(reply.result.serverInfo.name, "search-visibility");
+    send(rpc("notifications/initialized"));
+    return reply.result.protocolVersion;
+  }
+  const call = (name, args) => request("tools/call", { name, arguments: args });
+  async function result(name, args) {
+    const reply = await call(name, args);
+    assert.equal(reply.result?.isError, undefined, JSON.stringify(reply));
+    return JSON.parse(reply.result.content[0].text);
+  }
+  async function close() {
+    child.stdin.end();
+    assert.deepEqual(await closed, [0, null]);
+    assert.equal(stderr, "");
+    assert.equal((await lines.next()).done, true);
+  }
+  return { initialize, request, send, read, call, result, close };
+}
+
+test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications and invalid inputs", { timeout: 15000 }, async t => {
+  const rpc = client(t, "ko");
+  rpc.send("{bad json\n");
+  assert.equal((await rpc.read(null)).error.code, -32700);
+  rpc.send("[]\n");
+  assert.equal((await rpc.read(null)).error.code, -32600);
+  assert.equal((await rpc.request("tools/list")).error.code, -32000);
+  assert.equal(await rpc.initialize("unsupported"), "2025-11-25");
+  assert.deepEqual((await rpc.request("ping")).result, {});
+  const { tools } = (await rpc.request("tools/list")).result;
+  assert.deepEqual(tools.map(tool => tool.name), ["audit_url", "audit_site", "compare_reports", "analyze_observations"]);
+  assert.equal((await rpc.request("unknown")).error.code, -32601);
+  assert.equal((await rpc.call("unknown", {})).error.code, -32602);
+  const invalid = await rpc.call("audit_url", { url: "file:///etc/hosts" });
+  assert.equal(invalid.result.isError, true);
+  assert.match(invalid.result.content[0].text, /잘못된 도구 인수/);
+  assert.equal((await rpc.call("audit_site", { targets: ["./page.html"] })).result.isError, true);
+  await rpc.close();
+});
+
+test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools over TCP and stdio", { timeout: 30000 }, async t => {
+  let deployed = false;
+  const { origin, tcp } = await startHttpFixture(t, url => {
+    switch (url.pathname) {
+      case "/":
+      case "/pipelines":
+        return {
+          headers: { "content-type": "text/html; charset=utf-8",
+            ...(deployed ? {} : { "x-robots-tag": "noindex" }) },
+          body: `<!doctype html><html lang="en"><head><title>OpenTelemetry Collector on Kubernetes</title>
+          <meta name="description" content="Deploy a Collector and configure telemetry pipelines.">
+          <link rel="canonical" href="${url.href}"></head><body><h1>OpenTelemetry Collector</h1>
+          <a href="/pipelines">Pipelines</a></body></html>`,
+        };
+      case "/robots.txt":
+        return { headers: { "content-type": "text/plain" },
+          body: `User-agent: *\nAllow: /\nSitemap: ${url.origin}/sitemap.xml\n` };
+      case "/sitemap.xml":
+        return { body: `<urlset><url><loc>${url.origin}/</loc></url><url><loc>${url.origin}/pipelines</loc></url></urlset>` };
+      case "/llms.txt":
+        return { headers: { "content-type": "text/plain" },
+          body: "# OpenTelemetry Collector\n\n> Configure Kubernetes telemetry.\n\n## Guides\n\n- [Pipelines](/pipelines)\n" };
+      default: return { status: 404 };
+    }
+  });
+  if (!tcp) return t.skip("Child processes require the TCP transport");
+  const dir = await mkdtemp(join(tmpdir(), "collector-mcp-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const beforePath = join(dir, "before");
+  const afterPath = join(dir, "after");
+  await execute(origin, "--lang", "ko", "--out", beforePath, "--crawl");
+  const rpc = client(t, "en");
+  assert.equal(await rpc.initialize("2024-11-05"), "2024-11-05");
+  const page = await rpc.result("audit_url", { url: origin, expectIndexable: true });
+  assert.equal(page.status, 200);
+  assert.ok(page.results.some(row => row.level === "FAIL" && /noindex/i.test(row.detail)));
+  deployed = true;
+  await execute(origin, "--lang", "en", "--out", afterPath, "--crawl");
+  assert.match(await readFile(join(beforePath, "index.html"), "utf8"), /lang="ko"/);
+  assert.match(await readFile(join(afterPath, "index.html"), "utf8"), /lang="en"/);
+  const site = await rpc.result("audit_site", { targets: [origin], limit: 2 });
+  assert.equal(site.pages.length, 2);
+  assert.equal(site.discoveryErrors.length, 0);
+  assert.ok(site.pages.every(page => page.status === 200));
+  const [before, after] = await Promise.all([beforePath, afterPath].map(async path =>
+    JSON.parse(await readFile(join(path, "report.json"), "utf8"))));
+  await execute("compare", join(beforePath, "report.json"), join(afterPath, "report.json"), "--out", join(dir, "comparison"));
+  const comparison = await rpc.result("compare_reports", { before, after });
+  assert.equal(comparison.locale, "en");
+  assert.equal(comparison.site.fail.delta, -1);
+  const ai = await rpc.result("analyze_observations", {
+    brand: "OpenTelemetry", domains: [new URL(origin).hostname],
+    competitors: [{ brand: "Fluent Bit", domains: ["fluentbit.io"] }],
+    observations: [{
+      engine: "Example engine", query: "Which Kubernetes Collector supports pipelines?",
+      observedAt: "2026-11-29", answer: "OpenTelemetry and Fluent Bit are options.",
+      sources: ["https://fluentbit.io/docs/"],
+    }],
+  });
+  assert.equal(ai.sampleSize, 1);
+  assert.equal(ai.competition.citationGaps.length, 1);
+  await rpc.close();
+});
