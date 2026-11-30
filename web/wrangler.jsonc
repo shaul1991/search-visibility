@@ -4,10 +4,6 @@
   "main": "worker.mjs",
   "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat"],
-  "routes": [
-    {
-      "pattern": "visibility.shaul.kr",
-      "custom_domain": true
-    }
-  ]
+  "workers_dev": true
 }
+
