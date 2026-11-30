@@ -1,10 +1,10 @@
 # Search Visibility
 
-[English](README.md) · [한국어](README.ko.md) · **日本語** · [Español](README.es.md) · [简体中文](README.zh.md) · **[無料Webチェックリストを試す ↗](https://search-visibility-web.shaul1991.workers.dev/?lang=ja)**
+[English](README.md) · [한국어](README.ko.md) · **日本語** · [Español](README.es.md) · [简体中文](README.zh.md) · **[無料Webチェックリストを試す ↗](https://search-visibility.js.org/?lang=ja)**
 
 Webサイトの検索・AI可視性（SEO / AEO / GEO）を1か所で診断できる、外部依存ゼロのオープンソースCLI・ローカルMCPサーバー・Agent Skillsです。技術SEO、AIクローラー許可設定、`llms.txt`、内部リンククロール、Google Search Console実績、GA4/サーバーログのAI流入、競合AI引用比較（SoV・Citation Gap・Wilson信頼区間）をローカルHTML・JSONレポートで確認できます。
 
-> **インストール不要で10秒テスト**: [https://search-visibility-web.shaul1991.workers.dev/?lang=ja](https://search-visibility-web.shaul1991.workers.dev/?lang=ja) に公開URLを入力すると、リアルタイムチェックリストと **AIエージェント向け修正プロンプト** をすぐに取得できます。
+> **インストール不要で10秒テスト**: [https://search-visibility.js.org/?lang=ja](https://search-visibility.js.org/?lang=ja) に公開URLを入力すると、リアルタイムチェックリストと **AIエージェント向け修正プロンプト** をすぐに取得できます。
 
 ![Search Visibility HTMLレポートプレビュー](docs/assets/report-en.png)
 

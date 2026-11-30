@@ -1,10 +1,10 @@
 # Search Visibility
 
-**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[Try the Free Live Web Checklist ↗](https://search-visibility-web.shaul1991.workers.dev/?lang=en)**
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[Try the Free Live Web Checklist ↗](https://search-visibility.js.org/?lang=en)**
 
 Audit your website for search and AI visibility. Review technical checks, `llms.txt` and internal link crawls, Google Search performance, AI referrals (GA4/access logs), and competitive AI answer tracking (SoV, Citation Gap, Wilson intervals) via local HTML/JSON reports and a zero-dependency MCP server.
 
-> **Try in 10 seconds with zero install**: Visit [https://search-visibility-web.shaul1991.workers.dev/?lang=en](https://search-visibility-web.shaul1991.workers.dev/?lang=en) to audit any public URL and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
+> **Try in 10 seconds with zero install**: Visit [https://search-visibility.js.org/?lang=en](https://search-visibility.js.org/?lang=en) to audit any public URL and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
 
 ![Search Visibility HTML report preview](docs/assets/report-en.png)
 
