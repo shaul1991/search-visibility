@@ -120,6 +120,10 @@ function renderHtml(origin) {
     .cta-box h3 { margin: 0 0 8px; font-size: 18px; }
     .cta-box p { margin: 0 0 14px; color: #cde0d6; font-size: 14px; }
     .code-line { background: rgba(0,0,0,0.35); border-radius: 8px; padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-x: auto; color: #a7f3d0; }
+    .prompt-card { border-color: #b7d8c7; background: #f3faf6; }
+    .prompt-box { margin: 12px 0 0; background: #10241c; color: #e6f4ec; border-radius: 10px; padding: 14px 16px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow-y: auto; }
+    .btn-primary { background: var(--brand); color: #fff; border: 0; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary:hover { background: var(--brand-hover); }
     .tools-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .hidden { display: none; }
     @media (max-width: 680px) {
@@ -200,6 +204,10 @@ function renderHtml(origin) {
         copyLink: "결과 링크 복사",
         copied: "복사됨!",
         downloadJson: "JSON 다운로드",
+        promptTitle: "🤖 AI에게 바로 시키는 수정 프롬프트",
+        promptSub: "아래 프롬프트를 Claude Code · Cursor · Codex · Antigravity에 그대로 붙여넣으면 발견된 문제를 코드에서 바로 고치고 재검증합니다.",
+        copyPrompt: "프롬프트 복사",
+        promptCopied: "프롬프트 복사됨!",
         toolsTitle: "공식 검증 도구로 이어서 확인",
         cats: {
           access: "1. 접근성 & 리다이렉트",
@@ -235,6 +243,10 @@ function renderHtml(origin) {
         copyLink: "Copy Share Link",
         copied: "Copied!",
         downloadJson: "Download JSON",
+        promptTitle: "🤖 Ready-to-Paste AI Fix Prompt",
+        promptSub: "Paste this into Claude Code, Cursor, Codex, or Antigravity to fix these exact issues in your repo and re-verify.",
+        copyPrompt: "Copy AI Prompt",
+        promptCopied: "Prompt Copied!",
         toolsTitle: "Verify further with official tools",
         cats: {
           access: "1. Access & Redirects",
@@ -272,11 +284,69 @@ function renderHtml(origin) {
       if (lastReport) renderReport(lastReport);
     }
 
+    function buildAiPrompt(data, currentLang) {
+      const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
+      const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && !b.allowed);
+      const missingLlms = (data.llms || []).every((l) => !l.present);
+
+      if (currentLang === "en") {
+        const lines = [
+          "Audit and improve search & AI visibility for " + data.finalUrl + " (current checklist score: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
+          ""
+        ];
+        if (issues.length > 0) {
+          lines.push("Fix these detected issues in the codebase:");
+          issues.forEach((i, idx) => {
+            lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail);
+          });
+          lines.push("");
+        } else {
+          lines.push("Single-page checks passed with 0 FAIL/WARN. Please run a deeper site-wide audit:");
+          lines.push("");
+        }
+        if (blockedSearch.length > 0) {
+          lines.push("- Review robots.txt: these search/AI search bots are currently blocked: " + blockedSearch.map((b) => b.agent).join(", "));
+        }
+        if (missingLlms) {
+          lines.push("- Optional: add /llms.txt so AI search engines can index key pages cleanly.");
+        }
+        lines.push("After making edits, verify the full site including internal links with:");
+        lines.push("npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang en");
+        return lines.join("\\n");
+      }
+
+      const lines = [
+        data.finalUrl + " 사이트의 검색·AI 가시성을 개선해 줘 (현재 체크리스트 점수: " + data.score + "/100, FAIL " + data.counts.FAIL + "건, WARN " + data.counts.WARN + "건).",
+        ""
+      ];
+      if (issues.length > 0) {
+        lines.push("아래 진단에서 발견된 문제를 우리 저장소 코드에서 우선순위대로 수정해 줘:");
+        issues.forEach((i, idx) => {
+          lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail);
+        });
+        lines.push("");
+      } else {
+        lines.push("단일 페이지 기본 진단은 FAIL/WARN 0건으로 통과했어. 한 단계 더 깊게 점검해 줘:");
+        lines.push("");
+      }
+      if (blockedSearch.length > 0) {
+        lines.push("- robots.txt 확인: 현재 차단된 검색·AI 검색 봇(" + blockedSearch.map((b) => b.agent).join(", ") + ")을 허용할지 검토해 줘.");
+      }
+      if (missingLlms) {
+        lines.push("- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.");
+      }
+      lines.push("수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:");
+      lines.push("npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang ko");
+      return lines.join("\\n");
+    }
+
     function renderReport(data) {
       const c = COPY[lang];
       const results = document.getElementById("results");
       document.getElementById("empty-guide").classList.add("hidden");
       results.classList.remove("hidden");
+
+      const aiPrompt = buildAiPrompt(data, lang);
 
       const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData"];
       const catCards = catOrder.map((cat) => {
@@ -318,6 +388,11 @@ function renderHtml(origin) {
             '</div>' +
           '</div>' +
         '</div>' +
+        '<section class="card prompt-card">' +
+          '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
+          '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>' +
+          '<pre class="prompt-box" id="ai-prompt-text">' + esc(aiPrompt) + '</pre>' +
+        '</section>' +
         '<section class="card"><h2 class="cat-title">' + esc(c.botsTitle) + '</h2><div class="bot-grid">' + botHtml + '</div></section>' +
         catCards +
         '<section class="card"><h2 class="cat-title">' + esc(c.toolsTitle) + '</h2><div class="tools-grid">' +
@@ -327,6 +402,12 @@ function renderHtml(origin) {
           '<a class="btn-outline" href="https://developers.kakao.com/tool/debugger/sharing" target="_blank" rel="noopener">Kakao Sharing Debugger</a>' +
           '<a class="btn-outline" href="https://pagespeed.web.dev/" target="_blank" rel="noopener">PageSpeed Insights</a>' +
         '</div></section>';
+
+      document.getElementById("copy-prompt-btn").addEventListener("click", async (e) => {
+        await navigator.clipboard.writeText(aiPrompt).catch(() => {});
+        e.target.textContent = c.promptCopied;
+        setTimeout(() => { e.target.textContent = c.copyPrompt; }, 1600);
+      });
 
       document.getElementById("copy-link-btn").addEventListener("click", async (e) => {
         const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang;
