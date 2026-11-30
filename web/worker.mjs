@@ -33,16 +33,16 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
 
 function renderHtml(origin) {
   return `<!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Search Visibility · 무료 검색·AI 가시성 실시간 체크리스트</title>
-  <meta name="description" content="URL 하나만 입력하면 기술 SEO, robots.txt AI 크롤러 허용 여부, llms.txt, 공유 미리보기, JSON-LD를 10초 만에 자동 채점해 주는 무료 오픈소스 체크리스트입니다." />
+  <title>Search Visibility · Free Live SEO & AI Visibility Checklist</title>
+  <meta name="description" content="Audit any public URL in 10 seconds for technical SEO, robots.txt AI crawlers, llms.txt, social previews, JSON-LD, and get a ready-to-paste AI fix prompt." />
   <link rel="canonical" href="${origin}/" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="Search Visibility · 무료 검색·AI 가시성 체크리스트" />
-  <meta property="og:description" content="내 사이트가 Google·네이버·ChatGPT·Perplexity에 노출될 준비가 됐는지 10초 만에 확인하세요." />
+  <meta property="og:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
+  <meta property="og:description" content="Check if your site is ready for Google, ChatGPT, and Perplexity in 10 seconds — zero install, MIT open source." />
   <meta property="og:url" content="${origin}/" />
   <meta name="twitter:card" content="summary" />
   <script type="application/ld+json">${JSON.stringify({
@@ -138,18 +138,18 @@ function renderHtml(origin) {
       <div class="top-bar">
         <a href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">Search Visibility · Open Source (MIT)</a>
         <div class="lang-toggle" role="group" aria-label="Language">
-          <button type="button" id="lang-ko" class="active">한국어</button>
-          <button type="button" id="lang-en">English</button>
+          <button type="button" id="lang-en" class="active">English</button>
+          <button type="button" id="lang-ko">한국어</button>
         </div>
       </div>
-      <h1 id="hero-title">내 사이트 검색·AI 가시성 체크리스트</h1>
-      <p class="subtitle" id="hero-sub">URL 하나만 입력하면 Google·네이버·ChatGPT·Perplexity 노출 준비 상태를 10초 만에 자동 채점합니다.</p>
+      <h1 id="hero-title">Search & AI Visibility Live Checklist</h1>
+      <p class="subtitle" id="hero-sub">Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.</p>
       <form class="search-form" id="audit-form">
         <input id="url-input" type="text" placeholder="https://example.com" autocomplete="url" required />
-        <button type="submit" id="submit-btn">지금 점검하기</button>
+        <button type="submit" id="submit-btn">Run Audit</button>
       </form>
       <div class="examples">
-        <span id="examples-label">바로 테스트:</span>
+        <span id="examples-label">Try:</span>
         <button type="button" data-sample="https://ai-team.shaul.kr/">ai-team.shaul.kr</button>
         <button type="button" data-sample="https://byo-ui.io/">byo-ui.io</button>
         <button type="button" data-sample="https://example.org/">example.org</button>
@@ -163,16 +163,16 @@ function renderHtml(origin) {
     <div id="results" class="hidden"></div>
 
     <section class="card" id="empty-guide">
-      <h2 style="margin:0 0 10px;font-size:18px" id="guide-title">무엇을 점검하나요?</h2>
+      <h2 style="margin:0 0 10px;font-size:18px" id="guide-title">What gets checked?</h2>
       <ul class="check-list" id="guide-list"></ul>
     </section>
 
     <section class="cta-box">
-      <h3 id="cta-title">전체 사이트 크롤링 · 경쟁사 AI 인용 · MCP 서버가 필요하신가요?</h3>
-      <p id="cta-sub">웹 체크리스트는 단일 URL 빠른 점검용입니다. 내부 링크 BFS 크롤링(--crawl), 경쟁사 Share of Voice, GA4 AI 유입 분석, Claude Code·Cursor용 로컬 MCP 서버는 무료 오픈소스 CLI에서 API 키 없이 사용할 수 있습니다.</p>
-      <div class="code-line">npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com --crawl --lang ko</div>
+      <h3 id="cta-title">Need full-site crawling, competitor AI SoV, or an MCP server?</h3>
+      <p id="cta-sub">This web checklist audits one public URL at a time. Run the free, zero-dependency open-source CLI for BFS internal link crawling (--crawl), competitor citation gaps, GA4 AI referrals, and a local MCP server for Claude Code / Cursor / Codex.</p>
+      <div class="code-line">npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com --crawl --lang en</div>
       <div class="actions">
-        <a class="btn-outline" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">GitHub 저장소 보기</a>
+        <a class="btn-outline" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">View on GitHub</a>
       </div>
     </section>
   </main>
@@ -259,7 +259,21 @@ function renderHtml(origin) {
       }
     };
 
-    let lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ko";
+    function detectInitialLang() {
+      const param = new URLSearchParams(location.search).get("lang");
+      if (param === "ko" || param === "en") return param;
+      try {
+        const saved = localStorage.getItem("sv_lang");
+        if (saved === "ko" || saved === "en") return saved;
+      } catch {}
+      const langs = Array.isArray(navigator.languages) && navigator.languages.length
+        ? navigator.languages
+        : [navigator.language || "en"];
+      const primary = String(langs[0] || "en").toLowerCase();
+      return primary.startsWith("ko") ? "ko" : "en";
+    }
+
+    let lang = detectInitialLang();
     let lastReport = null;
 
     function esc(s) {
@@ -469,12 +483,14 @@ function renderHtml(origin) {
 
     document.getElementById("lang-ko").addEventListener("click", () => {
       lang = "ko";
+      try { localStorage.setItem("sv_lang", "ko"); } catch {}
       applyCopy();
       const current = document.getElementById("url-input").value.trim();
       if (current && lastReport) runAudit(current);
     });
     document.getElementById("lang-en").addEventListener("click", () => {
       lang = "en";
+      try { localStorage.setItem("sv_lang", "en"); } catch {}
       applyCopy();
       const current = document.getElementById("url-input").value.trim();
       if (current && lastReport) runAudit(current);
@@ -530,7 +546,7 @@ export default {
 
     if (url.pathname === "/api/audit") {
       const target = url.searchParams.get("url");
-      const lang = url.searchParams.get("lang") === "en" ? "en" : "ko";
+      const lang = url.searchParams.get("lang") === "ko" ? "ko" : "en";
       if (!target) {
         return jsonResponse({ error: lang === "en" ? "Missing ?url= parameter" : "url 파라미터가 필요합니다." }, 400);
       }
