@@ -64,9 +64,18 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt` |
 | Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
 | AI crawler rules | robots.txt directives for search, training, and user-triggered requests on the final URL |
+| Social & messenger previews | Crawler access & card checks for Telegram, Discord (`theme-color`), Threads/Meta, X, Slack, LinkedIn, and Kakao (HTTPS `og:image`) |
 | Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
-| Compare reports & local MCP | Before/after diffs (`compare`) and a zero-dependency stdio MCP server (`mcp`) for Claude Desktop, Cursor, and Codex |
+| Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
+
+### Send audit alerts to Discord, Telegram, or Slack
+
+```sh
+search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
+search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+```
 
 ## How to prompt your AI agent
 

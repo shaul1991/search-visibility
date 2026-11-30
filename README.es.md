@@ -34,9 +34,17 @@ npx --yes --package=github:shaul1991/search-visibility search-visibility compare
 | Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt` |
 | Rastreo interno (`--crawl`) | Rastreo BFS respetando `robots.txt` para enlaces rotos (4xx/5xx), bucles/cadenas de redirección y páginas huérfanas |
 | Reglas de rastreadores IA | Directivas para `OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`, `GPTBot`, etc. |
+| Redes sociales y mensajería | Rastreadores y vistas previas de Telegram, Discord (`theme-color`), Threads/Meta, X, Slack y LinkedIn (`og:image` HTTPS) |
 | Google Search y tráfico IA | CSV multilingüe de Search Console (incluye español y delimitador `;`) + referencias de ChatGPT/Perplexity/Gemini/Claude desde GA4 o logs |
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
-| Comparación y servidor MCP | Informes antes/después (`compare`) y servidor MCP stdio sin dependencias (`mcp`) para Claude Desktop, Cursor y Codex |
+| Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
+
+```sh
+# Enviar alertas de auditoría a Discord, Telegram o Slack
+search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
+search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+```
 
 ## Cómo pedirlo a tu agente de IA
 

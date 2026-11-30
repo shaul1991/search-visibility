@@ -34,9 +34,17 @@ npx --yes --package=github:shaul1991/search-visibility search-visibility compare
 | `llms.txt` 检测 | `/llms.txt` 与 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链抽样校验 |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
 | AI 爬虫规则 | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot` 等放行与拦截状态 |
+| 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
-| 对比报告与本地 MCP | 部署前后差异对比 (`compare`) 与面向 Claude Desktop / Cursor / Codex 的零依赖 stdio MCP 服务器 (`mcp`) |
+| Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
+
+```sh
+# 将审计结果自动推送到 Discord、Telegram 或 Slack
+search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
+search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+```
 
 ## 如何交给 AI 助手使用
 
