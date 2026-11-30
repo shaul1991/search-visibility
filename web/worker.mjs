@@ -75,9 +75,8 @@ function renderHtml(origin) {
     .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; }
     .top-bar a { color: #d6e7de; text-decoration: none; }
     .top-bar a:hover { text-decoration: underline; }
-    .lang-toggle { display: inline-flex; background: rgba(255,255,255,0.12); border-radius: 999px; padding: 3px; }
-    .lang-toggle button { border: 0; background: transparent; color: #dbe7e1; padding: 5px 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; }
-    .lang-toggle button.active { background: #fff; color: var(--brand); }
+    .lang-select { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.28); border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer; outline: none; }
+    .lang-select option { color: var(--ink); background: #fff; }
     h1 { margin: 0 0 8px; font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.02em; }
     .subtitle { margin: 0 0 24px; color: #cde0d6; font-size: 16px; max-width: 720px; }
     .search-form { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -137,10 +136,13 @@ function renderHtml(origin) {
     <div class="wrap">
       <div class="top-bar">
         <a href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">Search Visibility · Open Source (MIT)</a>
-        <div class="lang-toggle" role="group" aria-label="Language">
-          <button type="button" id="lang-en" class="active">English</button>
-          <button type="button" id="lang-ko">한국어</button>
-        </div>
+        <select id="lang-select" class="lang-select" aria-label="Language">
+          <option value="en">English</option>
+          <option value="ko">한국어</option>
+          <option value="ja">日本語</option>
+          <option value="es">Español</option>
+          <option value="zh">简体中文</option>
+        </select>
       </div>
       <h1 id="hero-title">Search & AI Visibility Live Checklist</h1>
       <p class="subtitle" id="hero-sub">Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.</p>
@@ -256,21 +258,143 @@ function renderHtml(origin) {
           social: "5. Social Share Preview",
           structuredData: "6. Structured Data (JSON-LD)"
         }
+      },
+      ja: {
+        title: "検索・AI可視性 リアルタイムチェックリスト",
+        sub: "公開URLを入力するだけで、Google・ChatGPT・Perplexityへの露出準備状況を10秒で自動診断します。",
+        btn: "診断する",
+        btnLoading: "診断中...",
+        examples: "試す:",
+        loading: "HTTP応答、robots.txt、llms.txt、メタデータ、JSON-LDを診断しています...",
+        guideTitle: "チェック項目",
+        guides: [
+          ["アクセス性", "HTTPステータス、HTTPS、不要なリダイレクトチェーンの確認"],
+          ["インデックス", "title、meta description、canonical、noindex、hreflangの確認"],
+          ["AIクローラー", "robots.txtでのGooglebot・OAI-SearchBot・PerplexityBot・Claude-SearchBot許可状況"],
+          ["llms.txt", "/llms.txt・/llms-full.txtのステータス、Markdown形式、リンク検証"],
+          ["SNS・構造化", "OGP / X共有カードおよびSchema.org JSON-LDの有効性"]
+        ],
+        ctaTitle: "サイト全体のクロール・競合AI引用比較・MCPサーバーが必要ですか？",
+        ctaSub: "このWebツールは単一URLのクイック診断用です。内部リンクBFSクロール(--crawl)、競合Share of Voice、GA4 AI流入分析、Claude Code・Cursor向けローカルMCPサーバーは無料OSS CLIで利用できます。",
+        scoreLabel: "チェックリストスコア",
+        targetLabel: "最終診断URL",
+        botsTitle: "検索・AIクローラー許可状況 (robots.txt)",
+        allowed: "許可",
+        blocked: "ブロック",
+        copyLink: "結果リンクをコピー",
+        copied: "コピー完了!",
+        downloadJson: "JSONをダウンロード",
+        promptTitle: "🤖 AIエージェント向け修正プロンプト",
+        promptSub: "Claude Code・Cursor・Codex・Antigravityにそのまま貼り付けると、検出された問題をコードベースで修正し再検証します。",
+        copyPrompt: "プロンプトをコピー",
+        promptCopied: "コピー完了!",
+        toolsTitle: "公式検証ツールでさらに確認",
+        cats: {
+          access: "1. アクセス性 & リダイレクト",
+          indexing: "2. インデックス & 基本メタデータ",
+          crawlers: "3. robots.txt & サイトマップ",
+          llms: "4. AI向け文書 (llms.txt)",
+          social: "5. SNS共有プレビュー",
+          structuredData: "6. 構造化データ (JSON-LD)"
+        }
+      },
+      es: {
+        title: "Checklist en vivo de Visibilidad en Búsqueda e IA",
+        sub: "Ingresa cualquier URL pública para auditar tu preparación para Google, ChatGPT y Perplexity en 10 segundos.",
+        btn: "Auditar",
+        btnLoading: "Auditando...",
+        examples: "Probar:",
+        loading: "Revisando respuesta HTTP, robots.txt, llms.txt, metadatos y JSON-LD...",
+        guideTitle: "¿Qué revisamos?",
+        guides: [
+          ["Acceso", "Estado HTTP, HTTPS y cadenas de redirección"],
+          ["Indexación", "title, meta description, canonical, directivas noindex y hreflang"],
+          ["Rastreadores IA", "Reglas de robots.txt para Googlebot, OAI-SearchBot, PerplexityBot y Claude-SearchBot"],
+          ["llms.txt", "Estado HTTP, estructura Markdown y enlaces de /llms.txt y /llms-full.txt"],
+          ["Social y Schema", "Tarjetas Open Graph / X y validación de Schema.org JSON-LD"]
+        ],
+        ctaTitle: "¿Necesitas rastreo completo, SoV de competidores o servidor MCP?",
+        ctaSub: "Esta web audita una URL a la vez. Usa la CLI open-source sin dependencias para rastreo interno (--crawl), brechas de citas frente a competidores, tráfico de referencia IA en GA4 y servidor MCP local para Claude Code / Cursor.",
+        scoreLabel: "Puntuación",
+        targetLabel: "URL final auditada",
+        botsTitle: "Acceso de rastreadores de búsqueda e IA (robots.txt)",
+        allowed: "Permitido",
+        blocked: "Bloqueado",
+        copyLink: "Copiar enlace",
+        copied: "¡Copiado!",
+        downloadJson: "Descargar JSON",
+        promptTitle: "🤖 Prompt listo para corregir con IA",
+        promptSub: "Pega este prompt en Claude Code, Cursor, Codex o Antigravity para corregir estos problemas en tu repositorio y revalidar.",
+        copyPrompt: "Copiar prompt",
+        promptCopied: "¡Prompt copiado!",
+        toolsTitle: "Verificar con herramientas oficiales",
+        cats: {
+          access: "1. Acceso y redirecciones",
+          indexing: "2. Indexación y metadatos",
+          crawlers: "3. robots.txt y Sitemap",
+          llms: "4. Documentos IA (llms.txt)",
+          social: "5. Vista previa social",
+          structuredData: "6. Datos estructurados (JSON-LD)"
+        }
+      },
+      zh: {
+        title: "搜索与 AI 可见性实时检查清单",
+        sub: "输入任意公开网址，10 秒内自动检测 Google、ChatGPT、Perplexity 的收录与引用准备度。",
+        btn: "立即检测",
+        btnLoading: "检测中...",
+        examples: "示例:",
+        loading: "正在检测 HTTP 响应、robots.txt、llms.txt、元数据和 JSON-LD...",
+        guideTitle: "检测项目",
+        guides: [
+          ["可访问性", "HTTP 状态码、HTTPS 与重定向链检测"],
+          ["索引与元数据", "title、meta description、canonical、noindex 指令与 hreflang"],
+          ["AI 爬虫权限", "robots.txt 中对 Googlebot、OAI-SearchBot、PerplexityBot、Claude-SearchBot 的放行规则"],
+          ["llms.txt", "/llms.txt 与 /llms-full.txt 的 HTTP 状态、Markdown 标题与链接"],
+          ["社交与结构化", "Open Graph / X 分享卡片与 Schema.org JSON-LD 校验"]
+        ],
+        ctaTitle: "需要全站爬取、竞品 AI 引用对比或本地 MCP 服务器？",
+        ctaSub: "网页版用于单页快速体检。使用零依赖开源 CLI 可执行全站内链爬取(--crawl)、竞品 Share of Voice、GA4 AI 引流分析，并在 Claude Code / Cursor / Codex 中接入本地 MCP 服务器。",
+        scoreLabel: "体检评分",
+        targetLabel: "最终检测 URL",
+        botsTitle: "搜索与 AI 爬虫放行状态 (robots.txt)",
+        allowed: "允许",
+        blocked: "禁止",
+        copyLink: "复制结果链接",
+        copied: "已复制!",
+        downloadJson: "下载 JSON",
+        promptTitle: "🤖 一键粘贴给 AI 修复的提示词",
+        promptSub: "直接粘贴到 Claude Code、Cursor、Codex 或 Antigravity，即可在代码库中修复以下问题并重新验证。",
+        copyPrompt: "复制提示词",
+        promptCopied: "已复制提示词!",
+        toolsTitle: "使用官方工具进一步验证",
+        cats: {
+          access: "1. 可访问性与重定向",
+          indexing: "2. 索引与基础元数据",
+          crawlers: "3. robots.txt 与网站地图",
+          llms: "4. AI 友好文档 (llms.txt)",
+          social: "5. 社交分享预览",
+          structuredData: "6. 结构化数据 (JSON-LD)"
+        }
       }
     };
 
+    const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
+
     function detectInitialLang() {
       const param = new URLSearchParams(location.search).get("lang");
-      if (param === "ko" || param === "en") return param;
+      if (SUPPORTED_LANGS.includes(param)) return param;
       try {
         const saved = localStorage.getItem("sv_lang");
-        if (saved === "ko" || saved === "en") return saved;
+        if (SUPPORTED_LANGS.includes(saved)) return saved;
       } catch {}
       const langs = Array.isArray(navigator.languages) && navigator.languages.length
         ? navigator.languages
         : [navigator.language || "en"];
-      const primary = String(langs[0] || "en").toLowerCase();
-      return primary.startsWith("ko") ? "ko" : "en";
+      for (const item of langs) {
+        const prefix = String(item || "").toLowerCase().split("-")[0];
+        if (SUPPORTED_LANGS.includes(prefix)) return prefix;
+      }
+      return "en";
     }
 
     let lang = detectInitialLang();
@@ -281,10 +405,10 @@ function renderHtml(origin) {
     }
 
     function applyCopy() {
-      const c = COPY[lang];
+      const c = COPY[lang] || COPY.en;
       document.documentElement.lang = lang;
-      document.getElementById("lang-ko").classList.toggle("active", lang === "ko");
-      document.getElementById("lang-en").classList.toggle("active", lang === "en");
+      const sel = document.getElementById("lang-select");
+      if (sel) sel.value = lang;
       document.getElementById("hero-title").textContent = c.title;
       document.getElementById("hero-sub").textContent = c.sub;
       document.getElementById("submit-btn").textContent = c.btn;
@@ -302,55 +426,64 @@ function renderHtml(origin) {
       const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && !b.allowed);
       const missingLlms = (data.llms || []).every((l) => !l.present);
+      const cliLang = currentLang === "ko" ? "ko" : "en";
+      const verifyCmd = "npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang " + cliLang;
 
-      if (currentLang === "en") {
-        const lines = [
-          "Audit and improve search & AI visibility for " + data.finalUrl + " (current checklist score: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
-          ""
-        ];
-        if (issues.length > 0) {
-          lines.push("Fix these detected issues in the codebase:");
-          issues.forEach((i, idx) => {
-            lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail);
-          });
-          lines.push("");
-        } else {
-          lines.push("Single-page checks passed with 0 FAIL/WARN. Please run a deeper site-wide audit:");
-          lines.push("");
+      const P = {
+        en: {
+          intro: "Audit and improve search & AI visibility for " + data.finalUrl + " (score: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
+          fix: "Fix these detected issues in the codebase:",
+          clean: "Single-page checks passed with 0 FAIL/WARN. Please run a deeper site-wide audit:",
+          bots: "- Review robots.txt: these search/AI search bots are blocked: ",
+          llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
+          after: "After making edits, verify the full site including internal links with:"
+        },
+        ko: {
+          intro: data.finalUrl + " 사이트의 검색·AI 가시성을 개선해 줘 (점수: " + data.score + "/100, FAIL " + data.counts.FAIL + "건, WARN " + data.counts.WARN + "건).",
+          fix: "아래 진단에서 발견된 문제를 우리 저장소 코드에서 우선순위대로 수정해 줘:",
+          clean: "단일 페이지 기본 진단은 FAIL/WARN 0건으로 통과했어. 한 단계 더 깊게 점검해 줘:",
+          bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색 봇 허용 여부를 검토해 줘: ",
+          llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
+          after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
+        },
+        ja: {
+          intro: data.finalUrl + " の検索・AI可視性を改善してください（スコア: " + data.score + "/100、FAIL " + data.counts.FAIL + "件、WARN " + data.counts.WARN + "件）。",
+          fix: "検出された以下の問題をリポジトリのコードで優先順に修正してください:",
+          clean: "単一ページ診断は FAIL/WARN 0件でした。サイト全体をより深く監査してください:",
+          bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索ボット: ",
+          llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
+          after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
+        },
+        es: {
+          intro: "Audita y mejora la visibilidad en búsqueda e IA de " + data.finalUrl + " (puntuación: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
+          fix: "Corrige estos problemas detectados en el código del repositorio:",
+          clean: "La auditoría de página pasó con 0 FAIL/WARN. Ejecuta una auditoría más profunda de todo el sitio:",
+          bots: "- Revisa robots.txt: estos bots de búsqueda/IA están bloqueados: ",
+          llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
+          after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
+        },
+        zh: {
+          intro: "请优化 " + data.finalUrl + " 的搜索与 AI 可见性（当前评分: " + data.score + "/100，FAIL " + data.counts.FAIL + " 项，WARN " + data.counts.WARN + " 项）。",
+          fix: "请按优先级在代码库中修复以下检测到的问题:",
+          clean: "单页基础体检已 0 FAIL/WARN 通过，请进一步进行全站深度审计:",
+          bots: "- 检查 robots.txt：以下搜索/AI 爬虫当前被禁止: ",
+          llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
+          after: "修改完成后，请运行以下命令包含全站内链爬取在内的复检:"
         }
-        if (blockedSearch.length > 0) {
-          lines.push("- Review robots.txt: these search/AI search bots are currently blocked: " + blockedSearch.map((b) => b.agent).join(", "));
-        }
-        if (missingLlms) {
-          lines.push("- Optional: add /llms.txt so AI search engines can index key pages cleanly.");
-        }
-        lines.push("After making edits, verify the full site including internal links with:");
-        lines.push("npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang en");
-        return lines.join("\\n");
-      }
+      };
 
-      const lines = [
-        data.finalUrl + " 사이트의 검색·AI 가시성을 개선해 줘 (현재 체크리스트 점수: " + data.score + "/100, FAIL " + data.counts.FAIL + "건, WARN " + data.counts.WARN + "건).",
-        ""
-      ];
+      const t = P[currentLang] || P.en;
+      const lines = [t.intro, ""];
       if (issues.length > 0) {
-        lines.push("아래 진단에서 발견된 문제를 우리 저장소 코드에서 우선순위대로 수정해 줘:");
-        issues.forEach((i, idx) => {
-          lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail);
-        });
+        lines.push(t.fix);
+        issues.forEach((i, idx) => lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail));
         lines.push("");
       } else {
-        lines.push("단일 페이지 기본 진단은 FAIL/WARN 0건으로 통과했어. 한 단계 더 깊게 점검해 줘:");
-        lines.push("");
+        lines.push(t.clean, "");
       }
-      if (blockedSearch.length > 0) {
-        lines.push("- robots.txt 확인: 현재 차단된 검색·AI 검색 봇(" + blockedSearch.map((b) => b.agent).join(", ") + ")을 허용할지 검토해 줘.");
-      }
-      if (missingLlms) {
-        lines.push("- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.");
-      }
-      lines.push("수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:");
-      lines.push("npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang ko");
+      if (blockedSearch.length > 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
+      if (missingLlms) lines.push(t.llms);
+      lines.push(t.after, verifyCmd);
       return lines.join("\\n");
     }
 
@@ -481,16 +614,11 @@ function renderHtml(origin) {
       });
     });
 
-    document.getElementById("lang-ko").addEventListener("click", () => {
-      lang = "ko";
-      try { localStorage.setItem("sv_lang", "ko"); } catch {}
-      applyCopy();
-      const current = document.getElementById("url-input").value.trim();
-      if (current && lastReport) runAudit(current);
-    });
-    document.getElementById("lang-en").addEventListener("click", () => {
-      lang = "en";
-      try { localStorage.setItem("sv_lang", "en"); } catch {}
+    document.getElementById("lang-select").addEventListener("change", (e) => {
+      const next = e.target.value;
+      if (!SUPPORTED_LANGS.includes(next)) return;
+      lang = next;
+      try { localStorage.setItem("sv_lang", lang); } catch {}
       applyCopy();
       const current = document.getElementById("url-input").value.trim();
       if (current && lastReport) runAudit(current);
