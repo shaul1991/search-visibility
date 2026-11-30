@@ -1,4 +1,4 @@
-# Search Visibility
+# <img src="docs/assets/logo.png" alt="Search Visibility logo" width="36" align="center" /> Search Visibility
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[Try the Free Live Web Checklist ↗](https://search-visibility.js.org/?lang=en)**
 

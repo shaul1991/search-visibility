@@ -8,6 +8,7 @@ on:
       - "skills/seo-orchestrator/scripts/html.mjs"
       - "skills/seo-orchestrator/scripts/indexing.mjs"
       - "skills/seo-orchestrator/scripts/locale.mjs"
+      - "docs/assets/logo.png"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
 
@@ -75,6 +76,7 @@ jobs:
           fs.writeFileSync("gh-pages-dist/robots.txt", await robotsRes.text());
           fs.writeFileSync("gh-pages-dist/sitemap.xml", await sitemapRes.text());
           fs.writeFileSync("gh-pages-dist/llms.txt", await llmsRes.text());
+          fs.copyFileSync("docs/assets/logo.png", "gh-pages-dist/logo.png");
           EOF
       - name: Push to gh-pages branch
         run: |
