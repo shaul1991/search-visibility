@@ -69,7 +69,10 @@ test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, an
 test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", async () => {
   const home = await worker.fetch(new Request("https://visibility.shaul.kr/"), {}, {});
   assert.equal(home.status, 200);
-  assert.match(await home.text(), /Search Visibility/);
+  const homeHtml = await home.text();
+  assert.match(homeHtml, /Search Visibility/);
+  assert.match(homeHtml, /buildAiPrompt/);
+  assert.match(homeHtml, /copy-prompt-btn/);
 
   const llms = await worker.fetch(new Request("https://visibility.shaul.kr/llms.txt"), {}, {});
   assert.equal(llms.status, 200);
