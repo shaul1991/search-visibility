@@ -1,10 +1,10 @@
 # Search Visibility
 
-[English](README.md) · **한국어** · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[무료 웹 체크리스트 바로 해보기 ↗](https://search-visibility-web.shaul1991.workers.dev/?lang=ko)**
+[English](README.md) · **한국어** · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[무료 웹 체크리스트 바로 해보기 ↗](https://search-visibility.js.org/?lang=ko)**
 
 웹사이트의 검색·AI 가시성을 한곳에서 점검하세요. URL 기술 진단, `llms.txt`·내부 링크 크롤링, Google 검색 실적, AI 유입(GA4/서버 로그), 직접 기록한 AI 답변의 경쟁사 비교(SoV·Citation Gap)를 로컬 HTML·JSON 보고서와 MCP 서버로 제공합니다.
 
-> **설치 없이 10초 만에 테스트하기**: [https://search-visibility-web.shaul1991.workers.dev/](https://search-visibility-web.shaul1991.workers.dev/) 에서 공개 URL을 입력하면 실시간 체크리스트 결과와 **AI 수정 요청 프롬프트**를 바로 받을 수 있습니다.
+> **설치 없이 10초 만에 테스트하기**: [https://search-visibility.js.org/](https://search-visibility.js.org/) 에서 공개 URL을 입력하면 실시간 체크리스트 결과와 **AI 수정 요청 프롬프트**를 바로 받을 수 있습니다.
 
 ![Search Visibility HTML 보고서 미리보기](docs/assets/report-ko.png)
 
