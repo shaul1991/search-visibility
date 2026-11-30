@@ -2,7 +2,9 @@
 
 [English](README.en.md)
 
-웹사이트의 검색·AI 가시성을 한곳에서 점검하세요. URL 기술 진단, Google 검색 실적, 직접 기록한 AI 답변의 브랜드 언급과 출처 인용을 로컬 HTML·JSON 보고서에서 확인할 수 있습니다.
+웹사이트의 검색·AI 가시성을 한곳에서 점검하세요. URL 기술 진단, `llms.txt`·내부 링크 크롤링, Google 검색 실적, AI 유입(GA4/서버 로그), 직접 기록한 AI 답변의 경쟁사 비교(SoV·Citation Gap)를 로컬 HTML·JSON 보고서와 MCP 서버로 제공합니다.
+
+![Search Visibility HTML 보고서 미리보기](docs/assets/report-ko.png)
 
 ## 1분 퀵스타트
 
@@ -57,10 +59,52 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기능 | 확인할 수 있는 것 |
 | --- | --- |
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
+| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성 |
+| 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
 | AI 크롤러 규칙 | 최종 URL에 적용되는 검색·학습·사용자 요청 관련 robots.txt 규칙 |
-| Google 검색 실적 | Search Console CSV의 클릭·노출·CTR 등 |
-| AI 답변 관측 | 엔진별 브랜드 언급, 소유 도메인 및 공유 플랫폼의 내 계정 출처 인용 |
-| 비교 보고서 | 기술 진단 건수, 검색 실적, AI 언급률·인용률의 전후 증감 |
+| Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
+| AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
+| 비교 보고서 & 로컬 MCP 서버 | 전후 증감 비교(`compare`) 및 Claude Desktop·Cursor·Codex용 Zero-dependency stdio MCP(`mcp`) |
+
+## AI 에이전트에게 시키는 법 (프롬프트 예시)
+
+Claude Code, Codex, Cursor, Antigravity 같은 코딩 에이전트에 **스킬**(`npx skills add shaul1991/search-visibility ...`) 또는 **로컬 MCP 서버**(`search-visibility mcp`)를 연결한 뒤, 아래처럼 자연어로 바로 지시하면 진단부터 코드 수정·재검증까지 한 번에 진행할 수 있습니다.
+
+### 1. 배포된 사이트 종합 진단 & 우선순위 수정
+```text
+search-visibility로 https://example.com 을 점검하고,
+FAIL과 WARN 항목을 우선순위대로 정리해 줘.
+우리 저장소 코드에서 바로 고칠 수 있는 메타 태그·canonical·robots.txt·JSON-LD 문제가 있으면 수정하고 다시 검증해 줘.
+```
+
+### 2. 내부 링크 크롤링 + `llms.txt` 점검
+```text
+search-visibility https://example.com --crawl --max-pages 40 --lang ko 를 실행해서
+깨진 내부 링크(4xx/5xx), 2홉 이상 리다이렉트 체인, 사이트맵 고아 페이지, llms.txt 진단을 확인해 줘.
+문제가 있는 경로를 코드베이스에서 찾아 수정안까지 제안해 줘.
+```
+
+### 3. 경쟁사 AI 답변 비교 (Share of Voice & Citation Gap)
+```text
+visibility.config.json에 우리 브랜드와 경쟁사 설정을 넣고 observations.json을 분석해 줘.
+경쟁사는 인용됐는데 우리가 빠진 질문(Citation Gap)과 Wilson 95% 신뢰구간을 요약하고,
+빠진 질문에 대응할 문서·구조화 데이터 보강 계획을 만들어 줘.
+```
+
+### 4. 배포 전후 비교 (`compare`) & AI 유입 연결
+```text
+배포 전 보고서(before/report.json)와 배포 후 보고서(after/report.json)를 search-visibility compare로 비교해 줘.
+ga4.csv의 AI 엔진 유입(ChatGPT, Perplexity, Gemini, Claude)과 함께
+실제로 개선된 지표와 아직 남은 과제를 한 페이지로 요약해 줘.
+```
+
+### 5. PR마다 깨진 SEO/링크를 막는 CI 게이트 추가
+```text
+이 저장소의 GitHub Actions 워크플로에 빌드 후 로컬 서버를 띄워
+npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실행하는 검색 가시성 게이트를 추가해 줘.
+```
+
+> **팁**: AI에게 **목표 URL(또는 로컬 빌드 경로)**, **대상 채널(Google·네이버·카카오·ChatGPT/Perplexity 등)**, **코드 수정까지 할지 / 진단 보고서만 볼지** 세 가지를 함께 알려주면 가장 정확한 결과를 얻을 수 있습니다.
 
 ## 검색·AI 가시성 실측 도구
 

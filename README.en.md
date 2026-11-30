@@ -2,7 +2,9 @@
 
 [한국어](README.md)
 
-Audit your website for search and AI visibility. Review technical findings, Google Search performance, and brand mentions and citations from your own AI observations in local HTML and JSON reports.
+Audit your website for search and AI visibility. Review technical checks, `llms.txt` and internal link crawls, Google Search performance, AI referrals (GA4/access logs), and competitive AI answer tracking (SoV, Citation Gap, Wilson intervals) via local HTML/JSON reports and a zero-dependency MCP server.
+
+![Search Visibility HTML report preview](docs/assets/report-en.png)
 
 ## Quickstart
 
@@ -57,10 +59,51 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Feature | What you can check |
 | --- | --- |
 | Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
+| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt` |
+| Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
 | AI crawler rules | robots.txt directives for search, training, and user-triggered requests on the final URL |
-| Google Search performance | Clicks, impressions, and CTR from Search Console CSV exports |
-| AI answer observations | Brand mentions and citations to owned domains or owned profiles on shared platforms, grouped by engine |
-| Comparison reports | Changes in technical findings, Search performance, AI mention rates, and citation rates |
+| Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
+| AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
+| Compare reports & local MCP | Before/after diffs (`compare`) and a zero-dependency stdio MCP server (`mcp`) for Claude Desktop, Cursor, and Codex |
+
+## How to prompt your AI agent
+
+After installing the **Agent Skills** (`npx skills add shaul1991/search-visibility ...`) or registering the **local MCP server** (`search-visibility mcp`) in Claude Code, Codex, Cursor, or Antigravity, you can copy and adapt these prompts to run audits and fix issues end to end.
+
+### 1. Full site audit and prioritized code fixes
+```text
+Audit https://example.com with search-visibility and list all FAIL and WARN findings by priority.
+For any meta tags, canonicals, robots.txt, or JSON-LD issues we can fix in this repo, apply the edits and re-run the audit to confirm they pass.
+```
+
+### 2. Internal link crawl and `llms.txt` check
+```text
+Run `search-visibility https://example.com --crawl --max-pages 40 --lang en` and report broken internal links (4xx/5xx),
+redirect chains of 2+ hops, sitemap orphan pages, and llms.txt diagnostics.
+Locate the broken references in our codebase and propose fixes.
+```
+
+### 3. Competitor Share of Voice and Citation Gap analysis
+```text
+Analyze observations.json with our brand and competitors in visibility.config.json.
+Summarize Share of Voice, Wilson 95% confidence intervals, and prompts where competitors were cited while our sources were missed (Citation Gaps),
+then draft a concrete content and structured-data plan for those gaps.
+```
+
+### 4. Before-and-after comparison (`compare`) with AI referrals
+```text
+Run `search-visibility compare before/report.json after/report.json --lang en` and combine it with AI referral metrics from ga4.csv.
+Give me a concise summary of what improved after deployment and what still needs work.
+```
+
+### 5. Add a CI gate for pull requests
+```text
+Add a GitHub Actions job to this repo that builds the site, serves it locally, and runs
+`npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings`
+so broken links or indexing regressions fail the PR.
+```
+
+> **Tip**: Tell your agent three things up front—**target URL (or local build path)**, **target channels (Google, Naver, ChatGPT/Perplexity, etc.)**, and **whether to stop at a report or edit code directly**—to get the most actionable output.
 
 ## Measurement Toolbox
 
