@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { runWebAudit, validatePublicUrl } from "../web/audit.mjs";
+import worker from "../web/worker.mjs";
+
+test("validatePublicUrl blocks private, local, metadata, and non-http targets", () => {
+  const blocked = [
+    "http://localhost/",
+    "http://127.0.0.1:8080/",
+    "http://169.254.169.254/latest/meta-data/",
+    "http://10.0.0.1/",
+    "http://192.168.1.1/",
+    "http://172.16.0.1/",
+    "http://[::1]/",
+    "http://user:pass@example.com/",
+    "file:///etc/passwd",
+    "javascript:alert(1)",
+    "internal",
+  ];
+  for (const target of blocked) {
+    assert.throws(() => validatePublicUrl(target), `expected ${target} to be blocked`);
+  }
+  assert.equal(validatePublicUrl("example.com").href, "https://example.com/");
+});
+
+test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, and JSON-LD", async () => {
+  const responses = new Map([
+    [
+      "https://demo.example/",
+      new Response(
+        `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Demo Cloud — Search Visibility Guide</title><meta name="description" content="Production SEO and AI visibility guide."><link rel="canonical" href="https://demo.example/"><meta property="og:title" content="Demo Cloud"><meta property="og:description" content="SEO & GEO guide"><meta property="og:image" content="https://demo.example/og.png"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Demo Cloud"}</script></head><body><h1>Demo Cloud</h1></body></html>`,
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
+      ),
+    ],
+    [
+      "https://demo.example/robots.txt",
+      new Response(
+        `User-agent: *\nAllow: /\nUser-agent: GPTBot\nDisallow: /\nSitemap: https://demo.example/sitemap.xml\n`,
+        { status: 200, headers: { "Content-Type": "text/plain" } }
+      ),
+    ],
+    [
+      "https://demo.example/llms.txt",
+      new Response(
+        `# Demo Cloud\n> Docs\n- [Home](https://demo.example/)\n`,
+        { status: 200, headers: { "Content-Type": "text/markdown" } }
+      ),
+    ],
+    [
+      "https://demo.example/llms-full.txt",
+      new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } }),
+    ],
+  ]);
+
+  const fetchImpl = async (url) => responses.get(url) || new Response("Not found", { status: 404 });
+  const report = await runWebAudit("https://demo.example/", { lang: "ko", fetchImpl });
+
+  assert.equal(report.status, 200);
+  assert.equal(report.counts.FAIL, 0);
+  assert.ok(report.score >= 90, `expected high score, got ${report.score}`);
+  const oai = report.crawlerMatrix.find((b) => b.agent === "OAI-SearchBot");
+  const gpt = report.crawlerMatrix.find((b) => b.agent === "GPTBot");
+  assert.equal(oai.allowed, true);
+  assert.equal(gpt.allowed, false);
+  assert.equal(report.llms[0].present, true);
+  assert.equal(report.llms[1].present, false);
+});
+
+test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", async () => {
+  const home = await worker.fetch(new Request("https://visibility.shaul.kr/"), {}, {});
+  assert.equal(home.status, 200);
+  assert.match(await home.text(), /Search Visibility/);
+
+  const llms = await worker.fetch(new Request("https://visibility.shaul.kr/llms.txt"), {}, {});
+  assert.equal(llms.status, 200);
+  assert.match(await llms.text(), /# Search Visibility Checklist/);
+
+  const ssrf = await worker.fetch(new Request("https://visibility.shaul.kr/api/audit?url=http://127.0.0.1/"), {}, {});
+  assert.equal(ssrf.status, 400);
+});

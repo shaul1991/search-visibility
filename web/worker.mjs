@@ -1,0 +1,507 @@
+import { runWebAudit, validatePublicUrl } from "./audit.mjs";
+
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const rateBuckets = new Map();
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const key = ip || "unknown";
+  const bucket = rateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return { ok: true, remaining: RATE_LIMIT_MAX - 1 };
+  }
+  if (bucket.count >= RATE_LIMIT_MAX) {
+    return { ok: false, remaining: 0, retryAfter: Math.ceil((bucket.resetAt - now) / 1000) };
+  }
+  bucket.count += 1;
+  return { ok: true, remaining: RATE_LIMIT_MAX - bucket.count };
+}
+
+function jsonResponse(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Access-Control-Allow-Origin": "*",
+      "X-Content-Type-Options": "nosniff",
+      ...extraHeaders,
+    },
+  });
+}
+
+function renderHtml(origin) {
+  return `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Search Visibility · 무료 검색·AI 가시성 실시간 체크리스트</title>
+  <meta name="description" content="URL 하나만 입력하면 기술 SEO, robots.txt AI 크롤러 허용 여부, llms.txt, 공유 미리보기, JSON-LD를 10초 만에 자동 채점해 주는 무료 오픈소스 체크리스트입니다." />
+  <link rel="canonical" href="${origin}/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Search Visibility · 무료 검색·AI 가시성 체크리스트" />
+  <meta property="og:description" content="내 사이트가 Google·네이버·ChatGPT·Perplexity에 노출될 준비가 됐는지 10초 만에 확인하세요." />
+  <meta property="og:url" content="${origin}/" />
+  <meta name="twitter:card" content="summary" />
+  <script type="application/ld+json">${JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "WebApplication",
+    name: "Search Visibility Checklist",
+    url: `${origin}/`,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Web",
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  })}</script>
+  <style>
+    :root {
+      --bg: #f6f6f2;
+      --card: #ffffff;
+      --ink: #17231e;
+      --muted: #56635c;
+      --line: #e2e5df;
+      --brand: #1b3a2d;
+      --brand-hover: #244d3c;
+      --pass-bg: #e7f5ee; --pass-ink: #14532d;
+      --warn-bg: #fef3c7; --warn-ink: #92400e;
+      --fail-bg: #fee2e2; --fail-ink: #991b1b;
+      --info-bg: #e5eef5; --info-ink: #1e3a5f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.55; }
+    header { background: var(--brand); color: #fff; padding: 36px 20px 44px; }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; font-size: 14px; }
+    .top-bar a { color: #d6e7de; text-decoration: none; }
+    .top-bar a:hover { text-decoration: underline; }
+    .lang-toggle { display: inline-flex; background: rgba(255,255,255,0.12); border-radius: 999px; padding: 3px; }
+    .lang-toggle button { border: 0; background: transparent; color: #dbe7e1; padding: 5px 12px; border-radius: 999px; cursor: pointer; font-size: 13px; font-weight: 600; }
+    .lang-toggle button.active { background: #fff; color: var(--brand); }
+    h1 { margin: 0 0 8px; font-size: clamp(26px, 4vw, 36px); letter-spacing: -0.02em; }
+    .subtitle { margin: 0 0 24px; color: #cde0d6; font-size: 16px; max-width: 720px; }
+    .search-form { display: flex; gap: 10px; flex-wrap: wrap; }
+    .search-form input { flex: 1 1 320px; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.25); font-size: 16px; background: #fff; color: var(--ink); outline: none; }
+    .search-form input:focus { box-shadow: 0 0 0 3px rgba(134, 239, 172, 0.45); }
+    .search-form button[type="submit"] { padding: 14px 24px; border-radius: 10px; border: 0; background: #34d399; color: #09261b; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .search-form button[type="submit"]:hover { background: #2cc18b; }
+    .search-form button[disabled] { opacity: 0.65; cursor: wait; }
+    .examples { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #cde0d6; }
+    .examples button { background: rgba(255,255,255,0.14); color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 999px; padding: 4px 11px; cursor: pointer; font-size: 12px; }
+    .examples button:hover { background: rgba(255,255,255,0.24); }
+    main { padding: 28px 20px 64px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .stat-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+    .stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    .stat-value { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+    .badge-PASS { background: var(--pass-bg); color: var(--pass-ink); }
+    .badge-WARN { background: var(--warn-bg); color: var(--warn-ink); }
+    .badge-FAIL { background: var(--fail-bg); color: var(--fail-ink); }
+    .badge-INFO { background: var(--info-bg); color: var(--info-ink); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-outline:hover { background: #f2f4f0; }
+    .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-top: 12px; }
+    .bot-pill { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .bot-pill .bot-name { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
+    .bot-pill .bot-role { font-size: 12px; color: var(--muted); }
+    .cat-title { margin: 0 0 12px; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+    .check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .check-row { display: grid; grid-template-columns: 64px minmax(140px, 210px) 1fr; gap: 12px; align-items: start; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+    .check-row:first-child { border-top: 0; padding-top: 0; }
+    .check-label { font-weight: 600; }
+    .check-detail { color: var(--muted); word-break: break-word; }
+    .error-box { background: var(--fail-bg); color: var(--fail-ink); border-radius: 12px; padding: 16px 18px; font-weight: 600; margin-bottom: 18px; }
+    .loading-box { text-align: center; padding: 48px 20px; color: var(--muted); }
+    .cta-box { background: #173126; color: #fff; border-radius: 14px; padding: 22px 24px; margin-top: 24px; }
+    .cta-box h3 { margin: 0 0 8px; font-size: 18px; }
+    .cta-box p { margin: 0 0 14px; color: #cde0d6; font-size: 14px; }
+    .code-line { background: rgba(0,0,0,0.35); border-radius: 8px; padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-x: auto; color: #a7f3d0; }
+    .tools-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .hidden { display: none; }
+    @media (max-width: 680px) {
+      .check-row { grid-template-columns: 60px 1fr; }
+      .check-detail { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="top-bar">
+        <a href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">Search Visibility · Open Source (MIT)</a>
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" id="lang-ko" class="active">한국어</button>
+          <button type="button" id="lang-en">English</button>
+        </div>
+      </div>
+      <h1 id="hero-title">내 사이트 검색·AI 가시성 체크리스트</h1>
+      <p class="subtitle" id="hero-sub">URL 하나만 입력하면 Google·네이버·ChatGPT·Perplexity 노출 준비 상태를 10초 만에 자동 채점합니다.</p>
+      <form class="search-form" id="audit-form">
+        <input id="url-input" type="text" placeholder="https://example.com" autocomplete="url" required />
+        <button type="submit" id="submit-btn">지금 점검하기</button>
+      </form>
+      <div class="examples">
+        <span id="examples-label">바로 테스트:</span>
+        <button type="button" data-sample="https://ai-team.shaul.kr/">ai-team.shaul.kr</button>
+        <button type="button" data-sample="https://byo-ui.io/">byo-ui.io</button>
+        <button type="button" data-sample="https://example.org/">example.org</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="error-box" class="error-box hidden"></div>
+    <div id="loading-box" class="card loading-box hidden"></div>
+    <div id="results" class="hidden"></div>
+
+    <section class="card" id="empty-guide">
+      <h2 style="margin:0 0 10px;font-size:18px" id="guide-title">무엇을 점검하나요?</h2>
+      <ul class="check-list" id="guide-list"></ul>
+    </section>
+
+    <section class="cta-box">
+      <h3 id="cta-title">전체 사이트 크롤링 · 경쟁사 AI 인용 · MCP 서버가 필요하신가요?</h3>
+      <p id="cta-sub">웹 체크리스트는 단일 URL 빠른 점검용입니다. 내부 링크 BFS 크롤링(--crawl), 경쟁사 Share of Voice, GA4 AI 유입 분석, Claude Code·Cursor용 로컬 MCP 서버는 무료 오픈소스 CLI에서 API 키 없이 사용할 수 있습니다.</p>
+      <div class="code-line">npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com --crawl --lang ko</div>
+      <div class="actions">
+        <a class="btn-outline" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">GitHub 저장소 보기</a>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const COPY = {
+      ko: {
+        title: "내 사이트 검색·AI 가시성 체크리스트",
+        sub: "URL 하나만 입력하면 Google·네이버·ChatGPT·Perplexity 노출 준비 상태를 10초 만에 자동 채점합니다.",
+        btn: "지금 점검하기",
+        btnLoading: "점검 중...",
+        examples: "바로 테스트:",
+        loading: "URL 응답, robots.txt, llms.txt, 메타 태그, JSON-LD를 점검하고 있습니다...",
+        guideTitle: "무엇을 점검하나요?",
+        guides: [
+          ["접근성", "HTTP 상태 코드, HTTPS 적용, 불필요한 리다이렉트 체인 확인"],
+          ["색인·메타", "title, meta description, canonical, noindex 실수 여부, hreflang 확인"],
+          ["AI 크롤러", "robots.txt에서 Googlebot·Yeti·OAI-SearchBot·PerplexityBot·Claude-SearchBot 허용 여부"],
+          ["llms.txt", "/llms.txt 및 /llms-full.txt 상태 코드, Markdown 형식, 내부 링크 확인"],
+          ["공유·구조화", "카카오톡·슬랙·X 공유 카드(Open Graph/Twitter) 및 Schema.org JSON-LD 유효성"]
+        ],
+        ctaTitle: "전체 사이트 크롤링 · 경쟁사 AI 인용 · MCP 서버가 필요하신가요?",
+        ctaSub: "웹 체크리스트는 단일 URL 빠른 점검용입니다. 내부 링크 BFS 크롤링(--crawl), 경쟁사 Share of Voice, GA4 AI 유입 분석, Claude Code·Cursor용 로컬 MCP 서버는 무료 오픈소스 CLI에서 API 키 없이 사용할 수 있습니다.",
+        scoreLabel: "체크리스트 점수",
+        targetLabel: "최종 점검 URL",
+        botsTitle: "검색 · AI 크롤러 허용 현황 (robots.txt)",
+        allowed: "허용",
+        blocked: "차단",
+        copyLink: "결과 링크 복사",
+        copied: "복사됨!",
+        downloadJson: "JSON 다운로드",
+        toolsTitle: "공식 검증 도구로 이어서 확인",
+        cats: {
+          access: "1. 접근성 & 리다이렉트",
+          indexing: "2. 검색엔진 색인 & 기본 메타",
+          crawlers: "3. robots.txt & 사이트맵",
+          llms: "4. AI 친화 문서 (llms.txt)",
+          social: "5. 공유 미리보기 (카카오·슬랙·X)",
+          structuredData: "6. 구조화 데이터 (JSON-LD)"
+        }
+      },
+      en: {
+        title: "Search & AI Visibility Live Checklist",
+        sub: "Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.",
+        btn: "Run Audit",
+        btnLoading: "Auditing...",
+        examples: "Try:",
+        loading: "Checking HTTP response, robots.txt, llms.txt, metadata, and JSON-LD...",
+        guideTitle: "What gets checked?",
+        guides: [
+          ["Access", "HTTP status, HTTPS, and redirect chains"],
+          ["Indexing", "title, meta description, canonical, noindex directives, and hreflang"],
+          ["AI Crawlers", "robots.txt rules for Googlebot, Bingbot, OAI-SearchBot, PerplexityBot, and Claude-SearchBot"],
+          ["llms.txt", "/llms.txt and /llms-full.txt HTTP status, Markdown heading, and links"],
+          ["Social & Schema", "Open Graph / Twitter sharing cards and Schema.org JSON-LD validation"]
+        ],
+        ctaTitle: "Need full-site crawling, competitor AI SoV, or an MCP server?",
+        ctaSub: "This web checklist audits one public URL at a time. Run the free, zero-dependency open-source CLI for BFS internal link crawling (--crawl), competitor citation gaps, GA4 AI referrals, and a local MCP server for Claude Code / Cursor / Codex.",
+        scoreLabel: "Checklist Score",
+        targetLabel: "Final Audited URL",
+        botsTitle: "Search & AI Crawler Access (robots.txt)",
+        allowed: "Allowed",
+        blocked: "Blocked",
+        copyLink: "Copy Share Link",
+        copied: "Copied!",
+        downloadJson: "Download JSON",
+        toolsTitle: "Verify further with official tools",
+        cats: {
+          access: "1. Access & Redirects",
+          indexing: "2. Indexing & Core Metadata",
+          crawlers: "3. robots.txt & Sitemap",
+          llms: "4. AI Docs (llms.txt)",
+          social: "5. Social Share Preview",
+          structuredData: "6. Structured Data (JSON-LD)"
+        }
+      }
+    };
+
+    let lang = new URLSearchParams(location.search).get("lang") === "en" ? "en" : "ko";
+    let lastReport = null;
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function applyCopy() {
+      const c = COPY[lang];
+      document.documentElement.lang = lang;
+      document.getElementById("lang-ko").classList.toggle("active", lang === "ko");
+      document.getElementById("lang-en").classList.toggle("active", lang === "en");
+      document.getElementById("hero-title").textContent = c.title;
+      document.getElementById("hero-sub").textContent = c.sub;
+      document.getElementById("submit-btn").textContent = c.btn;
+      document.getElementById("examples-label").textContent = c.examples;
+      document.getElementById("guide-title").textContent = c.guideTitle;
+      document.getElementById("cta-title").textContent = c.ctaTitle;
+      document.getElementById("cta-sub").textContent = c.ctaSub;
+      document.getElementById("guide-list").innerHTML = c.guides
+        .map(([k, v]) => '<li class="check-row"><span class="badge badge-INFO">CHECK</span><span class="check-label">' + esc(k) + '</span><span class="check-detail">' + esc(v) + '</span></li>')
+        .join("");
+      if (lastReport) renderReport(lastReport);
+    }
+
+    function renderReport(data) {
+      const c = COPY[lang];
+      const results = document.getElementById("results");
+      document.getElementById("empty-guide").classList.add("hidden");
+      results.classList.remove("hidden");
+
+      const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData"];
+      const catCards = catOrder.map((cat) => {
+        const rows = (data.items || []).filter((i) => i.category === cat);
+        if (!rows.length) return "";
+        const listHtml = rows.map((r) =>
+          '<li class="check-row">' +
+            '<span><span class="badge badge-' + esc(r.level) + '">' + esc(r.level) + '</span></span>' +
+            '<span class="check-label">' + esc(r.label) + '</span>' +
+            '<span class="check-detail">' + esc(r.detail) + '</span>' +
+          '</li>'
+        ).join("");
+        return '<section class="card"><h2 class="cat-title">' + esc(c.cats[cat] || cat) + '</h2><ul class="check-list">' + listHtml + '</ul></section>';
+      }).join("");
+
+      const botHtml = (data.crawlerMatrix || []).map((b) =>
+        '<div class="bot-pill">' +
+          '<div class="bot-name"><span>' + esc(b.agent) + '</span><span class="badge ' + (b.allowed ? 'badge-PASS' : 'badge-WARN') + '">' + esc(b.allowed ? c.allowed : c.blocked) + '</span></div>' +
+          '<div class="bot-role">' + esc(b.label) + '</div>' +
+        '</div>'
+      ).join("");
+
+      results.innerHTML =
+        '<div class="summary-grid">' +
+          '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + '</div><div class="stat-value">' + esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span></div>' +
+            '<div class="badges">' +
+              '<span class="badge badge-PASS">PASS ' + esc(data.counts.PASS) + '</span>' +
+              '<span class="badge badge-WARN">WARN ' + esc(data.counts.WARN) + '</span>' +
+              '<span class="badge badge-FAIL">FAIL ' + esc(data.counts.FAIL) + '</span>' +
+              '<span class="badge badge-INFO">INFO ' + esc(data.counts.INFO) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + '</div>' +
+            '<div style="font-size:16px;font-weight:700;word-break:break-all">' + esc(data.finalUrl) + '</div>' +
+            '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.preview?.title || "") + '</div>' +
+            '<div class="actions">' +
+              '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
+              '<button type="button" class="btn-outline" id="download-json-btn">' + esc(c.downloadJson) + '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<section class="card"><h2 class="cat-title">' + esc(c.botsTitle) + '</h2><div class="bot-grid">' + botHtml + '</div></section>' +
+        catCards +
+        '<section class="card"><h2 class="cat-title">' + esc(c.toolsTitle) + '</h2><div class="tools-grid">' +
+          '<a class="btn-outline" href="https://search.google.com/search-console/about" target="_blank" rel="noopener">Google Search Console</a>' +
+          '<a class="btn-outline" href="https://searchadvisor.naver.com/" target="_blank" rel="noopener">Naver Search Advisor</a>' +
+          '<a class="btn-outline" href="https://search.google.com/test/rich-results" target="_blank" rel="noopener">Rich Results Test</a>' +
+          '<a class="btn-outline" href="https://developers.kakao.com/tool/debugger/sharing" target="_blank" rel="noopener">Kakao Sharing Debugger</a>' +
+          '<a class="btn-outline" href="https://pagespeed.web.dev/" target="_blank" rel="noopener">PageSpeed Insights</a>' +
+        '</div></section>';
+
+      document.getElementById("copy-link-btn").addEventListener("click", async (e) => {
+        const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang;
+        await navigator.clipboard.writeText(shareUrl).catch(() => {});
+        e.target.textContent = c.copied;
+        setTimeout(() => { e.target.textContent = c.copyLink; }, 1600);
+      });
+
+      document.getElementById("download-json-btn").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "search-visibility-" + (data.host || "report") + ".json";
+        a.click();
+      });
+    }
+
+    async function runAudit(url) {
+      const c = COPY[lang];
+      const errBox = document.getElementById("error-box");
+      const loadBox = document.getElementById("loading-box");
+      const btn = document.getElementById("submit-btn");
+      errBox.classList.add("hidden");
+      loadBox.textContent = c.loading;
+      loadBox.classList.remove("hidden");
+      btn.disabled = true;
+      btn.textContent = c.btnLoading;
+
+      try {
+        const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Audit failed");
+        lastReport = data;
+        history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang);
+        renderReport(data);
+      } catch (err) {
+        errBox.textContent = err.message || "Error";
+        errBox.classList.remove("hidden");
+      } finally {
+        loadBox.classList.add("hidden");
+        btn.disabled = false;
+        btn.textContent = COPY[lang].btn;
+      }
+    }
+
+    document.getElementById("audit-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = document.getElementById("url-input").value.trim();
+      if (val) runAudit(val);
+    });
+
+    document.querySelectorAll("[data-sample]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const u = btn.getAttribute("data-sample");
+        document.getElementById("url-input").value = u;
+        runAudit(u);
+      });
+    });
+
+    document.getElementById("lang-ko").addEventListener("click", () => {
+      lang = "ko";
+      applyCopy();
+      const current = document.getElementById("url-input").value.trim();
+      if (current && lastReport) runAudit(current);
+    });
+    document.getElementById("lang-en").addEventListener("click", () => {
+      lang = "en";
+      applyCopy();
+      const current = document.getElementById("url-input").value.trim();
+      if (current && lastReport) runAudit(current);
+    });
+
+    applyCopy();
+    const initialUrl = new URLSearchParams(location.search).get("url");
+    if (initialUrl) {
+      document.getElementById("url-input").value = initialUrl;
+      runAudit(initialUrl);
+    }
+  </script>
+</body>
+</html>`;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const origin = url.origin;
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+        },
+      });
+    }
+
+    if (url.pathname === "/robots.txt") {
+      return new Response(
+        `User-agent: *\nAllow: /\nDisallow: /api/\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nUser-agent: Claude-SearchBot\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`,
+        { headers: { "Content-Type": "text/plain; charset=utf-8" } }
+      );
+    }
+
+    if (url.pathname === "/sitemap.xml") {
+      return new Response(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url></urlset>\n`,
+        { headers: { "Content-Type": "application/xml; charset=utf-8" } }
+      );
+    }
+
+    if (url.pathname === "/llms.txt") {
+      return new Response(
+        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
+        { headers: { "Content-Type": "text/markdown; charset=utf-8" } }
+      );
+    }
+
+    if (url.pathname === "/api/audit") {
+      const target = url.searchParams.get("url");
+      const lang = url.searchParams.get("lang") === "en" ? "en" : "ko";
+      if (!target) {
+        return jsonResponse({ error: lang === "en" ? "Missing ?url= parameter" : "url 파라미터가 필요합니다." }, 400);
+      }
+
+      let normalized;
+      try {
+        normalized = validatePublicUrl(target).href;
+      } catch (err) {
+        return jsonResponse({ error: err instanceof Error ? err.message : "Invalid URL" }, 400);
+      }
+
+      const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
+      const rate = checkRateLimit(ip);
+      if (!rate.ok) {
+        return jsonResponse(
+          { error: lang === "en" ? "Rate limit exceeded. Please try again shortly." : "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요." },
+          429,
+          { "Retry-After": String(rate.retryAfter || 60) }
+        );
+      }
+
+      const cache = typeof caches !== "undefined" ? caches.default : null;
+      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}`);
+      if (cache) {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+      }
+
+      try {
+        const report = await runWebAudit(normalized, { lang });
+        const resp = jsonResponse(report, 200, { "Cache-Control": "public, max-age=180" });
+        if (cache && ctx?.waitUntil) {
+          ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+        }
+        return resp;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to audit URL";
+        return jsonResponse({ error: message }, 502);
+      }
+    }
+
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      return new Response(renderHtml(origin), {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "X-Content-Type-Options": "nosniff",
+          "X-Frame-Options": "DENY",
+          "Referrer-Policy": "strict-origin-when-cross-origin",
+        },
+      });
+    }
+
+    return new Response("Not Found", { status: 404 });
+  },
+};
