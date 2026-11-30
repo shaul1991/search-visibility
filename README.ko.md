@@ -64,9 +64,18 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성 |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
 | AI 크롤러 규칙 | 최종 URL에 적용되는 검색·학습·사용자 요청 관련 robots.txt 규칙 |
+| SNS · 메신저 공유 미리보기 | 텔레그램(`TelegramBot`), 디스코드(`Discordbot` · `theme-color`), Threads/Meta, X, Slack, LinkedIn, 카카오톡 크롤러 및 HTTPS `og:image` 점검 |
 | Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
-| 비교 보고서 & 로컬 MCP 서버 | 전후 증감 비교(`compare`) 및 Claude Desktop·Cursor·Codex용 Zero-dependency stdio MCP(`mcp`) |
+| Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
+
+### Discord · Telegram · Slack 알림 전송
+
+```sh
+search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang ko
+search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang ko
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang ko
+```
 
 ## AI 에이전트에게 시키는 법 (프롬프트 예시)
 

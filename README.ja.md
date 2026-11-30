@@ -34,9 +34,17 @@ npx --yes --package=github:shaul1991/search-visibility search-visibility compare
 | `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンク有効性 |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
 | AIクローラー規則 | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot` 等の許可・ブロック状況 |
+| SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedInのクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
-| 比較レポート & ローカルMCP | 前後差分比較 (`compare`) と Claude Desktop / Cursor / Codex 向けゼロ依存 stdio MCPサーバー (`mcp`) |
+| Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
+
+```sh
+# Discord / Telegram / Slack へ診断サマリーを自動通知
+search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
+search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+```
 
 ## AIエージェントへの依頼プロンプト例
 
