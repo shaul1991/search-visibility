@@ -25,7 +25,7 @@
   },
   "files": [
     "skills/seo-orchestrator/scripts/*.mjs",
-    "README.en.md",
+    "README.ko.md",
     "CHANGELOG.md"
   ],
   "scripts": {

@@ -73,7 +73,7 @@
 | [Semrush AI Visibility Toolkit](https://www.semrush.com/kb/1607-semrush-ai-visibility-data) | 공급자 프롬프트 데이터베이스로 경쟁사를 조사하고 사용자 지정 질문의 가시성을 추적합니다. |
 | search-visibility v1.1.0 | 입력한 관측에서 브랜드별 언급률·인용률, 답변 단위 SoV, 질문별 인용 격차를 로컬에서 집계한다. 언급률과 인용률의 Wilson 95% 신뢰구간을 제공하고 HTML·JSON으로 전후 비교를 제공한다. |
 
-Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.
+Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영한다. 설정과 실행 절차는 [README](../README.ko.md#ai-답변에서-경쟁사-가시성-비교)를 참고한다.
 
 ## LLM 문서 파일 기술 감사
 
@@ -84,15 +84,15 @@ Search Visibility는 한 답변에서 브랜드당 한 번까지 SoV에 반영�
 | [SiteOne Crawler](https://crawler.siteone.io/ai-assistant/ai-assistant/) | 내부 링크와 리다이렉트를 크롤링하고 HTML로 보고합니다. 선택적 AI 보조 기능은 llms.txt를 생성합니다. |
 | search-visibility v1.1.0 | 두 루트 파일의 HTTP·미디어 유형·Markdown·크기를 확인하고 동일 출처 링크 표본의 응답, 깨진 링크, 리다이렉트 체인, 사이트맵 고아 페이지를 한영 HTML·JSON에 기록합니다. 로컬 stdio MCP를 제공합니다. |
 
-[자동 감사 사용법](../README.md#llmstxt-및-llms-fulltxt-진단)
+[자동 감사 사용법](../README.ko.md#llmstxt-및-llms-fulltxt-진단)
 
 ## 내부 링크 탐색
 
-SiteOne Crawler가 제공하는 링크 오류와 리다이렉트 분석을 참고해 Search Visibility에 `--crawl`을 추가했다. Node.js 18+ 환경에서 동일 출처의 HTML 링크를 탐색해 깨진 링크와 체인·루프를 표시하고, 사이트맵과 대조해 고아 페이지를 찾는다. 한국어·영어 보고서에서 시작 페이지의 기술 진단 및 AI 답변 관측과 함께 볼 수 있다. [사용법](../README.md#내부-링크-크롤링)
+SiteOne Crawler가 제공하는 링크 오류와 리다이렉트 분석을 참고해 Search Visibility에 `--crawl`을 추가했다. Node.js 18+ 환경에서 동일 출처의 HTML 링크를 탐색해 깨진 링크와 체인·루프를 표시하고, 사이트맵과 대조해 고아 페이지를 찾는다. 한국어·영어 보고서에서 시작 페이지의 기술 진단 및 AI 답변 관측과 함께 볼 수 있다. [사용법](../README.ko.md#내부-링크-크롤링)
 
 ## 로컬 MCP 도구
 
-Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP 서버를 제공합니다. URL·사이트맵 기술 감사, 전후 보고서 비교, 입력한 AI 답변의 언급·인용 분석을 도구로 호출할 수 있습니다. Limelit Open은 저장한 AI 답변 측정 데이터를 MCP로 조회합니다. [Search Visibility 설정](../README.md#로컬-mcp-서버-사용) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
+Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP 서버를 제공합니다. URL·사이트맵 기술 감사, 전후 보고서 비교, 입력한 AI 답변의 언급·인용 분석을 도구로 호출할 수 있습니다. Limelit Open은 저장한 AI 답변 측정 데이터를 MCP로 조회합니다. [Search Visibility 설정](../README.ko.md#로컬-mcp-서버-사용) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
 
 ## 로컬 AI 유입 분석
 
@@ -102,6 +102,6 @@ Search Visibility는 외부 실행 의존성 없이 Node.js 표준 입출력 MCP
 | [Profound Agent Analytics](https://www.tryprofound.com/blog/introducing-agent-analytics-nodes-for-profound-agents) | 연결된 분석 데이터를 통해 방문 유입을 추적하고 페이지나 소스별로 확인합니다. |
 | search-visibility v1.1.0 | 기존 GA4 내보내기와 액세스 로그를 로컬에서 집계해 엔진·랜딩 페이지별 유입을 인용 관측과 함께 HTML·JSON에 표시합니다. |
 
-[AI 유입 자료 가져오기](../README.md#ai-유입-분석)
+[AI 유입 자료 가져오기](../README.ko.md#ai-유입-분석)
 
 비교표는 2026-11-29 공식 제품 문서와 저장소 기준입니다. Search Visibility v1.1.0은 직접 수집한 답변의 언급률·인용률에 Wilson 95% 신뢰구간과 답변 수 기준 표본 신뢰도를 표시합니다. 유료 제품은 지원 범위에 따라 프롬프트 실행·수집 또는 인덱스를 제공합니다. SoV의 분모와 관측 범위는 제품별로 다릅니다.

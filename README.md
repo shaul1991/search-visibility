@@ -1,187 +1,186 @@
 # Search Visibility
 
-[English](README.en.md) · **[무료 웹 체크리스트 바로 해보기 ↗](https://search-visibility-web.shaul1991.workers.dev/)**
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[Try the Free Live Web Checklist ↗](https://search-visibility-web.shaul1991.workers.dev/?lang=en)**
 
-웹사이트의 검색·AI 가시성을 한곳에서 점검하세요. URL 기술 진단, `llms.txt`·내부 링크 크롤링, Google 검색 실적, AI 유입(GA4/서버 로그), 직접 기록한 AI 답변의 경쟁사 비교(SoV·Citation Gap)를 로컬 HTML·JSON 보고서와 MCP 서버로 제공합니다.
+Audit your website for search and AI visibility. Review technical checks, `llms.txt` and internal link crawls, Google Search performance, AI referrals (GA4/access logs), and competitive AI answer tracking (SoV, Citation Gap, Wilson intervals) via local HTML/JSON reports and a zero-dependency MCP server.
 
-> **설치 없이 10초 만에 테스트하기**: [https://search-visibility-web.shaul1991.workers.dev/](https://search-visibility-web.shaul1991.workers.dev/) 에서 공개 URL을 입력하면 실시간 체크리스트 결과와 **AI 수정 요청 프롬프트**를 바로 받을 수 있습니다.
+> **Try in 10 seconds with zero install**: Visit [https://search-visibility-web.shaul1991.workers.dev/?lang=en](https://search-visibility-web.shaul1991.workers.dev/?lang=en) to audit any public URL and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
 
-![Search Visibility HTML 보고서 미리보기](docs/assets/report-ko.png)
+![Search Visibility HTML report preview](docs/assets/report-en.png)
 
-## 1분 퀵스타트
+## Quickstart
 
-Node.js 18 이상이 필요합니다. 아래 명령은 공개 GitHub 저장소에서 CLI를 가져옵니다. 예시 URL을 점검할 페이지로 바꿔 실행하세요.
-
-```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang ko
-```
-
-출력 경로의 `index.html`을 열고 우선순위가 높은 FAIL·WARN부터 확인하세요. 같은 설정으로 반복 점검하려면 새 작업 폴더에서 스타터를 만들고 `targets`를 편집합니다.
+Requires Node.js 18 or later. This command fetches the CLI from the public GitHub repository. Replace the example URL with the page you want to audit.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang ko
+npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang en
+```
+
+Open `index.html` from the printed output directory and review the highest-priority FAIL and WARN findings. For repeatable runs, create a starter in a fresh working directory and edit `targets`.
+
+```sh
+npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang en
 ```
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang ko
+npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang en
 ```
 
-수정 사항을 배포하고 동일한 조건으로 다시 측정한 뒤 비교합니다. `--out`에는 아직 없는 폴더를 지정하세요.
+Deploy your changes, repeat the measurement under the same conditions, and compare the results. Use new directories for `--out`.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang ko
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang ko
+npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang en
+npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang en
 ```
 
-한 페이지의 검색 기술 진단을 JSON으로 받으려면 다음을 실행하세요. `--expect-indexable`은 공개 전 색인 대상 페이지에 적용합니다. FAIL이 있으면 종료 코드는 1입니다.
+For a single-page technical audit in JSON, run the following command. Use `--expect-indexable` on pages intended for indexing. A FAIL produces exit code 1.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.org/ --expect-indexable --json --lang ko
+npx --yes --package=github:shaul1991/search-visibility seo-check https://example.org/ --expect-indexable --json --lang en
 ```
 
-사이트 없이 결과를 살펴보려면 [합성 샘플 HTML 보고서](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html)를 다운로드해 여세요.
+To see the output without auditing your site, download and open the [sample HTML report with synthetic data](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html).
 
-## AI 유입 분석
+## Analyze AI referrals
 
-GA4 방문 페이지 보고서에 **세션 소스 / 매체**를 보조 측정기준으로 추가하고 CSV를 내보냅니다. **세션**과 **조회수**는 내보내기에 포함된 지표를 각각 집계합니다. 방문 페이지 열이 있으면 엔진별 랜딩 페이지도 표시합니다. [GA4 방문 페이지 보고서](https://support.google.com/analytics/answer/12931766)
+Add **Session source / medium** as a secondary dimension to the GA4 Landing page report and export it as CSV. Include **Sessions**, **Views**, or both. A landing page column adds the per-engine landing page breakdown. [GA4 landing page report](https://support.google.com/analytics/answer/12931766?hl=en)
 
 ```bash
-search-visibility site.config.json --ai-referrals ./ga4.csv --lang ko
-search-visibility https://example.org/ --ai-referrals ./access.log --lang ko
-search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
+search-visibility site.config.json --ai-referrals ./ga4.csv --lang en
+search-visibility https://example.org/ --ai-referrals ./access.log --lang en
+search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 ```
 
-- 설정의 `"aiReferrals": "./ga4.csv"`는 설정 파일 기준으로 해석합니다. CLI 옵션이 우선하며 현재 작업 디렉터리를 기준으로 해석합니다.
-- UTF-8 BOM, 쉼표·세미콜론 구분자, 한·영·일 헤더를 지원합니다. ChatGPT의 두 호스트는 합산하고 Perplexity, Gemini, Claude, Copilot, You.com, Phind는 각각 집계합니다.
-- 서버 CSV에는 `Referrer,Path`를 넣습니다. 선택적 `Method,Status`가 있으면 각각 `GET`과 2xx로 제한합니다. Apache/Nginx Combined Log는 성공한 GET만 집계합니다. 원시 로그에서 얻은 유입 요청 수에는 봇이나 리소스 요청이 포함될 수 있으며, 실제 세션·조회수는 해당 지표를 담은 CSV가 있어야 표시됩니다.
-- HTML은 이름이 일치하는 엔진의 소유 출처 인용률과 유입을 함께 표시합니다. 관측과 유입의 기간은 입력에서 맞춰야 하며, 개별 방문을 특정 답변에 귀속할 수 없습니다. 랜딩 경로와 쿼리 문자열이 보고서에 남습니다.
+- Use `"aiReferrals": "./ga4.csv"` in a config to resolve the path relative to that file. The CLI option overrides it and resolves paths from the working directory.
+- The parser accepts UTF-8 BOM, comma or semicolon delimiters, and Korean, English, or Japanese headers. It groups both ChatGPT hosts and counts Perplexity, Gemini, Claude, Copilot, You.com, and Phind separately.
+- For access CSV, supply `Referrer,Path`. Optional `Method,Status` columns filter for `GET` and 2xx respectively. Apache/Nginx Combined Log counts successful GETs. Raw referral request counts can include bots and resource requests. Supply CSV metrics for measured sessions and views.
+- HTML shows referrals alongside the owned-source citation rate for matching engine names. Align the measurement windows before comparing them. The data cannot attribute individual visits to specific answers. Reports retain landing paths and query strings.
 
-## 주요 기능
+## Features
 
-| 기능 | 확인할 수 있는 것 |
+| Feature | What you can check |
 | --- | --- |
-| 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
-| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성 |
-| 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
-| AI 크롤러 규칙 | 최종 URL에 적용되는 검색·학습·사용자 요청 관련 robots.txt 규칙 |
-| Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
-| AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
-| 비교 보고서 & 로컬 MCP 서버 | 전후 증감 비교(`compare`) 및 Claude Desktop·Cursor·Codex용 Zero-dependency stdio MCP(`mcp`) |
+| Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
+| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt` |
+| Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
+| AI crawler rules | robots.txt directives for search, training, and user-triggered requests on the final URL |
+| Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
+| AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
+| Compare reports & local MCP | Before/after diffs (`compare`) and a zero-dependency stdio MCP server (`mcp`) for Claude Desktop, Cursor, and Codex |
 
-## AI 에이전트에게 시키는 법 (프롬프트 예시)
+## How to prompt your AI agent
 
-Claude Code, Codex, Cursor, Antigravity 같은 코딩 에이전트에 **스킬**(`npx skills add shaul1991/search-visibility ...`) 또는 **로컬 MCP 서버**(`search-visibility mcp`)를 연결한 뒤, 아래처럼 자연어로 바로 지시하면 진단부터 코드 수정·재검증까지 한 번에 진행할 수 있습니다.
+After installing the **Agent Skills** (`npx skills add shaul1991/search-visibility ...`) or registering the **local MCP server** (`search-visibility mcp`) in Claude Code, Codex, Cursor, or Antigravity, you can copy and adapt these prompts to run audits and fix issues end to end.
 
-### 1. 배포된 사이트 종합 진단 & 우선순위 수정
+### 1. Full site audit and prioritized code fixes
 ```text
-search-visibility로 https://example.com 을 점검하고,
-FAIL과 WARN 항목을 우선순위대로 정리해 줘.
-우리 저장소 코드에서 바로 고칠 수 있는 메타 태그·canonical·robots.txt·JSON-LD 문제가 있으면 수정하고 다시 검증해 줘.
+Audit https://example.com with search-visibility and list all FAIL and WARN findings by priority.
+For any meta tags, canonicals, robots.txt, or JSON-LD issues we can fix in this repo, apply the edits and re-run the audit to confirm they pass.
 ```
 
-### 2. 내부 링크 크롤링 + `llms.txt` 점검
+### 2. Internal link crawl and `llms.txt` check
 ```text
-search-visibility https://example.com --crawl --max-pages 40 --lang ko 를 실행해서
-깨진 내부 링크(4xx/5xx), 2홉 이상 리다이렉트 체인, 사이트맵 고아 페이지, llms.txt 진단을 확인해 줘.
-문제가 있는 경로를 코드베이스에서 찾아 수정안까지 제안해 줘.
+Run `search-visibility https://example.com --crawl --max-pages 40 --lang en` and report broken internal links (4xx/5xx),
+redirect chains of 2+ hops, sitemap orphan pages, and llms.txt diagnostics.
+Locate the broken references in our codebase and propose fixes.
 ```
 
-### 3. 경쟁사 AI 답변 비교 (Share of Voice & Citation Gap)
+### 3. Competitor Share of Voice and Citation Gap analysis
 ```text
-visibility.config.json에 우리 브랜드와 경쟁사 설정을 넣고 observations.json을 분석해 줘.
-경쟁사는 인용됐는데 우리가 빠진 질문(Citation Gap)과 Wilson 95% 신뢰구간을 요약하고,
-빠진 질문에 대응할 문서·구조화 데이터 보강 계획을 만들어 줘.
+Analyze observations.json with our brand and competitors in visibility.config.json.
+Summarize Share of Voice, Wilson 95% confidence intervals, and prompts where competitors were cited while our sources were missed (Citation Gaps),
+then draft a concrete content and structured-data plan for those gaps.
 ```
 
-### 4. 배포 전후 비교 (`compare`) & AI 유입 연결
+### 4. Before-and-after comparison (`compare`) with AI referrals
 ```text
-배포 전 보고서(before/report.json)와 배포 후 보고서(after/report.json)를 search-visibility compare로 비교해 줘.
-ga4.csv의 AI 엔진 유입(ChatGPT, Perplexity, Gemini, Claude)과 함께
-실제로 개선된 지표와 아직 남은 과제를 한 페이지로 요약해 줘.
+Run `search-visibility compare before/report.json after/report.json --lang en` and combine it with AI referral metrics from ga4.csv.
+Give me a concise summary of what improved after deployment and what still needs work.
 ```
 
-### 5. PR마다 깨진 SEO/링크를 막는 CI 게이트 추가
+### 5. Add a CI gate for pull requests
 ```text
-이 저장소의 GitHub Actions 워크플로에 빌드 후 로컬 서버를 띄워
-npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실행하는 검색 가시성 게이트를 추가해 줘.
+Add a GitHub Actions job to this repo that builds the site, serves it locally, and runs
+`npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings`
+so broken links or indexing regressions fail the PR.
 ```
 
-> **팁**: AI에게 **목표 URL(또는 로컬 빌드 경로)**, **대상 채널(Google·네이버·카카오·ChatGPT/Perplexity 등)**, **코드 수정까지 할지 / 진단 보고서만 볼지** 세 가지를 함께 알려주면 가장 정확한 결과를 얻을 수 있습니다.
+> **Tip**: Tell your agent three things up front—**target URL (or local build path)**, **target channels (Google, Naver, ChatGPT/Perplexity, etc.)**, and **whether to stop at a report or edit code directly**—to get the most actionable output.
 
-## 검색·AI 가시성 실측 도구
+## Measurement Toolbox
 
-보고서에서 영향을 받는 URL과 근거를 확인한 뒤, 아래 도구에서 공개 URL을 검증하세요. 수정 후 결과를 저장하고 다음 보고서와 비교합니다.
+Find the affected URL and evidence in the report, then verify the public URL with the tools below. Save the results and repeat the check after deployment.
 
-### 검색엔진 공식 콘솔·수집·제출
+### Official search consoles, crawling, and submission
 
-| 공식 도구 | 보고서에서 이어서 할 일 |
+| Official tool | What to do after the audit |
 | --- | --- |
-| [Google Search Console](https://search.google.com/search-console/about) | URL 검사에서 색인 상태와 Google이 선택한 canonical을 확인합니다. 실적에서 기간·필터를 정하고 CSV를 내보냅니다. |
-| [Naver Search Advisor](https://searchadvisor.naver.com/) | 사이트 간단 체크에서 웹페이지 최적화를 확인하고, 소유 확인 후 웹마스터 도구에서 수집을 요청합니다. |
-| [Daum 검색등록](https://register.search.daum.net/index.daum) | 사이트나 블로그를 등록하고 접수 상태를 조회합니다. |
-| [Bing Webmaster Tools](https://www.bing.com/webmasters/about) | 소유 확인 후 URL 검사와 사이트맵 제출을 이용합니다. |
-| [IndexNow](https://www.indexnow.org/) | 참여 검색엔진에 추가·수정·삭제된 URL을 알립니다. 접수 후 색인 상태는 해당 엔진에서 확인합니다. |
+| [Google Search Console](https://search.google.com/search-console/about) | Use URL Inspection to check indexing and Google's selected canonical. Set the date range and filters in Performance and export CSV. |
+| [Naver Search Advisor](https://searchadvisor.naver.com/) | Check page optimization with the quick site check. Verify ownership before requesting a crawl in Webmaster Tools. |
+| [Daum Search Registration](https://register.search.daum.net/index.daum) | Register a site or blog and look up its registration status. |
+| [Bing Webmaster Tools](https://www.bing.com/webmasters/about) | Verify ownership, then inspect URLs and submit sitemaps. |
+| [IndexNow](https://www.indexnow.org/) | Notify participating engines of added, updated, or deleted URLs. Check index status with each engine after submission. |
 
-### 구조화 데이터·공유 미리보기·성능
+### Structured data, sharing previews, and performance
 
-| 공식 도구 | 보고서에서 이어서 할 일 |
+| Official tool | What to do after the audit |
 | --- | --- |
-| [Google Rich Results Test](https://search.google.com/test/rich-results) | Google이 지원하는 리치 결과 유형과 필수 속성 오류를 확인합니다. |
-| [Schema Markup Validator](https://validator.schema.org/) | Schema.org 타입과 속성을 확인합니다. |
-| [Meta Sharing Debugger](https://developers.facebook.com/tools/debug/) | 공유 카드와 수집 정보를 확인하고 Scrape Again으로 다시 가져옵니다. |
-| [Kakao Sharing Debugger](https://developers.kakao.com/tool/debugger/sharing) | 카카오 로그인 후 공유 미리보기를 확인하고 수정된 Open Graph 정보가 반영되도록 캐시를 초기화합니다. |
-| [PageSpeed Insights](https://pagespeed.web.dev/) / [Lighthouse](https://developer.chrome.com/docs/lighthouse/overview/) | 공개 URL의 실험실 측정과 수집된 현장 데이터가 있는지 PSI에서 확인합니다. 로컬 URL은 Chrome DevTools의 Lighthouse에서 측정합니다. |
+| [Google Rich Results Test](https://search.google.com/test/rich-results) | Check which Google rich result types are eligible and identify missing or invalid required properties. |
+| [Schema Markup Validator](https://validator.schema.org/) | Validate Schema.org types and properties. |
+| [Meta Sharing Debugger](https://developers.facebook.com/tools/debug/) | Inspect the link preview and scrape details, then use Scrape Again after an update. |
+| [Kakao Sharing Debugger](https://developers.kakao.com/tool/debugger/sharing) | Sign in to Kakao, review the sharing preview, and clear the cache after changing Open Graph tags. |
+| [PageSpeed Insights](https://pagespeed.web.dev/) / [Lighthouse](https://developer.chrome.com/docs/lighthouse/overview/) | Use PSI for lab metrics and any available field data on public URLs. Use Lighthouse in Chrome DevTools for local URLs. |
 
-### AI 답변 인용 실측
+### Measure citations in AI answers
 
-1. 퀵스타트의 `search-visibility init`으로 설정을 만들고 `targets`, `brand`, `domains`를 채웁니다. 공유 플랫폼의 내 계정도 집계하려면 `ownedUrlPrefixes`를 지정합니다.
-2. ChatGPT Search, Perplexity, Google AI 개요·AI 모드, 네이버 AI 브리핑, Gemini에서 직접 질문하고 각 답변과 링크를 기록합니다. 엔진·질문·로캘·관측 시각·답변·출처를 `observations` 배열이나 설정 파일 기준 상대 경로의 JSON에 저장합니다. 검색 모드와 지역도 함께 기록해 다음 측정에 재사용하세요.
-3. Search Console 실적을 함께 보려면 내보낸 CSV 경로를 `searchConsole`에 넣습니다. `search-visibility`로 기준 보고서를 만든 뒤 엔진별 관측 수, 브랜드 언급률, 소유 출처 인용률을 확인합니다.
-4. 배포 후 같은 질문·엔진·모드·지역·언어로 답변을 다시 수집합니다. CSV도 같은 필터와 길이의 기간으로 맞춥니다. 새 보고서를 만들고 `search-visibility compare`를 실행합니다. 차이와 함께 표본 수를 확인하세요. 답변 변동은 배포 효과를 단독으로 입증하기 어렵습니다.
+1. Run `search-visibility init` as shown in Quickstart and fill in `targets`, `brand`, and `domains`. Set `ownedUrlPrefixes` to count citations to your own profiles on shared platforms.
+2. Run your queries in ChatGPT Search, Perplexity, Google AI Overviews or AI Mode, Naver AI Briefing, and Gemini. Record each engine, query, locale, timestamp, answer, and source URLs in `observations` or a JSON file relative to the config. Keep the search mode and region with your notes so you can repeat the same conditions.
+3. To include Google Search performance, point `searchConsole` to the exported CSV. Run `search-visibility` to generate a baseline. Review the sample size, brand mention rate, and owned-source citation rate by engine.
+4. After deployment, repeat the same queries with the same engines, modes, regions, and languages. Use matching CSV filters and date-range lengths. Generate a new report and run `search-visibility compare`. Read the changes alongside sample sizes because answer variation can have several causes.
 
-## 플랫폼별 가이드
+## Platform and workflow guides
 
-| 주제 | 문서 |
+| Topic | Guide |
 | --- | --- |
-| CLI 설정과 실제 데이터 입력 | [한국어](docs/workbench.ko.md) |
-| Search Console CSV 가져오기 | [한국어](docs/search-console.ko.md) · [English](docs/search-console.en.md) |
-| 다국어 URL·canonical·hreflang | [한국어](docs/localized-pages.ko.md) · [English](docs/localized-pages.en.md) |
-| 네이버·Daum 검색과 네이버 AI 브리핑 | [한국어](docs/korea-search.ko.md) · [English](docs/korea-search.en.md) |
-| ChatGPT Search 인용과 유입 | [한국어](docs/chatgpt-search.ko.md) · [English](docs/chatgpt-search.en.md) |
-| Perplexity 모드별 관측 | [한국어](docs/perplexity-search.ko.md) · [English](docs/perplexity-search.en.md) |
-| Google AI 개요와 AI 모드 | [한국어](docs/google-ai.ko.md) · [English](docs/google-ai.en.md) |
-| Gemini 웹 앱 출처 관측 | [한국어](docs/gemini-app.ko.md) · [English](docs/gemini-app.en.md) |
-| Bing·Copilot 인용과 콘솔 지표 | [한국어](docs/bing-ai.ko.md) · [English](docs/bing-ai.en.md) |
-| AI 관측 조건과 전후 비교 | [한국어](docs/ai-comparison.ko.md) · [English](docs/ai-comparison.en.md) |
-| 공개 프로젝트 비교 | [한국어](docs/landscape.ko.md) · [English](docs/landscape.en.md) |
+| CLI setup and real data | [한국어](docs/workbench.ko.md) |
+| Import Search Console CSV | [한국어](docs/search-console.ko.md) · [English](docs/search-console.en.md) |
+| Localized URLs, canonical, and hreflang | [한국어](docs/localized-pages.ko.md) · [English](docs/localized-pages.en.md) |
+| Naver and Daum Search, plus Naver AI Briefing | [한국어](docs/korea-search.ko.md) · [English](docs/korea-search.en.md) |
+| ChatGPT Search citations and referrals | [한국어](docs/chatgpt-search.ko.md) · [English](docs/chatgpt-search.en.md) |
+| Perplexity observations by search mode | [한국어](docs/perplexity-search.ko.md) · [English](docs/perplexity-search.en.md) |
+| Google AI Overviews and AI Mode | [한국어](docs/google-ai.ko.md) · [English](docs/google-ai.en.md) |
+| Gemini web app source observations | [한국어](docs/gemini-app.ko.md) · [English](docs/gemini-app.en.md) |
+| Bing and Copilot citations and console metrics | [한국어](docs/bing-ai.ko.md) · [English](docs/bing-ai.en.md) |
+| AI observation conditions and before-and-after comparison | [한국어](docs/ai-comparison.ko.md) · [English](docs/ai-comparison.en.md) |
+| Open-source project comparison | [한국어](docs/landscape.ko.md) · [English](docs/landscape.en.md) |
 
-## 개별 Agent Skill 설치
+## Install individual Agent Skills
 
-[Agent Skills](https://agentskills.io) 형식을 지원합니다. 아래 명령은 `seo-orchestrator` 하나를 Claude Code와 Codex용으로 설치합니다. 다른 스킬을 선택하려면 `-s` 뒤의 이름을 바꾸거나 추가하세요.
+The project supports the [Agent Skills](https://agentskills.io) format. This command installs just `seo-orchestrator` for Claude Code and Codex. Replace or add names after `-s` to select other skills.
 
 ```sh
 npx skills add shaul1991/search-visibility -s seo-orchestrator -a claude-code -a codex -y
-node .agents/skills/seo-orchestrator/scripts/visibility.mjs https://example.org/ --lang ko
+node .agents/skills/seo-orchestrator/scripts/visibility.mjs https://example.org/ --lang en
 ```
 
-수동으로 설치하려면 원하는 스킬 폴더 전체를 `.agents/skills/`(Codex) 또는 `.claude/skills/`(Claude Code) 아래에 복사합니다. 여러 채널을 함께 점검하려면 `seo-orchestrator`로 시작하세요.
+For a manual install, copy the entire skill folder into `.agents/skills/` (Codex) or `.claude/skills/` (Claude Code). Start with `seo-orchestrator` when auditing multiple channels.
 
-| Skill | 다루는 것 |
+| Skill | Scope |
 | --- | --- |
-| [`seo-orchestrator`](skills/seo-orchestrator/SKILL.md) | **시작점.** 대상 채널을 정하고 아래 Skill을 순서대로 조합, 보고 형식, 점검 스크립트 |
-| [`google-search`](skills/google-search/SKILL.md) | 크롤링·JS·canonical·사이트맵·제목·스니펫·사이트 이름·AI 개요·스팸 정책·Search Console |
-| [`naver-search`](skills/naver-search/SKILL.md) | 서치어드바이저: Yeti·robots.txt 응답 코드 해석·소유 확인·로봇 메타(`nosourceinfo`)·og:image 조건·RSS/사이트맵 제출·파비콘·스팸 |
-| [`daum-search`](skills/daum-search/SKILL.md) | Daum(카카오): Daum/Daum-Preview 로봇, 검색등록, 웹마스터도구 PIN, 웹문서 미노출 점검, 연관 채널, 카카오톡 채널·카카오맵 |
-| [`other-search-engines`](skills/other-search-engines/SKILL.md) | Bing(Edge·Copilot, 2027 AI 학습·그라운딩 설정), Brave Search(Brave 브라우저), DuckDuckGo, Apple(Safari·Spotlight·Siri) |
-| [`ai-crawlers`](skills/ai-crawlers/SKILL.md) | **AI 검색 노출 설정**: ChatGPT·Claude·Grok·Gemini·Copilot·Perplexity·Meta AI·Apple·Mistral별 근거 색인과 필요한 robots.txt·WAF/CDN 설정, 학습 차단과의 구분 |
-| [`ai-observations`](skills/ai-observations/SKILL.md) | 질문·엔진별 AI 답변에서 브랜드 언급과 소유 도메인·공유 플랫폼의 내 계정 인용을 따로 집계하고 출처를 확인 |
-| [`structured-data`](skills/structured-data/SKILL.md) | JSON-LD 템플릿(Event·WebSite·Organization+sameAs·BreadcrumbList·ItemList)과 Google·네이버 지원 차이 |
-| [`social-preview`](skills/social-preview/SKILL.md) | Open Graph·X 카드·카카오톡(스크랩 서버 IP·캐시 초기화)·Meta(Facebook·Instagram·Threads 크롤러 요구사항)·Daum 미리보기 |
-| [`indexnow`](skills/indexnow/SKILL.md) | 네이버·Bing 등에 변경 URL 알리기(키 파일, GET/POST, 응답 코드) |
-| [`scaled-pages`](skills/scaled-pages/SKILL.md) | 지역·월·카테고리 조합 페이지를 대량으로 만들 때 색인·noindex·canonical 기준 |
-| [`browser-compat`](skills/browser-compat/SKILL.md) | Brave Shields·De-AMP, 파비콘·apple-touch-icon·theme-color·manifest, 분석 과소 집계 |
+| [`seo-orchestrator`](skills/seo-orchestrator/SKILL.md) | Coordinates audits across channels and includes the CLI. |
+| [`google-search`](skills/google-search/SKILL.md) | Crawling, JavaScript, canonical URLs, sitemaps, snippets, and Search Console. |
+| [`naver-search`](skills/naver-search/SKILL.md) | Search Advisor, site verification, Yeti, sitemaps, and snippets. |
+| [`daum-search`](skills/daum-search/SKILL.md) | Daum Search Registration, webmaster tools, and previews. |
+| [`other-search-engines`](skills/other-search-engines/SKILL.md) | Bing, Brave Search, DuckDuckGo, and Apple search. |
+| [`ai-crawlers`](skills/ai-crawlers/SKILL.md) | Crawler access and directives for AI search and training. |
+| [`ai-observations`](skills/ai-observations/SKILL.md) | Brand mentions and citations to owned sites and profiles. |
+| [`structured-data`](skills/structured-data/SKILL.md) | JSON-LD examples and platform support. |
+| [`social-preview`](skills/social-preview/SKILL.md) | Open Graph, X cards, KakaoTalk, and Meta previews. |
+| [`indexnow`](skills/indexnow/SKILL.md) | Changed-URL notifications for participating engines. |
+| [`scaled-pages`](skills/scaled-pages/SKILL.md) | Indexing and canonical rules for large sets of generated pages. |
+| [`browser-compat`](skills/browser-compat/SKILL.md) | Brave Shields, favicons, manifests, and analytics behavior. |
 
-Claude Code 플러그인으로 전체 스킬을 설치할 수도 있습니다.
+You can also install the complete set as a Claude Code plugin.
 
 ```text
 /plugin marketplace add shaul1991/search-visibility
@@ -190,38 +189,38 @@ Claude Code 플러그인으로 전체 스킬을 설치할 수도 있습니다.
 
 ## FAQ
 
-**보고서에서 크롤링이 허용되면 실제로 색인되나요?**
+**Does a crawlable page automatically get indexed?**
 
-진단은 점검 시점의 공개 응답과 크롤러 지시를 해석합니다. 실제 색인 상태와 대표 URL은 해당 엔진의 콘솔에서 확인하세요. 수집 요청·IndexNow 알림·마크업 적합 판정으로 노출이 보장되지는 않습니다.
+The audit interprets responses and crawler directives at the time of the check. Use each engine's console for its index status and selected canonical. Submissions and valid markup can help discovery or eligibility, while actual appearance depends on the platform.
 
-**AI 답변이나 검색 실적은 자동으로 수집하나요?**
+**Does the CLI collect AI answers or search performance automatically?**
 
-CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니다. CLI 실행에는 외부 패키지나 API 키가 필요 없고, 소유권이 필요한 콘솔 기능은 해당 서비스에서 로그인합니다.
+The CLI summarizes performance exports and answer observations you provide. The CLI itself needs no external dependencies or API keys. Official console features that require ownership use your account on that service.
 
-**몇 페이지를 검사하고 언어는 어떻게 바꾸나요?**
+**How many pages does it check, and how do I switch languages?**
 
-기본 최대 25페이지를 한 번에 4개씩 점검합니다. 사이트맵을 설정하면 해당 사이트맵을 쓰며, 생략하면 최종 URL의 같은 출처 `robots.txt`에 선언된 사이트맵을 찾습니다. 한국어가 기본이며 `--lang en|ko`가 설정 파일의 `locale`보다 우선합니다.
+The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. Korean is the default, and `--lang en|ko` overrides the config's `locale`.
 
-**로컬 페이지도 진단할 수 있나요?**
+**Can I audit local pages?**
 
-로컬 HTTP URL도 CLI에서 점검할 수 있습니다. 외부 실측 도구에는 해당 서비스가 접근할 수 있는 배포 URL을 사용하세요.
+The CLI accepts local HTTP URLs. Use an accessible deployed URL for tools that need to fetch it from the web.
 
-## 출처와 라이선스
+## Sources and license
 
-[공식 정책과 출처 목록](REFERENCES.md) · [MIT 라이선스](LICENSE). Search Visibility는 독립 오픈소스 프로젝트입니다. 플랫폼 정책을 적용할 때는 최신 원문을 확인하세요.
+[Official sources and references](REFERENCES.md) · [MIT license](LICENSE). Search Visibility is an independent open-source project. Check the latest official documentation when applying platform policies.
 
-### AI 답변에서 경쟁사 가시성 비교
+### Compare AI answer visibility with competitors
 
-설정에 자사 `brand`와 `domains` 또는 `ownedUrlPrefixes`, 수집한 `observations`를 입력하세요. 같은 답변에서 경쟁사를 집계하려면 `competitors`를 추가합니다.
+Set `brand` and your `domains` or `ownedUrlPrefixes` in the config alongside the collected `observations`. Add a `competitors` array to track rivals on those same answers.
 
 ```json
 {
-  "brand": "가온",
-  "domains": ["gaon.example"],
+  "brand": "Acme",
+  "domains": ["acme.example"],
   "observations": "observations.json",
   "competitors": [
     {
-      "brand": "노바",
+      "brand": "Nova",
       "aliases": ["Nova Labs"],
       "domains": ["nova.example"],
       "ownedUrlPrefixes": ["https://profiles.example/nova"]
@@ -230,62 +229,62 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 }
 ```
 
-언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
+Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
 
-HTML과 JSON은 전체·엔진별·브랜드별 언급률과 인용률에 Wilson 95% 신뢰구간을 제공합니다. JSON의 `mentionInterval`과 `citationInterval`은 0~1 범위의 `lower`/`upper` 값을 담습니다. 관측이 없거나 소유 출처를 설정하지 않은 인용률의 구간은 `null`입니다. 표본 신뢰도(`sampleConfidence`)는 답변 수 30개 미만이면 `low`, 30–99개면 `medium`, 100개 이상이면 `high`입니다. 구간은 독립 표본을 가정하며 질문 선택이나 반복 응답의 편향은 반영하지 않습니다.
+HTML and JSON include Wilson 95% intervals for mention and citation rates overall, by engine and by tracked brand. JSON fields `mentionInterval` and `citationInterval` contain `lower` and `upper` bounds on a 0–1 scale. Intervals are `null` for empty samples or citations without ownership tracking. The answer-count badge (`sampleConfidence`) is `low` below 30, `medium` at 30–99, and `high` at 100 or more. The intervals assume independent answers. Prompt selection bias and repeated answers can affect coverage.
 
-`search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 브랜드 설정과 질문 수집 조건은 동일하게 유지하세요.
+Run `search-visibility visibility.config.json --lang en --out before` and repeat with updated observations and `--out after`. Run `search-visibility compare before/report.json after/report.json --lang en --out comparison` for both gap lists and metric changes. Keep the tracking definitions and prompt collection conditions consistent.
 
-## `llms.txt` 및 `llms-full.txt` 진단
+## Audit `llms.txt` and `llms-full.txt`
 
 ```bash
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com/docs --lang ko --out docs-audit
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.com/docs --lang ko --json
+npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com/docs --lang en --out docs-audit
+npx --yes --package=github:shaul1991/search-visibility seo-check https://example.com/docs --lang en --json
 ```
 
-URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
+Auditing a URL automatically checks both files at the root of its final origin. **llms.txt diagnostics** in HTML and the `llms` array in JSON show HTTP status, media type, download size, Markdown title and summary checks, and sampled internal links. Site reports audit each origin once. HTTP diagnostics are skipped for local HTML files.
 
-두 파일은 선택 사항입니다. 일반적인 404·410은 INFO입니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)
+Both files are optional. Ordinary 404 and 410 responses are informational. A missing index alongside a published full file, an incorrect media type, an HTML error page, or broken Markdown links generates a warning. Each file is sampled for its first five distinct same-origin links. Recommended sizes are 64 KiB and 1 MiB respectively, with a 2 MiB read limit per file. [llms.txt proposal](https://llmstxt.org/)
 
-## 내부 링크 크롤링
+## Crawl internal links
 
 ```sh
-search-visibility https://example.org/ --crawl --max-pages 40 --lang ko
-seo-check https://example.org/ --crawl --json --lang ko
+search-visibility https://example.org/ --crawl --max-pages 40 --lang en
+seo-check https://example.org/ --crawl --json --lang en
 ```
 
-`--crawl`은 시작 URL에서 서버 HTML의 `<a href>`를 너비 우선으로 따라갑니다. 동일 출처에서만 순차 요청하며, 시작 URL과 각 리다이렉트 대상에 `robots.txt` 정책을 적용합니다. `--max-pages`는 시작 URL을 포함한 링크 탐색 상한이며 기본값은 40, 허용 범위는 1~100입니다. 한 링크의 리다이렉트는 최대 5홉까지 따라갑니다.
+With `--crawl`, the CLI follows server-rendered `<a href>` links in breadth-first order from the start URL. It makes sequential, same-origin requests and applies `robots.txt` to the start URL and each redirect destination. `--max-pages` limits link traversal including the start URL, defaults to 40, and accepts 1–100. The crawler follows up to five redirect hops per link.
 
-보고서에는 4xx·5xx 링크와 링크가 있던 페이지, 2홉 이상의 리다이렉트 경로 및 루프, 사이트맵에 있지만 탐색에서 도달하지 못한 URL을 표시합니다. 사이트맵은 설정의 `sitemap`, robots.txt의 동일 출처 선언, 루트의 `/sitemap.xml` 순으로 선택합니다. 사이트맵을 읽지 못했거나 탐색이 불완전하면 고아 페이지 판정을 보류합니다. 크롤링을 설정 파일과 함께 실행할 때는 `targets`에 시작 URL 하나를 지정합니다.
+The report lists 4xx and 5xx links with their referring pages, redirect chains of two or more hops and loops, and sitemap URLs unreachable from the start URL. The crawler uses the configured `sitemap`, same-origin declarations in robots.txt, or the root `/sitemap.xml`, in that order. It withholds orphan findings if sitemap collection or traversal is incomplete. With a config file, supply one start URL in `targets`.
 
-시작 페이지의 기술 진단과 크롤링 결과를 같은 HTML·JSON 보고서에서 확인할 수 있습니다. 깨진 링크는 `seo-check`에서 종료 코드 1, `search-visibility`에서는 `--fail-on-findings`와 함께 사용했을 때 종료 코드 1을 반환합니다.
+The HTML and JSON reports combine start-page technical checks with crawl findings. Broken links cause exit code 1 in `seo-check` and in `search-visibility` when run with `--fail-on-findings`.
 
-## 로컬 MCP 서버 사용
+## Use the local MCP server
 
-Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. 서버는 표준 입출력에서 줄바꿈으로 구분된 JSON-RPC를 처리하고 도구 결과를 텍스트 블록 안의 JSON으로 반환합니다. MCP 2025-06-18과 2025-11-25를 지원합니다.
+Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newline-delimited JSON-RPC over stdio and returns tool data as JSON in a text content block. Supported MCP revisions are 2025-06-18 and 2025-11-25.
 
-| 도구 | 입력 |
+| Tool | Input |
 | --- | --- |
-| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` |
-| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25) 및 `expectIndexable` |
-| `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
-| `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |
+| `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` |
+| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25) and `expectIndexable` |
+| `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
+| `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |
 
-Claude Desktop에서는 `claude_desktop_config.json`에 아래 항목을 추가합니다. Cursor에서는 `.cursor/mcp.json`에 같은 항목을 추가하고 서버 객체에 `"type": "stdio"`를 지정합니다. Node 실행 파일과 MCP를 지원하는 체크아웃의 스크립트에 절대 경로를 지정합니다.
+For Claude Desktop, merge this entry into `claude_desktop_config.json`. For Cursor, use the same entry in `.cursor/mcp.json` and add `"type": "stdio"` to the server object. Use absolute paths to Node and the script from a checkout with MCP support.
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
       "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "ko"]
+      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
     }
   }
 }
 ```
 
-Codex에서는 다음 명령으로 같은 서버를 등록합니다.
+Register the same server in Codex.
 
 ```sh
-codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang ko
+codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang en
 ```

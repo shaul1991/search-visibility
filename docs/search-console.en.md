@@ -10,7 +10,7 @@ From the repository root, run the [synthetic page example](../examples/search-co
 npm run visibility -- examples/search-console/config.json
 ```
 
-Open the reported `index.html`. The two internationalized URL labels should appear with **15 clicks**, **1,250 impressions**, and **1.2% CTR**. The same config works with the [individually installed SEO Orchestrator skill](../README.en.md#run-the-cli-from-a-single-installed-skill).
+Open the reported `index.html`. The two internationalized URL labels should appear with **15 clicks**, **1,250 impressions**, and **1.2% CTR**. The same config works with the [individually installed SEO Orchestrator skill](../README.md#run-the-cli-from-a-single-installed-skill).
 
 Record the property, dimension, filters, date range, and time granularity alongside each export. To compare South Korea and Japan, export each country separately with the same dimension, period, search type, and device filters. To compare two periods within one country, keep the other settings fixed. Search Console labels daily data in Pacific Time, so a daily row does not line up with a local calendar day in Seoul or Tokyo. The 24-hour view uses the browser's local time. The CLI keeps date labels as text, so retain the source time zone yourself. [Google's dimensions and time zones](https://support.google.com/webmasters/answer/17011259)
 

@@ -10,7 +10,7 @@
 npm run visibility -- examples/search-console/config.json
 ```
 
-출력된 `index.html`에서 국제화 URL 두 개와 **클릭 15회**, **노출 1,250회**, **CTR 1.2%**를 확인할 수 있습니다. 같은 설정은 [SEO Orchestrator 개별 설치](../README.md#개별-설치한-스킬에서-cli-실행)에서도 사용할 수 있습니다.
+출력된 `index.html`에서 국제화 URL 두 개와 **클릭 15회**, **노출 1,250회**, **CTR 1.2%**를 확인할 수 있습니다. 같은 설정은 [SEO Orchestrator 개별 설치](../README.ko.md#개별-설치한-스킬에서-cli-실행)에서도 사용할 수 있습니다.
 
 내보낼 때 속성, 차원, 필터, 기간, 시간 집계 단위를 함께 기록합니다. 한국과 일본을 비교하려면 차원, 기간, 검색 유형, 기기를 맞춰 국가별로 각각 내보냅니다. 한 국가의 두 기간을 비교할 때는 다른 설정을 고정합니다. Search Console 일별 데이터는 미국 태평양 시간 기준이라 서울이나 도쿄의 자정으로 나눈 일별 수치와 집계 구간이 다릅니다. 24시간 보기에는 브라우저의 현지 시간대가 적용됩니다. CLI는 날짜를 텍스트로 보존하므로 원본 시간대를 함께 기록하세요. [Google 차원 및 시간대 안내](https://support.google.com/webmasters/answer/17011259?hl=ko)
 

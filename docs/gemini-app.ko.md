@@ -6,7 +6,7 @@
 2. 질문과 응답 본문을 그대로 저장합니다. 원래 응답의 **출처** 패널과 본문 링크를 확인합니다. 출처나 관련 콘텐츠로 표시된 공개 웹 페이지의 최종 URL을 `sources`에 넣습니다. 비공개 Workspace 문서와 업로드 파일은 제외합니다. 응답을 관측했지만 해당 링크가 없으면 `sources: []`를 사용합니다. 차단되거나 응답을 얻지 못한 시도는 별도 로그에 기록합니다. [Gemini 출처 확인](https://support.google.com/gemini/answer/14143489?hl=ko)
 3. `engine: "gemini-web"`을 사용하고 질문 언어와 관측 국가별로 소유 URL이 하나 이상 표시된 응답 수와 전체 관측 응답 수를 함께 보고합니다. 이 지표는 관련 콘텐츠를 포함해 화면에 표시된 링크를 집계합니다. Google 검색 AI 모드, Gemini API 그라운딩 등 다른 서비스에는 별도 엔진 이름을 부여합니다. 반복 측정에는 [같은 조건으로 전후를 비교하는 절차](ai-comparison.ko.md)를 적용합니다.
 
-저장소 루트에서 아래 합성 예제를 실행합니다. [개별 설치한 스킬의 CLI](../README.md#개별-설치한-스킬에서-cli-실행)에서도 같은 설정 파일을 사용할 수 있습니다.
+저장소 루트에서 아래 합성 예제를 실행합니다. [개별 설치한 스킬의 CLI](../README.ko.md#개별-설치한-스킬에서-cli-실행)에서도 같은 설정 파일을 사용할 수 있습니다.
 
 ```sh
 npm run visibility -- examples/gemini-app/config.json --out ./gemini-app-sample
