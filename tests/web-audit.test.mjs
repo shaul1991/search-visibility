@@ -60,8 +60,14 @@ test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, an
   assert.ok(report.score >= 90, `expected high score, got ${report.score}`);
   const oai = report.crawlerMatrix.find((b) => b.agent === "OAI-SearchBot");
   const gpt = report.crawlerMatrix.find((b) => b.agent === "GPTBot");
+  const tg = report.crawlerMatrix.find((b) => b.agent === "TelegramBot");
+  const discord = report.crawlerMatrix.find((b) => b.agent === "Discordbot");
+  const meta = report.crawlerMatrix.find((b) => b.agent === "facebookexternalhit");
   assert.equal(oai.allowed, true);
   assert.equal(gpt.allowed, false);
+  assert.equal(tg.allowed, true);
+  assert.equal(discord.allowed, true);
+  assert.equal(meta.allowed, true);
   assert.equal(report.llms[0].present, true);
   assert.equal(report.llms[1].present, false);
 });

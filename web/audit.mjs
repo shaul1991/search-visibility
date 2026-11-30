@@ -19,6 +19,12 @@ const TRACKED_BOTS = [
   { agent: "Google-Extended", role: "ai-grounding", ko: "Gemini 그라운딩·학습", en: "Gemini Grounding/Training" },
   { agent: "GPTBot", role: "ai-training", ko: "OpenAI 학습", en: "OpenAI Training" },
   { agent: "ClaudeBot", role: "ai-training", ko: "Anthropic 학습", en: "Anthropic Training" },
+  { agent: "TelegramBot", role: "social", ko: "텔레그램 미리보기", en: "Telegram Preview" },
+  { agent: "Discordbot", role: "social", ko: "디스코드 임베드", en: "Discord Embed" },
+  { agent: "facebookexternalhit", role: "social", ko: "Threads · Meta 공유", en: "Threads / Meta Share" },
+  { agent: "Twitterbot", role: "social", ko: "X (Twitter) 카드", en: "X / Twitter Card" },
+  { agent: "Slackbot-LinkExpanding", role: "social", ko: "Slack 링크 미리보기", en: "Slack Unfurl" },
+  { agent: "LinkedInBot", role: "social", ko: "LinkedIn 공유", en: "LinkedIn Share" },
 ];
 
 function isPrivateIpv4(host) {
@@ -460,16 +466,38 @@ export async function runWebAudit(inputUrl, { lang = "ko", fetchImpl = fetch } =
       pushItem("llms", entry.level, entry.path, entry.detail);
     }
 
-    // 5. Social Preview
+    // 5. Social & Messenger Preview (Telegram, Discord, Threads, X, Slack, Kakao, LinkedIn)
     const ogTitle = page.meta["og:title"]?.trim();
     const ogDesc = page.meta["og:description"]?.trim();
     const ogImage = page.meta["og:image"]?.trim();
     const twCard = page.meta["twitter:card"]?.trim();
+    const themeColor = page.meta["theme-color"]?.trim();
+    const blockedSocial = crawlerMatrix.filter((b) => b.role === "social" && !b.allowed);
 
-    pushItem("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || t("og:title 누락 (카톡·슬랙·메타 공유 시 제목 깨짐 가능)", "Missing og:title"));
+    pushItem("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || t("og:title 누락 (텔레그램·디스코드·Threads·카톡 공유 시 제목 깨짐 가능)", "Missing og:title (affects Telegram, Discord, Threads, Slack previews)"));
     pushItem("social", ogDesc ? "PASS" : "WARN", "og:description", ogDesc ? ogDesc.slice(0, 120) : t("og:description 누락", "Missing og:description"));
-    pushItem("social", ogImage ? "PASS" : "WARN", "og:image", ogImage || t("og:image 누락 (공유 썸네일 미표시)", "Missing og:image (no share thumbnail)"));
-    pushItem("social", twCard ? "PASS" : "INFO", "twitter:card", twCard || t("twitter:card 미설정", "twitter:card not set"));
+    if (!ogImage) {
+      pushItem("social", "WARN", "og:image", t("og:image 누락 (텔레그램·디스코드·X·카톡 썸네일 미표시)", "Missing og:image (no thumbnail on Telegram, Discord, X, Slack)"));
+    } else if (!/^https:\/\//i.test(ogImage)) {
+      pushItem("social", "WARN", "og:image", t(`절대 HTTPS URL 권장 (${ogImage}) — 텔레그램·디스코드·X는 상대 경로나 HTTP 이미지에서 깨질 수 있습니다`, `Use an absolute HTTPS URL (${ogImage}) — Telegram, Discord, and X may fail to render relative or HTTP images`));
+    } else {
+      pushItem("social", "PASS", "og:image", ogImage);
+    }
+    pushItem("social", twCard ? "PASS" : "INFO", "twitter:card", twCard || t("twitter:card 미설정 (X·Discord 큰 이미지 카드는 summary_large_image 권장)", "twitter:card not set (use summary_large_image for large X/Discord cards)"));
+    pushItem("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || t("theme-color 미설정 (Discord 임베드 좌측 색상·모바일 브라우저 테마)", "theme-color not set (controls Discord embed accent color)"));
+    if (blockedSocial.length > 0) {
+      pushItem(
+        "social",
+        "WARN",
+        t("SNS·메신저 크롤러", "Social & messenger crawlers"),
+        t(
+          `차단된 공유 미리보기 봇: ${blockedSocial.map((b) => b.agent).join(", ")}`,
+          `Blocked share-preview bots: ${blockedSocial.map((b) => b.agent).join(", ")}`
+        )
+      );
+    } else {
+      pushItem("social", "PASS", t("SNS·메신저 크롤러", "Social & messenger crawlers"), t("텔레그램·디스코드·Threads·X·Slack·LinkedIn 미리보기 봇 허용", "Telegram, Discord, Threads, X, Slack, and LinkedIn preview bots allowed"));
+    }
 
     // 6. Structured Data (JSON-LD)
     const jsonLd = inspectJsonLd(page.jsonLd);
