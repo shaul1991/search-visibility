@@ -11,6 +11,7 @@ import { crawlLimit, crawlLines, crawlSite } from "./internal-crawl.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { compareReports, renderComparison } from "./visibility-comparison.mjs";
 import { serveMcp } from "./mcp.mjs";
+import { sendNotifications } from "./notify.mjs";
 import { renderReport } from "./visibility-report.mjs";
 
 const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--lang en|ko]
@@ -145,7 +146,9 @@ async function initConfig(file) {
 
 async function main() {
   const {values, positionals, tokens} = parseArgs({allowPositionals:true, tokens:true, options:{
-    "ai-referrals":{type:"string"}, crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"}, help:{type:"boolean", short:"h"},
+    "ai-referrals":{type:"string"}, crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"},
+    "notify-discord":{type:"string"}, "notify-slack":{type:"string"}, "notify-telegram":{type:"string"}, "notify-on":{type:"string"},
+    help:{type:"boolean", short:"h"},
   }});
   return withLocale(values.lang ?? "ko", async () => {
     if (values.help) {
@@ -218,6 +221,19 @@ JSON ${join(target, "report.json")}`);
       Object.entries(totals).map(([key, value]) => ` · ${referralMetric(key)} ${value}`).join(""));
   }
   if (report.site.crawl) console.log(crawlLines(report.site.crawl).join("\n"));
+  if (values["notify-discord"] || values["notify-slack"] || values["notify-telegram"]) {
+    const notifyRes = await sendNotifications(report, {
+      locale: currentLocale(),
+      discord: values["notify-discord"],
+      slack: values["notify-slack"],
+      telegram: values["notify-telegram"],
+      notifyOn: values["notify-on"] || "always",
+    });
+    if (!notifyRes.skipped) {
+      const summaryLine = notifyRes.results.map(r => `${r.channel}:${r.ok ? "ok" : (r.error || r.status)}`).join(", ");
+      console.log(t(`알림 전송: ${summaryLine}`, `Notifications: ${summaryLine}`));
+    }
+  }
   if (report.site.discoveryErrors.length || report.site.pages.some(page => page.error)) return 2;
   const crawl = report.site.crawl;
   const failed = report.site.pages.some(page => page.results.some(finding => finding.level === "FAIL")) ||
