@@ -1,0 +1,89 @@
+name: Deploy Web Checklist
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "skills/seo-orchestrator/scripts/html.mjs"
+      - "skills/seo-orchestrator/scripts/indexing.mjs"
+      - "skills/seo-orchestrator/scripts/locale.mjs"
+      - ".github/workflows/deploy-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm test
+
+  deploy-worker:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Deploy Cloudflare Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN secret is not set; skipping Cloudflare Worker deploy."
+            exit 0
+          fi
+          npx --yes wrangler deploy --config web/wrangler.jsonc
+
+  deploy-gh-pages:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Build static checklist for GitHub Pages (search-visibility.js.org)
+        run: |
+          node - <<'EOF'
+          import fs from "node:fs";
+          import worker from "./web/worker.mjs";
+
+          const origin = "https://search-visibility.js.org";
+          const apiBase = "https://search-visibility-web.shaul1991.workers.dev";
+          const homeRes = await worker.fetch(new Request(`${origin}/`), {}, {});
+          let html = await homeRes.text();
+          html = html.replace('fetch("/api/audit?url="', `fetch("${apiBase}/api/audit?url="`);
+
+          const robotsRes = await worker.fetch(new Request(`${origin}/robots.txt`), {}, {});
+          const sitemapRes = await worker.fetch(new Request(`${origin}/sitemap.xml`), {}, {});
+          const llmsRes = await worker.fetch(new Request(`${origin}/llms.txt`), {}, {});
+
+          fs.mkdirSync("gh-pages-dist", { recursive: true });
+          fs.writeFileSync("gh-pages-dist/index.html", html);
+          fs.writeFileSync("gh-pages-dist/CNAME", "search-visibility.js.org\n");
+          fs.writeFileSync("gh-pages-dist/.nojekyll", "");
+          fs.writeFileSync("gh-pages-dist/robots.txt", await robotsRes.text());
+          fs.writeFileSync("gh-pages-dist/sitemap.xml", await sitemapRes.text());
+          fs.writeFileSync("gh-pages-dist/llms.txt", await llmsRes.text());
+          EOF
+      - name: Push to gh-pages branch
+        run: |
+          cd gh-pages-dist
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b gh-pages
+          git add .
+          git commit -m "Deploy Search Visibility checklist from ${GITHUB_SHA::7}"
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git push -f origin gh-pages
