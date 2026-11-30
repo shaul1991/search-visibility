@@ -14,4 +14,4 @@ Run the synthetic example from the repository root.
 npm run visibility -- examples/perplexity-search/config.json --out ./perplexity-search-sample
 ```
 
-Expect one answer with an owned citation out of two observed answers. The Korean prompt's source uses Punycode and an encoded Korean account path. The Canadian English prompt's source belongs to a different account on the same host. Both observations represent the same instant with different local dates. You can also run the config from a [single installed skill](../README.en.md#run-the-cli-from-a-single-installed-skill).
+Expect one answer with an owned citation out of two observed answers. The Korean prompt's source uses Punycode and an encoded Korean account path. The Canadian English prompt's source belongs to a different account on the same host. Both observations represent the same instant with different local dates. You can also run the config from a [single installed skill](../README.md#run-the-cli-from-a-single-installed-skill).

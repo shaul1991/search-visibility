@@ -14,7 +14,7 @@
 | [Elmo](https://www.elmohq.com/features/citation-tracking) | Tracks cited URLs and identifies prompts that cite competitors and omit the tracked brand. |
 | search-visibility v1.1.0 | Uses supplied observations to compute brand mention and citation rates, answer-level SoV, and prompt-level citation gaps locally. Adds Wilson 95% intervals for mention and citation rates, with HTML and JSON snapshots and comparisons. |
 
-Search Visibility counts each tracked brand at most once per answer in SoV. This makes the calculation independent of repeated mentions in a single response. See the [configuration and comparison workflow](../README.en.md#compare-ai-answer-visibility-with-competitors).
+Search Visibility counts each tracked brand at most once per answer in SoV. This makes the calculation independent of repeated mentions in a single response. See the [configuration and comparison workflow](../README.md#compare-ai-answer-visibility-with-competitors).
 
 ## Technical audit of LLM documentation files
 
@@ -25,15 +25,15 @@ Search Visibility counts each tracked brand at most once per answer in SoV. This
 | [SiteOne Crawler](https://crawler.siteone.io/ai-assistant/ai-assistant/) | Crawls internal links and redirects, produces HTML reports and can generate llms.txt through an optional AI assistant. |
 | search-visibility v1.1.0 | Checks both root files for HTTP status, media type, Markdown structure and size. Records same-origin link sample responses, broken links, redirect chains and sitemap orphans in bilingual HTML and JSON. Includes local stdio MCP. |
 
-[Run the automatic audit](../README.en.md#audit-llmstxt-and-llms-fulltxt)
+[Run the automatic audit](../README.md#audit-llmstxt-and-llms-fulltxt)
 
 ## Internal link discovery
 
-Search Visibility adds `--crawl` to cover broken links and redirects addressed by SiteOne Crawler. On Node.js 18+, it follows same-origin HTML anchors, reports broken links and redirect chains or loops, and checks the sitemap for orphan pages. Crawl findings appear alongside technical checks and AI answer observations in Korean and English reports. [Usage](../README.en.md#crawl-internal-links)
+Search Visibility adds `--crawl` to cover broken links and redirects addressed by SiteOne Crawler. On Node.js 18+, it follows same-origin HTML anchors, reports broken links and redirect chains or loops, and checks the sitemap for orphan pages. Crawl findings appear alongside technical checks and AI answer observations in Korean and English reports. [Usage](../README.md#crawl-internal-links)
 
 ## Local MCP tools
 
-Search Visibility adds a Node.js stdio server with no runtime dependencies. It exposes technical URL and sitemap audits, before-and-after report comparisons, and analysis of supplied AI answers and citations. Limelit Open exposes its stored answer measurements via MCP. [Search Visibility configuration](../README.en.md#use-the-local-mcp-server) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
+Search Visibility adds a Node.js stdio server with no runtime dependencies. It exposes technical URL and sitemap audits, before-and-after report comparisons, and analysis of supplied AI answers and citations. Limelit Open exposes its stored answer measurements via MCP. [Search Visibility configuration](../README.md#use-the-local-mcp-server) · [Limelit Open README](https://github.com/limelit-co/open/blob/3ca4b45238f56ad5744480da6ed9bf05667ec8e1/README.md)
 
 ## AI referral traffic
 
@@ -43,6 +43,6 @@ Search Visibility adds a Node.js stdio server with no runtime dependencies. It e
 | [Profound Agent Analytics](https://www.tryprofound.com/blog/introducing-agent-analytics-nodes-for-profound-agents) | Tracks human referrals through its connected analytics and breaks them down by page or source. |
 | search-visibility v1.1.0 | Imports existing GA4 exports and access logs locally. Reports engine and landing page counts beside supplied citation observations in HTML and JSON. |
 
-[Import AI referral data](../README.en.md#analyze-ai-referrals)
+[Import AI referral data](../README.md#analyze-ai-referrals)
 
 Comparison updated November 29, 2026 using official product docs and repositories. Search Visibility v1.1.0 adds Wilson 95% intervals and sample-size badges for mention and citation rates on supplied answers. Paid products offer managed prompt collection or indexes, depending on coverage. SoV denominators and sampling coverage vary by product.
