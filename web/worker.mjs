@@ -111,10 +111,21 @@ function renderHtml(origin) {
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
     .btn-outline:hover { background: #f2f4f0; }
-    .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-top: 12px; }
-    .bot-pill { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-    .bot-pill .bot-name { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; }
-    .bot-pill .bot-role { font-size: 12px; color: var(--muted); }
+    .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
+    .bot-pill { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.15s, background 0.15s; }
+    .bot-pill.changed { border-color: #16a34a; background: #f0fdf4; }
+    .bot-pill .bot-name { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .bot-pill .bot-agent { overflow-wrap: anywhere; }
+    .bot-pill .bot-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .bot-switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
+    .bot-switch input { opacity: 0; width: 0; height: 0; }
+    .bot-slider { position: absolute; inset: 0; background: #d6d9d2; border-radius: 999px; transition: background 0.15s; }
+    .bot-slider::before { content: ""; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: transform 0.15s; box-shadow: 0 1px 2px rgba(0,0,0,0.2); }
+    .bot-switch input:checked + .bot-slider { background: #16a34a; }
+    .bot-switch input:checked + .bot-slider::before { transform: translateX(16px); }
+    .bot-switch input:focus-visible + .bot-slider { box-shadow: 0 0 0 3px rgba(22,163,74,0.35); }
+    .bot-hint { margin: 0; font-size: 13px; color: var(--muted); }
+    .bot-header-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .cat-title { margin: 0 0 12px; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
     .check-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
     .check-row { display: grid; grid-template-columns: 64px minmax(140px, 210px) 1fr; gap: 12px; align-items: start; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
@@ -218,6 +229,9 @@ function renderHtml(origin) {
         scoreLabel: "체크리스트 점수",
         targetLabel: "최종 점검 URL",
         botsTitle: "검색 · AI · SNS/메신저 크롤러 허용 현황 (robots.txt)",
+        botsHint: "토글을 켜거나 끄면 위 AI 수정 프롬프트에 robots.txt 변경 지시가 실시간으로 반영됩니다.",
+        resetBots: "원래대로",
+        changedTag: "변경됨",
         allowed: "허용",
         blocked: "차단",
         copyLink: "결과 링크 복사",
@@ -257,6 +271,9 @@ function renderHtml(origin) {
         scoreLabel: "Checklist Score",
         targetLabel: "Final Audited URL",
         botsTitle: "Search, AI & Social/Messenger Crawler Access (robots.txt)",
+        botsHint: "Toggle any crawler On/Off to update the AI fix prompt above with exact robots.txt changes.",
+        resetBots: "Reset",
+        changedTag: "Changed",
         allowed: "Allowed",
         blocked: "Blocked",
         copyLink: "Copy Share Link",
@@ -296,6 +313,9 @@ function renderHtml(origin) {
         scoreLabel: "チェックリストスコア",
         targetLabel: "最終診断URL",
         botsTitle: "検索・AI・SNS/メッセンジャークローラー許可状況 (robots.txt)",
+        botsHint: "トグルをOn/Offすると、上のAI修正プロンプトにrobots.txtの変更指示がリアルタイムで反映されます。",
+        resetBots: "リセット",
+        changedTag: "変更あり",
         allowed: "許可",
         blocked: "ブロック",
         copyLink: "結果リンクをコピー",
@@ -335,6 +355,9 @@ function renderHtml(origin) {
         scoreLabel: "Puntuación",
         targetLabel: "URL final auditada",
         botsTitle: "Acceso de rastreadores de búsqueda, IA y redes/mensajería (robots.txt)",
+        botsHint: "Activa o desactiva cualquier rastreador para actualizar el prompt de IA arriba con los cambios exactos de robots.txt.",
+        resetBots: "Restablecer",
+        changedTag: "Editado",
         allowed: "Permitido",
         blocked: "Bloqueado",
         copyLink: "Copiar enlace",
@@ -374,6 +397,9 @@ function renderHtml(origin) {
         scoreLabel: "体检评分",
         targetLabel: "最终检测 URL",
         botsTitle: "搜索、AI 与社交/通讯爬虫放行状态 (robots.txt)",
+        botsHint: "切换任意爬虫开关，上方 AI 修复提示词将实时加入对应的 robots.txt 修改指令。",
+        resetBots: "重置",
+        changedTag: "已更改",
         allowed: "允许",
         blocked: "禁止",
         copyLink: "复制结果链接",
@@ -416,6 +442,8 @@ function renderHtml(origin) {
 
     let lang = detectInitialLang();
     let lastReport = null;
+    let botOverrides = {};
+    let currentPrompt = "";
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -439,10 +467,23 @@ function renderHtml(origin) {
       if (lastReport) renderReport(lastReport);
     }
 
+    function getBotChanges(data) {
+      const toAllow = [];
+      const toBlock = [];
+      for (const b of (data.crawlerMatrix || [])) {
+        if (Object.prototype.hasOwnProperty.call(botOverrides, b.agent) && botOverrides[b.agent] !== b.allowed) {
+          if (botOverrides[b.agent]) toAllow.push(b.agent);
+          else toBlock.push(b.agent);
+        }
+      }
+      return { toAllow, toBlock, count: toAllow.length + toBlock.length };
+    }
+
     function buildAiPrompt(data, currentLang) {
       const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && !b.allowed);
       const missingLlms = (data.llms || []).every((l) => !l.present);
+      const changes = getBotChanges(data);
       const cliLang = currentLang === "ko" ? "ko" : "en";
       const verifyCmd = "npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang " + cliLang;
 
@@ -451,6 +492,10 @@ function renderHtml(origin) {
           intro: "Audit and improve search & AI visibility for " + data.finalUrl + " (score: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
           fix: "Fix these detected issues in the codebase:",
           clean: "Single-page checks passed with 0 FAIL/WARN. Please run a deeper site-wide audit:",
+          robotsHeader: "Update robots.txt with my selected crawler permissions:",
+          allowBots: "- Allow (Allow: /): ",
+          blockBots: "- Block (Disallow: /): ",
+          robotsSnippet: "Apply these rules to robots.txt:",
           bots: "- Review robots.txt: these search/AI search bots are blocked: ",
           llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
           after: "After making edits, verify the full site including internal links with:"
@@ -459,6 +504,10 @@ function renderHtml(origin) {
           intro: data.finalUrl + " 사이트의 검색·AI 가시성을 개선해 줘 (점수: " + data.score + "/100, FAIL " + data.counts.FAIL + "건, WARN " + data.counts.WARN + "건).",
           fix: "아래 진단에서 발견된 문제를 우리 저장소 코드에서 우선순위대로 수정해 줘:",
           clean: "단일 페이지 기본 진단은 FAIL/WARN 0건으로 통과했어. 한 단계 더 깊게 점검해 줘:",
+          robotsHeader: "내가 토글로 선택한 크롤러 정책에 맞게 robots.txt를 수정해 줘:",
+          allowBots: "- 허용 (Allow: /): ",
+          blockBots: "- 차단 (Disallow: /): ",
+          robotsSnippet: "robots.txt에 아래 규칙을 반영해 줘:",
           bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색 봇 허용 여부를 검토해 줘: ",
           llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
           after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
@@ -467,6 +516,10 @@ function renderHtml(origin) {
           intro: data.finalUrl + " の検索・AI可視性を改善してください（スコア: " + data.score + "/100、FAIL " + data.counts.FAIL + "件、WARN " + data.counts.WARN + "件）。",
           fix: "検出された以下の問題をリポジトリのコードで優先順に修正してください:",
           clean: "単一ページ診断は FAIL/WARN 0件でした。サイト全体をより深く監査してください:",
+          robotsHeader: "トグルで選択したクローラー許可設定に合わせて robots.txt を更新してください:",
+          allowBots: "- 許可 (Allow: /): ",
+          blockBots: "- ブロック (Disallow: /): ",
+          robotsSnippet: "robots.txt に以下のルールを反映してください:",
           bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索ボット: ",
           llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
           after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
@@ -475,6 +528,10 @@ function renderHtml(origin) {
           intro: "Audita y mejora la visibilidad en búsqueda e IA de " + data.finalUrl + " (puntuación: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
           fix: "Corrige estos problemas detectados en el código del repositorio:",
           clean: "La auditoría de página pasó con 0 FAIL/WARN. Ejecuta una auditoría más profunda de todo el sitio:",
+          robotsHeader: "Actualiza robots.txt con los permisos de rastreadores que seleccioné:",
+          allowBots: "- Permitir (Allow: /): ",
+          blockBots: "- Bloquear (Disallow: /): ",
+          robotsSnippet: "Aplica estas reglas en robots.txt:",
           bots: "- Revisa robots.txt: estos bots de búsqueda/IA están bloqueados: ",
           llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
           after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
@@ -483,6 +540,10 @@ function renderHtml(origin) {
           intro: "请优化 " + data.finalUrl + " 的搜索与 AI 可见性（当前评分: " + data.score + "/100，FAIL " + data.counts.FAIL + " 项，WARN " + data.counts.WARN + " 项）。",
           fix: "请按优先级在代码库中修复以下检测到的问题:",
           clean: "单页基础体检已 0 FAIL/WARN 通过，请进一步进行全站深度审计:",
+          robotsHeader: "请按照我切换选择的爬虫权限更新 robots.txt:",
+          allowBots: "- 允许 (Allow: /): ",
+          blockBots: "- 禁止 (Disallow: /): ",
+          robotsSnippet: "请在 robots.txt 中应用以下规则:",
           bots: "- 检查 robots.txt：以下搜索/AI 爬虫当前被禁止: ",
           llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
           after: "修改完成后，请运行以下命令包含全站内链爬取在内的复检:"
@@ -491,26 +552,38 @@ function renderHtml(origin) {
 
       const t = P[currentLang] || P.en;
       const lines = [t.intro, ""];
+      if (changes.count > 0) {
+        const fence = String.fromCharCode(96).repeat(3);
+        lines.push(t.robotsHeader);
+        if (changes.toAllow.length > 0) lines.push(t.allowBots + changes.toAllow.join(", "));
+        if (changes.toBlock.length > 0) lines.push(t.blockBots + changes.toBlock.join(", "));
+        lines.push("", t.robotsSnippet, fence + "txt");
+        changes.toAllow.forEach((a) => lines.push("User-agent: " + a, "Allow: /", ""));
+        changes.toBlock.forEach((a) => lines.push("User-agent: " + a, "Disallow: /", ""));
+        if (lines[lines.length - 1] === "") lines.pop();
+        lines.push(fence, "");
+      }
       if (issues.length > 0) {
         lines.push(t.fix);
         issues.forEach((i, idx) => lines.push((idx + 1) + ". [" + i.level + "] " + i.label + ": " + i.detail));
         lines.push("");
-      } else {
+      } else if (changes.count === 0) {
         lines.push(t.clean, "");
       }
-      if (blockedSearch.length > 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
+      if (blockedSearch.length > 0 && changes.count === 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
       if (missingLlms) lines.push(t.llms);
       lines.push(t.after, verifyCmd);
       return lines.join("\\n");
     }
 
     function renderReport(data) {
-      const c = COPY[lang];
+      const c = COPY[lang] || COPY.en;
       const results = document.getElementById("results");
       document.getElementById("empty-guide").classList.add("hidden");
       results.classList.remove("hidden");
 
-      const aiPrompt = buildAiPrompt(data, lang);
+      currentPrompt = buildAiPrompt(data, lang);
+      const changes = getBotChanges(data);
 
       const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData"];
       const catCards = catOrder.map((cat) => {
@@ -526,12 +599,26 @@ function renderHtml(origin) {
         return '<section class="card"><h2 class="cat-title">' + esc(c.cats[cat] || cat) + '</h2><ul class="check-list">' + listHtml + '</ul></section>';
       }).join("");
 
-      const botHtml = (data.crawlerMatrix || []).map((b) =>
-        '<div class="bot-pill">' +
-          '<div class="bot-name"><span>' + esc(b.agent) + '</span><span class="badge ' + (b.allowed ? 'badge-PASS' : 'badge-WARN') + '">' + esc(b.allowed ? c.allowed : c.blocked) + '</span></div>' +
-          '<div class="bot-role">' + esc(b.label) + '</div>' +
-        '</div>'
-      ).join("");
+      const botHtml = (data.crawlerMatrix || []).map((b) => {
+        const desired = Object.prototype.hasOwnProperty.call(botOverrides, b.agent) ? botOverrides[b.agent] : b.allowed;
+        const isChanged = desired !== b.allowed;
+        return '<div class="bot-pill' + (isChanged ? ' changed' : '') + '" data-bot-card="' + esc(b.agent) + '">' +
+          '<div class="bot-name">' +
+            '<span class="bot-agent">' + esc(b.agent) + '</span>' +
+            '<label class="bot-switch" title="' + esc(b.agent) + '">' +
+              '<input type="checkbox" data-bot-toggle="' + esc(b.agent) + '"' + (desired ? ' checked' : '') + ' />' +
+              '<span class="bot-slider"></span>' +
+            '</label>' +
+          '</div>' +
+          '<div class="bot-meta">' +
+            '<span>' + esc(b.label) + '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:4px">' +
+              (isChanged ? '<span class="badge badge-INFO">' + esc(c.changedTag) + '</span>' : '') +
+              '<span class="badge ' + (desired ? 'badge-PASS' : 'badge-WARN') + '">' + esc(desired ? c.allowed : c.blocked) + '</span>' +
+            '</span>' +
+          '</div>' +
+        '</div>';
+      }).join("");
 
       results.innerHTML =
         '<div class="summary-grid">' +
@@ -555,9 +642,17 @@ function renderHtml(origin) {
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
           '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>' +
-          '<pre class="prompt-box" id="ai-prompt-text">' + esc(aiPrompt) + '</pre>' +
+          '<pre class="prompt-box" id="ai-prompt-text">' + esc(currentPrompt) + '</pre>' +
         '</section>' +
-        '<section class="card"><h2 class="cat-title">' + esc(c.botsTitle) + '</h2><div class="bot-grid">' + botHtml + '</div></section>' +
+        '<section class="card">' +
+          '<h2 class="cat-title"><span>' + esc(c.botsTitle) + '</span>' +
+            '<span class="bot-header-actions">' +
+              (changes.count > 0 ? '<span class="badge badge-INFO">' + esc(changes.count) + ' ' + esc(c.changedTag) + '</span><button type="button" class="btn-outline" id="reset-bots-btn" style="padding:4px 10px;font-size:12px">' + esc(c.resetBots) + '</button>' : '') +
+            '</span>' +
+          '</h2>' +
+          '<p class="bot-hint">' + esc(c.botsHint) + '</p>' +
+          '<div class="bot-grid">' + botHtml + '</div>' +
+        '</section>' +
         catCards +
         '<section class="card"><h2 class="cat-title">' + esc(c.toolsTitle) + '</h2><div class="tools-grid">' +
           '<a class="btn-outline" href="https://search.google.com/search-console/about" target="_blank" rel="noopener">Google Search Console</a>' +
@@ -567,8 +662,29 @@ function renderHtml(origin) {
           '<a class="btn-outline" href="https://pagespeed.web.dev/" target="_blank" rel="noopener">PageSpeed Insights</a>' +
         '</div></section>';
 
+      document.querySelectorAll("[data-bot-toggle]").forEach((input) => {
+        input.addEventListener("change", () => {
+          const agent = input.getAttribute("data-bot-toggle");
+          const orig = (data.crawlerMatrix || []).find((b) => b.agent === agent);
+          if (orig && input.checked === orig.allowed) {
+            delete botOverrides[agent];
+          } else {
+            botOverrides[agent] = input.checked;
+          }
+          renderReport(data);
+        });
+      });
+
+      const resetBtn = document.getElementById("reset-bots-btn");
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => {
+          botOverrides = {};
+          renderReport(data);
+        });
+      }
+
       document.getElementById("copy-prompt-btn").addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(aiPrompt).catch(() => {});
+        await navigator.clipboard.writeText(currentPrompt).catch(() => {});
         e.target.textContent = c.promptCopied;
         setTimeout(() => { e.target.textContent = c.copyPrompt; }, 1600);
       });
@@ -604,6 +720,7 @@ function renderHtml(origin) {
         const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Audit failed");
+        if (!lastReport || lastReport.finalUrl !== data.finalUrl) botOverrides = {};
         lastReport = data;
         history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang);
         renderReport(data);

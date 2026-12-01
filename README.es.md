@@ -4,7 +4,7 @@
 
 Audita la visibilidad en búsqueda tradicional y búsqueda con IA (SEO / AEO / GEO) desde una sola herramienta open-source sin dependencias externas. Combina auditoría técnica, `llms.txt`, rastreo interno (`--crawl`), datos de Google Search Console, tráfico de referencia IA (GA4/logs), seguimiento competitivo de respuestas IA (SoV, Citation Gap, intervalos de Wilson) y un servidor MCP local por stdio.
 
-> **Pruébalo en 10 segundos sin instalar nada**: abre [https://search-visibility.js.org/?lang=es](https://search-visibility.js.org/?lang=es), introduce cualquier URL pública y obtén el checklist en vivo junto con un **prompt listo para pegar en tu agente de IA**.
+> **Pruébalo en 10 segundos sin instalar nada**: abre [https://search-visibility.js.org/?lang=es](https://search-visibility.js.org/?lang=es), introduce cualquier URL pública, activa/desactiva rastreadores de búsqueda, IA y redes sociales para ajustar `robots.txt` y copia un **prompt listo para pegar en tu agente de IA**.
 
 ![Vista previa del informe HTML de Search Visibility](docs/assets/report-en.png)
 

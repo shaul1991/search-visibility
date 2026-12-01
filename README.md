@@ -4,7 +4,7 @@
 
 Audit your website for search and AI visibility. Review technical checks, `llms.txt` and internal link crawls, Google Search performance, AI referrals (GA4/access logs), and competitive AI answer tracking (SoV, Citation Gap, Wilson intervals) via local HTML/JSON reports and a zero-dependency MCP server.
 
-> **Try in 10 seconds with zero install**: Visit [https://search-visibility.js.org/?lang=en](https://search-visibility.js.org/?lang=en) to audit any public URL and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
+> **Try in 10 seconds with zero install**: Visit [https://search-visibility.js.org/?lang=en](https://search-visibility.js.org/?lang=en) to audit any public URL, toggle Search/AI/Social crawlers On/Off to customize `robots.txt`, and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
 
 ![Search Visibility HTML report preview](docs/assets/report-en.png)
 
