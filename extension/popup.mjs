@@ -15,6 +15,27 @@ const UPDATE_LABELS = {
 
 const UI = {
   en: {
+    unknown: "Unverified",
+    excludeIntent: "This page should stay out of search",
+    tabScope: "Current tab: DOM only. HTTP status and headers are not observed.",
+    robotsUnread: "robots.txt rules were not read, so access is unverified.",
+    source: "Source",
+    target: "Target",
+    directive: "Directive",
+    all: "all robots",
+    orAll: "or all robots (cannot tell)",
+    crawlBlocked: "robots.txt blocks these bots, so they may never read the noindex:",
+    indexTitles: {
+      "scope-unverified": "Exclusion scope unverified: merged headers do not show whether it applies to one bot or to all",
+      "partial-block": "Indexing blocked for some bots: those bots exclude this page",
+      "unintended-block": "Indexing blocked: a page meant for search is excluded",
+      "confirm-block": "Exclusion directive found: confirm it is intended",
+      "intended-exclusion": "Intentionally excluded from search",
+      "intended-partial": "Only some bots are excluded; other engines may index this page",
+      "intended-but-open": "Intended exclusion is missing: no noindex found",
+      "open": "No exclusion directive found",
+      "unverified": "Indexing directives partly unverified",
+    },
     loading: "Auditing current tab...",
     loadingSelected: "Auditing selected URL...",
     unsupported: "Open an http:// or https:// page (including localhost) to run an audit.",
@@ -32,6 +53,27 @@ const UI = {
     checksTitle: "Checklist Details",
   },
   ko: {
+    unknown: "미확인",
+    excludeIntent: "검색에서 제외하려는 페이지입니다",
+    tabScope: "현재 탭: DOM만 확인합니다. HTTP 상태 코드와 헤더는 미관측입니다.",
+    robotsUnread: "robots.txt 규칙을 읽지 못해 허용 여부가 미확인입니다.",
+    source: "출처",
+    target: "대상",
+    directive: "지시값",
+    all: "모든 로봇",
+    orAll: "또는 모든 로봇(구분 불가)",
+    crawlBlocked: "robots.txt가 다음 봇의 크롤링을 막아 noindex를 읽지 못할 수 있습니다:",
+    indexTitles: {
+      "scope-unverified": "색인 제외 지시의 대상 범위 미확인: 합쳐진 헤더라 특정 봇 전용인지 모든 로봇 대상인지 구분할 수 없습니다",
+      "partial-block": "일부 봇 색인 차단: 대상 봇은 이 페이지를 색인에서 제외합니다",
+      "unintended-block": "색인 차단: 색인 대상 페이지가 검색에서 제외됩니다",
+      "confirm-block": "색인 제외 지시 감지: 의도한 제외인지 확인하세요",
+      "intended-exclusion": "의도한 색인 제외",
+      "intended-partial": "일부 봇만 제외됨: 다른 엔진은 색인할 수 있습니다",
+      "intended-but-open": "의도한 제외가 적용되지 않음: noindex 없음",
+      "open": "색인 제외 지시 없음",
+      "unverified": "색인 지시 일부 미확인",
+    },
     loading: "현재 탭을 점검하고 있습니다...",
     loadingSelected: "드래그 선택한 URL을 점검하고 있습니다...",
     unsupported: "http:// 또는 https:// 페이지(localhost 포함)에서 실행해 주세요.",
@@ -49,6 +91,27 @@ const UI = {
     checksTitle: "상세 체크리스트",
   },
   ja: {
+    unknown: "未確認",
+    excludeIntent: "このページは検索から除外する意図です",
+    tabScope: "現在のタブ: DOMのみ確認します。HTTPステータスとヘッダーは未観測です。",
+    robotsUnread: "robots.txt の規則を読み取れず、許可状況は未確認です。",
+    source: "出所",
+    target: "対象",
+    directive: "指示値",
+    all: "すべてのロボット",
+    orAll: "またはすべてのロボット（判別不可）",
+    crawlBlocked: "robots.txt が次のボットをブロックしているため、noindex を読み取れない可能性があります:",
+    indexTitles: {
+      "scope-unverified": "除外指示の対象範囲が未確認: ヘッダーが結合されており、特定のボット向けか全ロボット向けか判別できません",
+      "partial-block": "一部のボットでインデックス拒否: 対象ボットはこのページを除外します",
+      "unintended-block": "インデックス拒否: 検索対象のページが除外されています",
+      "confirm-block": "除外指示を検出: 意図した除外か確認してください",
+      "intended-exclusion": "意図どおり検索から除外",
+      "intended-partial": "一部のボットのみ除外: 他のエンジンはインデックスできます",
+      "intended-but-open": "除外が適用されていません: noindex がありません",
+      "open": "除外指示なし",
+      "unverified": "インデックス指示は一部未確認",
+    },
     loading: "現在のタブを診断中...",
     loadingSelected: "選択したURLを診断中...",
     unsupported: "http:// または https:// ページ（localhost含む）で実行してください。",
@@ -66,6 +129,27 @@ const UI = {
     checksTitle: "詳細チェックリスト",
   },
   es: {
+    unknown: "Sin verificar",
+    excludeIntent: "Esta página debe quedar fuera de la búsqueda",
+    tabScope: "Pestaña actual: solo DOM. No se observan el estado HTTP ni las cabeceras.",
+    robotsUnread: "No se leyeron las reglas de robots.txt; el acceso está sin verificar.",
+    source: "Origen",
+    target: "Destino",
+    directive: "Directiva",
+    all: "todos los robots",
+    orAll: "o todos los robots (no se puede saber)",
+    crawlBlocked: "robots.txt bloquea estos bots, por lo que quizá nunca lean el noindex:",
+    indexTitles: {
+      "scope-unverified": "Alcance de la exclusión sin verificar: las cabeceras combinadas no indican si afecta a un bot o a todos",
+      "partial-block": "Indexación bloqueada para algunos bots: esos bots excluyen esta página",
+      "unintended-block": "Indexación bloqueada: una página que debe aparecer está excluida",
+      "confirm-block": "Directiva de exclusión detectada: confirma que es intencionada",
+      "intended-exclusion": "Excluida de la búsqueda a propósito",
+      "intended-partial": "Solo se excluyen algunos bots; otros motores pueden indexarla",
+      "intended-but-open": "Falta la exclusión prevista: no hay noindex",
+      "open": "Sin directivas de exclusión",
+      "unverified": "Directivas de indexación parcialmente sin verificar",
+    },
     loading: "Auditando la pestaña actual...",
     loadingSelected: "Auditando URL seleccionada...",
     unsupported: "Abre una página http:// o https:// (incluido localhost) para auditar.",
@@ -83,6 +167,27 @@ const UI = {
     checksTitle: "Lista de verificación",
   },
   zh: {
+    unknown: "未确认",
+    excludeIntent: "此页面应从搜索中排除",
+    tabScope: "当前标签页：仅检查 DOM，未观测 HTTP 状态码和响应头。",
+    robotsUnread: "未读取到 robots.txt 规则，放行状态未确认。",
+    source: "来源",
+    target: "对象",
+    directive: "指令值",
+    all: "所有爬虫",
+    orAll: "或所有爬虫（无法区分）",
+    crawlBlocked: "robots.txt 阻止了以下爬虫，它们可能无法读取 noindex：",
+    indexTitles: {
+      "scope-unverified": "排除指令的适用范围未确认：响应头已合并，无法区分仅针对某个爬虫还是所有爬虫",
+      "partial-block": "部分爬虫被阻止索引：这些爬虫会排除此页面",
+      "unintended-block": "索引被阻止：应被收录的页面已被排除",
+      "confirm-block": "检测到排除指令：请确认是否有意为之",
+      "intended-exclusion": "已按意图从搜索中排除",
+      "intended-partial": "仅排除了部分爬虫，其他引擎仍可能收录",
+      "intended-but-open": "预期的排除未生效：未发现 noindex",
+      "open": "未发现排除指令",
+      "unverified": "索引指令部分未确认",
+    },
     loading: "正在检测当前标签页...",
     loadingSelected: "正在检测选中的 URL...",
     unsupported: "请在 http:// 或 https:// 页面（支持 localhost）上使用。",
@@ -126,26 +231,31 @@ async function collectInPage() {
     const content = el.getAttribute("content");
     if (key && content !== null && !(key in meta)) meta[key] = content;
   }
-  const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute("href") || "";
-  const hreflangs = [...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => l.getAttribute("hreflang")).filter(Boolean);
+  const metaTags = [...document.querySelectorAll("meta[name]")].map((el) => ({ name: el.getAttribute("name"), content: el.getAttribute("content") || "" }));
+  const canonicalLinks = [...document.querySelectorAll('link[rel~="canonical"]')]
+    .map((l) => ({ href: l.getAttribute("href") ?? "", inHead: Boolean(l.closest("head")) }));
+  const baseHref = document.querySelector("head base[href]")?.getAttribute("href") ?? null;
+  const alternates = [...document.querySelectorAll('head link[rel~="alternate"][hreflang]')]
+    .map((l) => ({ lang: l.getAttribute("hreflang") || "", href: l.getAttribute("href") || "" }));
+  const hreflangs = alternates.map((a) => a.lang).filter(Boolean);
   const favicon = document.querySelector('link[rel~="icon"]')?.getAttribute("href") || "";
   const appleTouchIcon = document.querySelector('link[rel*="apple-touch-icon"]')?.getAttribute("href") || "";
   const manifest = document.querySelector('link[rel="manifest"]')?.getAttribute("href") || "";
   const h1s = [...document.querySelectorAll("h1")];
-  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent?.trim() || "").filter(Boolean);
+  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent?.trim() || "");
 
-  async function safeText(path) {
+  async function safeText(path, limit = 200000) {
     try {
-      const res = await fetch(path, { cache: "no-store" });
-      const body = (await res.text()).slice(0, 200000);
+      const res = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const body = (await res.text()).slice(0, limit);
       return { status: res.status, contentType: res.headers.get("content-type") || "", body };
-    } catch {
-      return { status: 0, contentType: "", body: "" };
+    } catch (error) {
+      return { status: 0, contentType: "", body: "", errorKind: error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network" };
     }
   }
 
   const [robots, llmsTxt, llmsFullTxt] = await Promise.all([
-    safeText("/robots.txt"),
+    safeText("/robots.txt", 512 * 1024),
     safeText("/llms.txt"),
     safeText("/llms-full.txt"),
   ]);
@@ -155,7 +265,10 @@ async function collectInPage() {
     selectedText: window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "",
     title: document.title || "",
     meta,
-    canonical,
+    metaTags,
+    canonicalLinks,
+    baseHref,
+    alternates,
     hreflangs,
     favicon,
     appleTouchIcon,
@@ -175,10 +288,11 @@ let selectedUrl = null;
 let remoteReport = null;
 let mode = "tab"; // "selected" | "tab"
 let overrides = {};
+let excludeIntent = false;
 
 async function fetchRemoteAudit(targetUrl) {
   const apiLang = lang === "ko" ? "ko" : "en";
-  const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}`);
+  const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}${excludeIntent ? "&index=exclude" : ""}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Failed to audit selected URL");
   return {
@@ -189,21 +303,51 @@ async function fetchRemoteAudit(targetUrl) {
     counts: data.counts,
     items: data.items,
     crawlerMatrix: data.crawlerMatrix,
+    crawlerUnverified: data.crawlerUnverified,
     llms: data.llms,
+    indexing: data.indexing,
+    robots: data.robots,
+    canonical: data.canonical,
+    hreflang: data.hreflang,
+    structuredData: data.structuredData,
   };
+}
+
+function indexingBanner(indexing, t) {
+  if (!indexing || indexing.verdict === "open") return "";
+  const tone = { "unintended-block": "FAIL", "confirm-block": "WARN", "intended-partial": "WARN", "intended-but-open": "WARN", "scope-unverified": "WARN" }[indexing.verdict] || "INFO";
+  const lines = (indexing.blocks || []).map((b) =>
+    `<li>${esc(t.source)} ${esc(b.source)} · ${esc(t.target)} ${esc(b.scope === "robots" ? t.all : b.ambiguous ? `${b.scope} ${t.orAll}` : b.scope)} · ${esc(t.directive)} <code>${esc(b.directive)}</code></li>`).join("");
+  const more = indexing.omitted ? `<li>… +${esc(String(indexing.omitted))}</li>` : "";
+  const partial = indexing.state === "partial" && (indexing.verdict === "unintended-block" || indexing.verdict === "confirm-block");
+  const title = partial ? `${t.indexTitles["partial-block"]} (${[...new Set(indexing.blocks.map((b) => b.scope))].join(", ")}${indexing.omitted ? ", …" : ""})`
+    : t.indexTitles[indexing.verdict] || indexing.verdict;
+  const unreadable = indexing.crawlBlocked?.join(", ");
+  return `<section class="card banner banner-${unreadable ? "WARN" : tone}"><strong>${esc(title)}</strong>${lines ? `<ul>${lines}${more}</ul>` : ""}${unreadable ? `<p>${esc(t.crawlBlocked)} ${esc(unreadable)}</p>` : ""}</section>`;
 }
 
 function render() {
   const t = UI[lang] || UI.en;
   document.getElementById("lang-select").value = lang;
   const app = document.getElementById("app");
-  const report = mode === "selected" ? remoteReport : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang) : null);
+  const report = mode === "selected" ? remoteReport
+    : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang, { intent: excludeIntent ? "exclude" : "index" }) : null);
   if (!report) return;
 
   const prompt = buildExtensionPrompt(report, overrides, lang);
-  const changedCount = Object.keys(overrides).length;
+  const changedCount = report.crawlerMatrix.filter((b) =>
+    typeof b.allowed === "boolean" && Object.prototype.hasOwnProperty.call(overrides, b.agent) && overrides[b.agent] !== b.allowed).length;
 
-  const botsHtml = report.crawlerMatrix.map((b) => {
+  const bots = [...(report.crawlerMatrix || []), ...(report.crawlerUnverified || [])];
+  const botsHtml = bots.map((b) => {
+    // 규칙을 읽지 못한 봇은 토글 없이 미확인으로 표시한다.
+    if (typeof b.allowed !== "boolean") {
+      return `
+      <div class="bot-pill">
+        <div class="bot-top"><span class="bot-agent">${esc(b.agent)}</span></div>
+        <div class="bot-sub"><span>${esc(b.label)}</span><span class="badge badge-INFO">${esc(t.unknown)}</span></div>
+      </div>`;
+    }
     const desired = Object.prototype.hasOwnProperty.call(overrides, b.agent) ? overrides[b.agent] : b.allowed;
     const isChanged = desired !== b.allowed;
     return `
@@ -229,7 +373,7 @@ function render() {
     </div>`).join("");
 
   const webLink = report.isPublic
-    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
+    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
 
   const modeBanner = selectedUrl
@@ -241,6 +385,7 @@ function render() {
 
   app.innerHTML = `
     ${modeBanner}
+    ${indexingBanner(report.indexing, t)}
     <section class="card">
       <div class="score-row">
         <div>
@@ -254,6 +399,8 @@ function render() {
         <span class="badge badge-FAIL">FAIL ${esc(report.counts.FAIL)}</span>
         <span class="badge badge-INFO">INFO ${esc(report.counts.INFO)}</span>
       </div>
+      <label class="intent"><input type="checkbox" id="exclude-intent"${excludeIntent ? " checked" : ""} /> ${esc(t.excludeIntent)}</label>
+      ${mode === "tab" ? `<div class="scope-note">${esc(t.tabScope)}</div>` : ""}
       <div class="actions">
         <button type="button" class="btn-primary" id="copy-prompt">${esc(t.copyPrompt)}</button>
         ${webLink}
@@ -266,6 +413,7 @@ function render() {
         <span>${esc(t.botsTitle)}</span>
         ${changedCount > 0 ? `<button type="button" class="btn-outline" id="reset-bots" style="padding:2px 8px;font-size:11px">${esc(t.reset)} (${changedCount})</button>` : ""}
       </div>
+      ${bots.some((b) => typeof b.allowed !== "boolean") ? `<div class="scope-note">${esc(t.robotsUnread)}</div>` : ""}
       <div class="bot-grid">${botsHtml}</div>
     </section>
 
@@ -290,6 +438,19 @@ function render() {
         app.innerHTML = `<div class="card status-msg">${esc(err instanceof Error ? err.message : String(err))}</div>`;
       }
     }
+  });
+
+  document.getElementById("exclude-intent").addEventListener("change", async (e) => {
+    excludeIntent = e.target.checked;
+    if (mode === "selected" && selectedUrl) {
+      try {
+        remoteReport = await fetchRemoteAudit(selectedUrl);
+      } catch (err) {
+        app.innerHTML = `<div class="card status-msg">${esc(err instanceof Error ? err.message : String(err))}</div>`;
+        return;
+      }
+    }
+    render();
   });
 
   document.getElementById("copy-prompt").addEventListener("click", async (e) => {

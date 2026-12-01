@@ -73,6 +73,27 @@
 | Daum 검색 도움말: [웹문서 검색이란(로봇 안내)](https://cs.daum.net/faq/service/15/category/4118/detail/28961), [웹문서 노출](https://cs.daum.net/faq/service/15/category/4118/detail/28967), [웹마스터도구 PIN](https://cs.daum.net/faq/service/15/category/4118/detail/38321), [검색등록 목록](https://cs.daum.net/faq/service/15/category/9334), [연관 채널](https://cs.daum.net/faq/service/15/category/9334/detail/38911), [카카오톡 채널](https://cs.daum.net/faq/service/15/category/9334/detail/34269), [카카오맵](https://cs.daum.net/faq/service/15/category/9334/detail/38557) | verified | |
 | [Daum 웹마스터도구](https://webmaster.daum.net/) | unverified | 로그인 페이지로 이동 |
 
+### 판정 로직 근거 (2026-12-01 확인)
+
+ego-lite 브라우저로 원문을 열어 확인했습니다. 로그인 후 화면과 문서에 없는 내용은 근거로 쓰지 않습니다.
+
+| 문서 | 상태 | 판정에 쓴 내용과 한계 |
+| --- | --- | --- |
+| [Google robots.txt 사양](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec) (2026-10-23 갱신) · [HTTP 상태 코드](https://developers.google.com/crawling/docs/troubleshooting/http-status-codes) | verified | 429를 제외한 4xx는 파일 없음. 5xx·네트워크 오류·타임아웃은 서버 오류(첫 12시간 중단, 이후 30일까지 마지막 정상 사본, 사본이 없으면 제한 없음). 429는 HTTP 상태 코드 문서에서 서버 오류. `/`로 시작하는 경로, 가장 긴 규칙, 동률이면 덜 제한적인 규칙 |
+| [네이버 robots.txt 설정](https://searchadvisor.naver.com/guide/seo-basic-robots) | verified | 4xx 모두 허용, 5xx 모두 허용하지 않음(이전 규칙 일시 사용). 429·타임아웃은 따로 설명하지 않음 |
+| [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) §2.3.1 | verified | 4xx는 접근 가능(MAY), 서버·네트워크 오류는 전체 차단 간주(MUST). 개별 문서를 확인하지 못한 봇의 근거 |
+| [Google robots 메타·X-Robots-Tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) (2026-03-24) | verified | `noindex`·`none`, 충돌 시 더 제한적인 규칙 |
+| [Google canonical](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls) (2026-07-10) | verified | HTTP `Link; rel="canonical"` 선언 인정. HTML과 함께 쓰면 오류 가능성이 커 한 가지 권장 |
+| [Google 다국어 버전](https://developers.google.com/search/docs/specialty/international/localized-versions) (2026-09-21) | verified | HTML·헤더·사이트맵, ISO 639-1/15924/3166-1, 자기·상호 참조, `x-default`는 권장 |
+| [Event](https://developers.google.com/search/docs/appearance/structured-data/event) · [Breadcrumb](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb) (2026-09-08) · [사이트 이름](https://developers.google.com/search/docs/appearance/site-names) (2025-12-10) · [Organization](https://developers.google.com/search/docs/appearance/structured-data/organization) | verified | Event 필수 name·startDate·location·location.address. Breadcrumb ListItem 2개 이상과 position·name·item(마지막 제외). WebSite name·url. Organization 필수 속성 없음 |
+| [네이버 BreadcrumbList](https://searchadvisor.naver.com/guide/structured-data-breadcrumb) · [연관채널](https://searchadvisor.naver.com/guide/structured-data-channel) | verified | name 필수(position 선택), 연관채널 name·url·sameAs |
+| [UrlInspectionResult](https://developers.google.com/webmaster-tools/v1/urlInspection.index/UrlInspectionResult) · [inspect](https://developers.google.com/webmaster-tools/v1/urlInspection.index/inspect) | verified | `indexStatusResult` 필드. 색인에 있는 버전의 상태이며 실시간 URL 검사가 아님 |
+| [생성형 AI 실적 안내](https://developers.google.com/search/blog/2026/06/gen-ai-performance-reports) · [도움말](https://support.google.com/webmasters/answer/16984139) | verified | 지표는 노출수(클릭·CTR 기재 없음), 날짜는 PT, 웹 실적에 포함, 차트는 속성·페이지 표는 페이지 집계. 내보내기 열 이름은 문서에 없음. 내보내기에서 `~`·`-`는 0 |
+| [Bing Citation Share](https://blogs.bing.com/search/2026/6/New-AI-Visibility-Insights-in-Bing-Webmaster-Tools-Intents-Topics-Citation-Share-Compare/) · [AI Performance](https://blogs.bing.com/webmaster/2026/2/Introducing-AI-Performance-in-Bing-Webmaster-Tools-Public-Preview/) · [도움말](https://www.bing.com/webmasters/help/ai-performance-9f8e7d6c) | verified | Total Citations 정의, Citation Share 분모는 같은 grounding query의 모든 사이트 인용. CSV·Excel 열 이름은 문서에 없음 |
+| [네이버 수집 현황](https://searchadvisor.naver.com/guide/report-crawl-refine) · [사이트 진단](https://searchadvisor.naver.com/guide/report-diagnosis) · [노출·클릭](https://searchadvisor.naver.com/guide/report-expose-ctr) | verified(가이드) / 실제 화면 unverified | 오류 유형(로봇 비허용 등), 지표 색인·수집제한·색인제외·SEO, 웹 검색 영역만 집계(VIEW·블로그·광고 제외), 업데이트 기준일 |
+| [Search Console 차원·시간대](https://support.google.com/webmasters/answer/17011259) · [집계](https://support.google.com/webmasters/answer/7576553) | verified | 일별 데이터 PT, 속성/페이지 집계 차이 |
+| Bing·Daum·Apple·OpenAI·Perplexity·Anthropic의 robots.txt 조회 실패 처리 | 문서에서 찾지 못함 | 엔진별 처리를 적용하지 않음(Daum 웹마스터도구는 로그인 필요로 unverified) |
+
 ## 참고한 GitHub 저장소
 
 구조·범위·아이디어를 참고했습니다. 코드나 문서를 복사하지 않았습니다. 스타 수는 2026-11-04 기준.

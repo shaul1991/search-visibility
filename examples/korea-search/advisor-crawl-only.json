@@ -1,0 +1,18 @@
+{
+  "site": "https://new.example",
+  "crawl": [
+    {
+      "report": "수집 현황",
+      "updatedAt": "2026-11-24",
+      "errors": [
+        {
+          "type": "로봇 비허용",
+          "count": 0
+        },
+        {
+          "type": "서버 오류"
+        }
+      ]
+    }
+  ]
+}

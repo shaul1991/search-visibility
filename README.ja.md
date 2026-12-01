@@ -61,6 +61,37 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 リンク切れ(4xx/5xx)・リダイレクトチェーン・サイトマップ孤立ページ・llms.txt の問題箇所をコードベースから特定し修正案を出してください。
 ```
 
+## 判定ルール
+
+- **robots.txt** の規則は最終URLのパスとクエリに適用します。robots.txt を読み取れない場合（429・5xx・タイムアウト・ネットワークエラー）、クローラーのアクセスは**未確認**であり「許可」とは表示しません。Webチェックリストと拡張機能はトグルを非表示にし、AIプロンプトも robots.txt の変更を指示しません。JSONは `"decision": "unknown"`、`"allowed": null` です（Web APIはこれらのボットを `crawlerMatrix` ではなく `crawlerUnverified` に入れます）。404 では文書化された「制限規則なし」の根拠を表示します。
+- **インデックス拒否**（robots メタ・`X-Robots-Tag` の `noindex`・`none`・期限を過ぎた `unavailable_after`。解釈できない日付は判定しません）は、対象ボット・出所・指示値とともにスコアの上に表示します。意図的に除外するページは `intentionallyExcluded`、`--expect-excluded`、またはWeb・拡張機能のチェックボックスで指定します。拡張機能の現在タブ診断では HTTP ステータスとヘッダーは未観測と表示します。結果が非常に多い場合は、拒否の根拠を50件、JSON-LD ブロックの詳細を200件まで表示し、省略した件数を示します。
+- **JSON-LD** はブロックごとに、構文エラー、`@type` なし、必須プロパティ不足、検査したプロパティの確認、詳細検査未対応を区別します。合格は列挙したプロパティの範囲のみを意味します。
+- **hreflang** は HTML、HTTP `Link` ヘッダー、XMLサイトマップの宣言を認め、コード・自己参照・戻りリンク・競合を検査します。収集範囲外の対象は未確認、`x-default` の欠如は任意の案内です。
+- **`compare`** は Search Console と AI の結果に比較可能・条件相違・条件未確認を表示し、条件が異なるか欠けていれば理由とともに `delta: null` を返します。Search Console はプロパティ・レポート・検索タイプ・集計単位・タイムゾーン・フィルタと、同じ長さで重ならない完了した期間が必要です。AI回答は質問原文・エンジン・`mode`・`locale`・`region`・`run` が同じものを対にします。サイトの FAIL・WARN の増減は、同じページ・インデックス目標・規則バージョンで robots.txt を読み取れた場合のみ計算します。
+
+詳しくは（英語）: [判定ルール](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI比較](docs/ai-comparison.en.md) · [多言語URL](docs/localized-pages.en.md)
+
+## 検索コンソールの実測データを取り込む
+
+いずれもご自身で用意するローカルファイルで、アカウントへのログインはありません。1つの入力だけでもレポートを作成できます。
+
+| 設定キー | 入力 | 確認できる内容 |
+| --- | --- | --- |
+| `urlInspection` | 保存した Google URL Inspection API の応答 | 現在の canonical（HTML・ヘッダー）と Google の最後の観測の照合。[ガイド](docs/url-inspection.en.md) |
+| `googleAiPerformance` | 生成AIパフォーマンス CSV | ウェブ合計と分けたAI表示回数。クリックとCTRは提供なし。[ガイド](docs/google-ai.en.md) |
+| `bingAiPerformance` | AI Performance の記録 JSON | Total Citations とクエリ別 Citation Share、それぞれの分母。[ガイド](docs/bing-ai.en.md) |
+| `naverSearchAdvisor` | Naver Search Advisor の記録 JSON | クロールエラーと推移、インデックス指標、ウェブ検索の表示・クリック、次の確認項目。[ガイド](docs/korea-search.en.md) |
+
+```sh
+git clone https://github.com/shaul1991/search-visibility && cd search-visibility
+npm run visibility -- examples/url-inspection/config.json --lang en
+npm run visibility -- examples/google-ai/performance.config.json --lang en
+npm run visibility -- examples/bing-ai/performance.config.json --lang en
+npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
+```
+
+CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応しています。
+
 ## ローカルMCPサーバー設定
 
 Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`）。

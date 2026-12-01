@@ -70,6 +70,22 @@ function termPattern(term) {
   return new RegExp(`(?<!${word})${escaped}(?=(?:${particle})?(?!${word}))`, "iu");
 }
 
+// 답변을 얻지 못한 시도. 언급률·인용률의 표본에서 제외하고 따로 센다.
+const UNANSWERED = new Set(["failed", "no-answer"]);
+
+// 전후 비교의 짝을 맞추는 수집 조건. 형식이 맞지 않는 mode·region·run은 기록하지 않아 "조건 미확인"이 된다.
+function conditions(row, record, field) {
+  for (const name of ["model", "locale"]) {
+    if (row[name] !== undefined) record[name] = requiredText(row[name], field + "." + name);
+  }
+  for (const name of ["mode", "region"]) {
+    if (typeof row[name] === "string" && row[name].trim()) record[name] = row[name].trim();
+  }
+  const run = typeof row.run === "string" && /^\d+$/.test(row.run.trim()) ? Number(row.run) : row.run;
+  if (Number.isSafeInteger(run) && run >= 1) record.run = run;
+  return record;
+}
+
 function wilsonInterval(successes, sampleSize) {
   if (!sampleSize) return null;
   const z = 1.959963984540054;
@@ -148,13 +164,26 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
   const rivalRecords = rivals.map(() => []);
   const citationGaps = [];
   const engines = new Map();
+  const failures = [];
 
-  const records = observations.map((row, index) => {
+  const records = observations.flatMap((row, index) => {
     const field = `observations[${index}]`;
     if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error((currentLocale() === "en" ? `${field} must be an observation object.` : `${field}에는 관측 레코드를 입력하세요.`));
     const engine = requiredText(row.engine, field + ".engine");
     const query = requiredText(row.query, field + ".query");
     const observedAt = observationDate(row.observedAt, field + ".observedAt");
+    // failed·no-answer 외의 값은 기존처럼 답변 레코드로 읽는다.
+    const status = row.status;
+    if (UNANSWERED.has(status)) {
+      if (row.answer !== undefined || row.sources !== undefined) {
+        throw new Error(t(`${field}: ${status} 시도에는 answer와 sources를 넣지 않습니다. 답변을 받았지만 출처가 없으면 sources: []를 사용하세요.`,
+          `${field}: a ${status} attempt must omit answer and sources. For an answer without citations, use sources: [].`));
+      }
+      const failure = conditions(row, { engine, query, observedAt, status }, field);
+      if (row.reason !== undefined) failure.reason = requiredText(row.reason, field + ".reason");
+      failures.push(failure);
+      return [];
+    }
     const answer = requiredText(row.answer, field + ".answer").normalize("NFKC");
     // 링크 대상의 호스트·경로에 있는 이름은 답변 본문의 브랜드 언급에서 제외한다.
     const body = answer.replace(/https?:\/\/[^\s<>()\[\]{}]+/giu, " ");
@@ -165,9 +194,7 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
     }
     const record = { engine, query, observedAt, ...own.match(body, urls), sources: [...urls.keys()] };
     if (row.evidenceUrl !== undefined) record.evidenceUrl = parseSource(row.evidenceUrl, field + ".evidenceUrl").href;
-    for (const name of ["model", "locale"]) {
-      if (row[name] !== undefined) record[name] = requiredText(row[name], field + "." + name);
-    }
+    conditions(row, record, field);
     const citedCompetitors = [];
     rivals.forEach((rival, index) => {
       const result = rival.match(body, urls);
@@ -181,7 +208,7 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
     const engineKey = engine.normalize("NFKC").toLowerCase();
     if (!engines.has(engineKey)) engines.set(engineKey, []);
     engines.get(engineKey).push(record);
-    return record;
+    return [record];
   });
 
   const byEngine = [...engines.values()].map(rows => ({
@@ -189,6 +216,9 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
   }));
   const summary = summarize(records, own.tracksCitations);
   const report = { ...summary, byEngine, records };
+  if (failures.length) report.failures = failures;
+  // 언급·인용 판정에 쓴 설정. 전후 비교에서 같은 판정 기준인지 확인한다.
+  if (brandName) report.definition = { brand: brandName, ...own.definition };
   if (rivals.length) {
     const brands = [summary, ...rivals.map((rival, index) => summarize(rivalRecords[index], rival.tracksCitations))];
     const totalMentions = brands.reduce((total, row) => total + row.mentions, 0);

@@ -1,3 +1,10 @@
+import { describeCanonical, evaluateCanonical } from "./canonical.mjs";
+import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
+import { comparableUrl } from "./link-header.mjs";
+import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
+import { describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
+import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks } from "./structured-data.mjs";
+
 export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
 
 export const TRACKED_BOTS = [
@@ -18,73 +25,6 @@ export const TRACKED_BOTS = [
   { agent: "Slackbot-LinkExpanding", role: "social", ko: "Slack 링크 미리보기", en: "Slack Unfurl" },
   { agent: "LinkedInBot", role: "social", ko: "LinkedIn 공유", en: "LinkedIn Share" },
 ];
-
-export function parseRobotsTxt(text) {
-  const groups = [];
-  const sitemaps = [];
-  let currentAgents = [];
-  let currentRules = [];
-  let seenRule = false;
-
-  for (const rawLine of String(text || "").split(/\r?\n/)) {
-    const line = rawLine.replace(/#.*$/, "").trim();
-    if (!line) continue;
-    const colon = line.indexOf(":");
-    if (colon === -1) continue;
-    const key = line.slice(0, colon).trim().toLowerCase();
-    const val = line.slice(colon + 1).trim();
-    if (key === "sitemap") {
-      if (val) sitemaps.push(val);
-      continue;
-    }
-    if (key === "user-agent") {
-      if (seenRule && currentAgents.length) {
-        groups.push({ agents: currentAgents, rules: currentRules });
-        currentAgents = [];
-        currentRules = [];
-        seenRule = false;
-      }
-      if (val) currentAgents.push(val.toLowerCase());
-      continue;
-    }
-    if ((key === "allow" || key === "disallow") && currentAgents.length) {
-      seenRule = true;
-      currentRules.push({ type: key, path: val });
-    }
-  }
-  if (currentAgents.length) groups.push({ agents: currentAgents, rules: currentRules });
-  return { groups, sitemaps };
-}
-
-function robotsPatternMatches(pattern, pathname) {
-  if (!pattern) return false;
-  const escaped = pattern
-    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*/g, ".*");
-  const endAnchored = pattern.endsWith("$");
-  const expr = endAnchored ? `^${escaped.slice(0, -2)}$` : `^${escaped}`;
-  return new RegExp(expr).test(pathname);
-}
-
-export function evaluateBot(robots, agent, pathname) {
-  const lower = agent.toLowerCase();
-  const specific = robots.groups.filter((g) => g.agents.includes(lower));
-  const wildcard = robots.groups.filter((g) => g.agents.includes("*"));
-  const activeGroups = specific.length ? specific : wildcard;
-  let best = null;
-  for (const g of activeGroups) {
-    for (const rule of g.rules) {
-      if (rule.type === "disallow" && rule.path === "") continue;
-      if (robotsPatternMatches(rule.path, pathname)) {
-        const len = rule.path.length;
-        if (!best || len > best.path.length || (len === best.path.length && rule.type === "allow")) {
-          best = rule;
-        }
-      }
-    }
-  }
-  return !best || best.type === "allow";
-}
 
 function inspectLlms(path, res, isKo) {
   if (!res || !res.status) {
@@ -162,8 +102,10 @@ export function extractUrlFromSelection(rawText) {
   return null;
 }
 
-export function evaluatePageSnapshot(snapshot, lang = "en") {
+export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" } = {}) {
   const isKo = lang === "ko";
+  const locale = isKo ? "ko" : "en";
+  const goal = intent === "exclude" ? "exclude" : "index";
   const urlObj = new URL(snapshot.url);
   const items = [];
   const push = (category, level, label, detail) => items.push({ category, level, label, detail });
@@ -195,43 +137,98 @@ export function evaluatePageSnapshot(snapshot, lang = "en") {
   else if (h1Count === 0) push("indexing", "WARN", "<h1>", isKo ? "<h1> 제목이 없습니다" : "No <h1> heading");
   else push("indexing", "INFO", "<h1>", isKo ? `<h1>이 ${h1Count}개 있습니다` : `${h1Count} <h1> headings`);
 
-  const robotsMeta = String(snapshot.meta?.robots || "").toLowerCase();
-  if (robotsMeta.includes("noindex")) {
-    push("indexing", "FAIL", "meta robots", isKo ? `noindex 감지됨 (${robotsMeta})` : `noindex detected (${robotsMeta})`);
-  } else {
-    push("indexing", "PASS", "meta robots", isKo ? "noindex 차단 없음" : "No noindex directive");
-  }
-
-  const canonical = String(snapshot.canonical || "").trim();
-  push("indexing", canonical ? "PASS" : "WARN", "canonical", canonical || (isKo ? "rel=\"canonical\" 누락" : "Missing rel=\"canonical\""));
-
-  const hreflangs = snapshot.hreflangs || [];
-  if (hreflangs.length > 0) {
-    push("indexing", "PASS", "hreflang", `${hreflangs.length} (${hreflangs.slice(0, 6).join(", ")})`);
-  } else {
-    push("indexing", "INFO", "hreflang", isKo ? "단일 언어 사이트면 정상" : "None declared (ok for single-language sites)");
-  }
-
-  // 3. robots.txt & Crawlers
-  let robotsParsed = { groups: [], sitemaps: [] };
-  if (snapshot.robots && snapshot.robots.status >= 200 && snapshot.robots.status < 300) {
-    robotsParsed = parseRobotsTxt(snapshot.robots.body);
-    push("crawlers", "PASS", "robots.txt", `HTTP ${snapshot.robots.status} · ${robotsParsed.groups.length} ${isKo ? "규칙 그룹" : "groups"}`);
-    if (robotsParsed.sitemaps.length > 0) {
-      push("crawlers", "PASS", "Sitemap", robotsParsed.sitemaps.join(", "));
-    } else {
-      push("crawlers", "WARN", "Sitemap", isKo ? "robots.txt에 Sitemap 선언 없음" : "No Sitemap in robots.txt");
-    }
-  } else {
-    push("crawlers", "WARN", "robots.txt", isKo ? `robots.txt 없음 (HTTP ${snapshot.robots?.status ?? "오류"})` : `robots.txt not found (HTTP ${snapshot.robots?.status ?? "error"})`);
-  }
-
-  const crawlerMatrix = TRACKED_BOTS.map((bot) => ({
+  const response = snapshot.robots ?? {};
+  const robots = readRobots({
+    url: `${urlObj.origin}/robots.txt`, status: response.status || null, body: response.body, contentType: response.contentType,
+    errorKind: response.status ? null : response.errorKind || "network",
+  });
+  const robotsPath = robotsPathFor(snapshot.url);
+  const evaluated = TRACKED_BOTS.map((bot) => ({
     agent: bot.agent,
     role: bot.role,
     label: isKo ? bot.ko : bot.en,
-    allowed: evaluateBot(robotsParsed, bot.agent, urlObj.pathname || "/"),
+    ...evaluateRobots(robots, bot.agent, robotsPath),
   }));
+  // 현재 탭은 렌더링된 DOM만 본다. 원 응답의 상태 코드와 헤더는 관측하지 않는다.
+  const indexingMeta = snapshot.metaTags ?? Object.entries(snapshot.meta ?? {}).map(([name, content]) => ({ name, content }));
+  const rules = indexingRules(indexingMeta, []);
+  const indexing = indexingStatus({ rules, intent: goal, headersObserved: false });
+  const crawlBlocked = unreadableExclusions(indexing, evaluated);
+  if (crawlBlocked.length) indexing.crawlBlocked = crawlBlocked;
+  const indexingText = describeIndexing(indexing, locale);
+  const directiveLabel = isKo ? "색인 지시자" : "Indexing directive";
+  for (const block of indexing.blocks) {
+    push("indexing", goal === "exclude" ? "INFO" : "FAIL", "meta robots", describeBlock(block, locale));
+  }
+  if (crawlBlocked.length) push("indexing", "WARN", directiveLabel, describeCrawlBlock(crawlBlocked, locale));
+  if (indexing.verdict === "intended-exclusion") {
+    if (!crawlBlocked.length) push("indexing", "PASS", directiveLabel, indexingText.title);
+  }
+  else if (indexing.verdict === "intended-partial") push("indexing", "WARN", directiveLabel, indexingText.title);
+  else if (indexing.verdict === "unverified") {
+    push("indexing", "INFO", directiveLabel, isKo ? "DOM의 robots 메타에서 noindex 없음 · X-Robots-Tag 헤더 미관측" : "No noindex in DOM robots meta · X-Robots-Tag header not observed");
+  }
+  for (const rule of rules) {
+    if (!isExclusion(rule.value)) push("indexing", "INFO", directiveLabel, `${rule.source} · ${rule.scope}: ${rule.value}`);
+  }
+
+  // CLI·웹과 같은 canonical 판정. HTTP Link 헤더는 관측하지 않으므로 DOM에 선언이 없으면 판정을 보류한다.
+  const links = snapshot.canonicalLinks ?? (snapshot.canonicals ?? (snapshot.canonical ? [snapshot.canonical] : []))
+    .map((href) => ({ href, inHead: true }));
+  const canonical = evaluateCanonical({ links, baseHref: snapshot.baseHref ?? snapshot.baseUrl ?? null, pageUrl: snapshot.url });
+  const unobserved = isKo ? "HTTP Link 헤더 미관측" : "HTTP Link header not observed";
+  const canonicalProblems = canonical.findings.filter((finding) => finding.level === "FAIL" || finding.level === "WARN");
+  if (!links.length) {
+    push("indexing", "INFO", "canonical", `${isKo ? 'DOM에 rel="canonical" 없음' : 'No rel="canonical" in the DOM'} · ${unobserved}`);
+  } else if (canonicalProblems.length) {
+    push("indexing", canonicalProblems.some((finding) => finding.level === "FAIL") ? "FAIL" : "WARN", "canonical",
+      canonicalProblems.map((finding) => describeCanonical(finding, locale)).join(" · "));
+  } else {
+    push("indexing", "PASS", "canonical", `${canonical.target} (DOM · ${unobserved})`);
+  }
+
+  const scope = isKo ? "확인 범위: 현재 탭 DOM. HTTP Link 헤더·사이트맵·상대 페이지는 미관측" : "Scope: current tab DOM. HTTP Link header, sitemaps and counterpart pages not observed";
+  const pageUrl = comparableUrl(snapshot.url);
+  const declarations = pageDeclarations({ html: snapshot.alternates ?? [], page: pageUrl });
+  const canonicals = canonical.target ? [comparableUrl(canonical.target)] : [];
+  const [hreflangFindings] = analyzeHreflang([{ url: pageUrl, requested: pageUrl, status: 200, declarations, canonicals }], { singlePage: true });
+  if (declarations.length) {
+    const clean = !hreflangFindings.some((finding) => finding.level !== "INFO");
+    push("indexing", clean ? "PASS" : "INFO", "hreflang", `${summarizeDeclarations(declarations, locale)} · ${scope}`);
+    for (const finding of hreflangFindings) push("indexing", finding.level, finding.item, describeHreflang(finding, locale));
+  } else if (snapshot.hreflangs?.length) {
+    push("indexing", "INFO", "hreflang", `${snapshot.hreflangs.length} (${snapshot.hreflangs.slice(0, 6).join(", ")}) · ${scope}`);
+  } else {
+    push("indexing", "INFO", "hreflang", `${isKo ? "선언 없음 (단일 언어 사이트면 정상)" : "None declared (ok for single-language sites)"} · ${scope}`);
+  }
+
+  // 3. robots.txt & Crawlers
+  const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map((agent) => describeRobotsHandling(robots, robotsEngine(agent), locale)))].filter(Boolean).join(" · ");
+  const inspected = isKo ? `검사 경로 ${robotsPath}` : `Inspected path ${robotsPath}`;
+  const state = robots.fetch.state;
+  if (state === "read") {
+    push("crawlers", robots.fetch.html ? "WARN" : "PASS", "robots.txt", `${describeRobotsFetch(robots, locale)} · ${robots.groups.length} ${isKo ? "규칙 그룹" : "groups"} · ${inspected}`);
+    if (robots.sitemaps.length > 0) {
+      push("crawlers", "PASS", "Sitemap", robots.sitemaps.join(", "));
+    } else {
+      push("crawlers", "WARN", "Sitemap", isKo ? "robots.txt에 Sitemap 선언 없음" : "No Sitemap in robots.txt");
+    }
+  } else if (state === "no-file") {
+    push("crawlers", "INFO", "robots.txt", `${describeRobotsFetch(robots, locale)} · ${inspected} · ${handling}`);
+  } else {
+    push("crawlers", state === "server-error" ? "FAIL" : "WARN", "robots.txt",
+      `${describeRobotsFetch(robots, locale)} · ${inspected} · ${isKo ? "봇의 허용·차단 여부 미확인. 이전 캐시와 실제 봇의 접근은 미관측" : "Bot access is unverified. Cached copies and actual bot access were not observed"} · ${handling}`);
+  }
+
+  const blocked = evaluated.filter((bot) => (bot.role === "search" || bot.role === "ai-search") && bot.decision === "blocked");
+  if (blocked.length) {
+    push("crawlers", "WARN", isKo ? "검색·AI 검색 크롤러" : "Search & AI search crawlers", `${isKo ? "차단된 봇" : "Blocked bots"}: ${blocked.map((bot) => bot.agent).join(", ")}`);
+  }
+  const blockedSocial = evaluated.filter((bot) => bot.role === "social" && bot.decision === "blocked");
+  if (blockedSocial.length) {
+    push("social", "WARN", isKo ? "SNS·메신저 크롤러" : "Social & messenger crawlers", `${isKo ? "차단된 봇" : "Blocked bots"}: ${blockedSocial.map((bot) => bot.agent).join(", ")}`);
+  }
+  push("access", "INFO", isKo ? "HTTP 상태·응답 헤더" : "HTTP status & headers", isKo ? "미관측 — 현재 탭은 DOM만 확인합니다. 선택 URL 또는 웹 감사를 사용하세요" : "Not observed. The current tab audit reads the DOM only; audit the URL on the web to check them");
 
   // 4. llms.txt
   const llms = [
@@ -283,34 +280,20 @@ export function evaluatePageSnapshot(snapshot, lang = "en") {
 
   // 6. JSON-LD
   const jsonLdBlocks = snapshot.jsonLd || [];
+  const structuredData = analyzeJsonLd(jsonLdBlocks);
   if (jsonLdBlocks.length === 0) {
     push("structuredData", "WARN", "JSON-LD", isKo ? "JSON-LD 구조화 데이터 없음" : "No JSON-LD structured data");
-  } else {
-    const types = [];
-    const errors = [];
-    for (const raw of jsonLdBlocks) {
-      try {
-        const parsed = JSON.parse(raw);
-        const queue = Array.isArray(parsed) ? [...parsed] : [parsed];
-        while (queue.length) {
-          const item = queue.shift();
-          if (!item || typeof item !== "object") continue;
-          if (item["@type"]) {
-            const list = Array.isArray(item["@type"]) ? item["@type"] : [item["@type"]];
-            for (const entry of list) if (typeof entry === "string" && !types.includes(entry)) types.push(entry);
-          }
-          if (Array.isArray(item["@graph"])) queue.push(...item["@graph"]);
-        }
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : "Invalid JSON");
-      }
-    }
-    if (errors.length) push("structuredData", "FAIL", "JSON-LD", `${errors.length} error(s): ${errors[0]}`);
-    else push("structuredData", "PASS", "JSON-LD", `${jsonLdBlocks.length} valid · ${types.join(", ") || "OK"}`);
   }
+  for (const block of structuredData.blocks) {
+    push("structuredData", block.level, `JSON-LD #${block.index}`, describeBlockResult(block, locale));
+  }
+  if (structuredData.omittedBlocks) push("structuredData", "INFO", "JSON-LD", describeOmittedBlocks(structuredData.omittedBlocks, locale));
 
   const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
   for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;
+  // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
+  for (const [level, count] of Object.entries(structuredData.omittedLevels ?? {})) counts[level] += count;
+  if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
   const scored = counts.PASS + counts.WARN + counts.FAIL;
   const score = scored > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scored) * 100) : 100;
 
@@ -321,7 +304,13 @@ export function evaluatePageSnapshot(snapshot, lang = "en") {
     score,
     counts,
     items,
-    crawlerMatrix,
+    headersObserved: false,
+    indexing: { ...indexing, ...indexingText },
+    robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps },
+    crawlerMatrix: evaluated.filter((bot) => bot.decision !== "unknown"),
+    crawlerUnverified: evaluated.filter((bot) => bot.decision === "unknown"),
+    hreflang: { declarations, findings: hreflangFindings, sourcesRead: ["dom"], sitemapRead: false },
+    structuredData,
     llms,
   };
 }
@@ -331,6 +320,8 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
   const toAllow = [];
   const toBlock = [];
   for (const b of (report.crawlerMatrix || [])) {
+    // 미확인(allowed: null) 상태는 허용·차단 변경 요청으로 바꾸지 않는다.
+    if (typeof b.allowed !== "boolean") continue;
     if (Object.prototype.hasOwnProperty.call(overrides, b.agent) && overrides[b.agent] !== b.allowed) {
       if (overrides[b.agent]) toAllow.push(b.agent);
       else toBlock.push(b.agent);
@@ -338,10 +329,16 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
   const cliLang = lang === "ko" ? "ko" : "en";
-  const verifyCmd = `npx search-visibility ${report.url} --crawl --max-pages 40 --fail-on-findings --lang ${cliLang}`;
+  const excludeFlag = report.indexing?.intent === "exclude" ? " --expect-excluded" : "";
+  const verifyCmd = `npx search-visibility ${report.url} --crawl --max-pages 40 --fail-on-findings${excludeFlag} --lang ${cliLang}`;
 
   const P = {
     en: {
+      ambiguous: "(scope unverified: merged headers, so it may apply to all robots)",
+      evidence: "Indexing exclusion evidence: ",
+      excluded: "This page is intentionally excluded from search. Keep existing exclusion directives. If no noindex for all robots is present or it could not be observed, add it or confirm it in the response headers. The verification below should report no exclusion-intent warning (--fail-on-findings does not fail on warnings).",
+      unverified: "robots.txt could not be read, so crawler access is unverified. Do not change robots.txt allow/block rules based on this; make robots.txt readable first and re-audit. State: ",
+      headers: "HTTP status and response headers were not observed in the current tab audit.",
       intro: `Audit and improve search & AI visibility for ${report.url} (score: ${report.score}/100, FAIL ${report.counts.FAIL}, WARN ${report.counts.WARN}).`,
       robots: "Update robots.txt with my selected crawler permissions:",
       allow: "- Allow (Allow: /): ",
@@ -351,6 +348,11 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       after: "After edits, re-verify with:",
     },
     ko: {
+      ambiguous: "(대상 범위 미확인: 합쳐진 헤더라 모든 로봇 대상일 수 있음)",
+      evidence: "색인 제외 근거: ",
+      excluded: "이 페이지는 의도적으로 검색에서 제외한 페이지야. 기존 제외 지시는 유지해. 모든 로봇 대상 noindex가 없거나 관측되지 않았으면 추가하거나 응답 헤더로 확인해. 아래 재검증에서 색인 제외 의도 경고가 없어야 해(--fail-on-findings는 경고로 실패하지 않아).",
+      unverified: "robots.txt를 읽지 못해 크롤러 허용 여부가 미확인이야. 이 결과를 근거로 robots.txt의 허용·차단 규칙을 바꾸지 말고, robots.txt가 읽히도록 먼저 확인한 뒤 다시 점검해. 상태: ",
+      headers: "현재 탭 점검에서는 HTTP 상태 코드와 응답 헤더를 관측하지 않았어.",
       intro: `${report.url} 페이지의 검색·AI 가시성을 개선해 줘 (점수: ${report.score}/100, FAIL ${report.counts.FAIL}건, WARN ${report.counts.WARN}건).`,
       robots: "토글로 선택한 크롤러 정책에 맞게 robots.txt를 수정해 줘:",
       allow: "- 허용 (Allow: /): ",
@@ -360,6 +362,11 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       after: "수정 후 아래 명령으로 재검증해 줘:",
     },
     ja: {
+      ambiguous: "（対象範囲は未確認: 結合されたヘッダーのため全ロボット向けの可能性があります）",
+      evidence: "インデックス除外の根拠: ",
+      excluded: "このページは意図的に検索から除外しています。既存の除外指示は維持してください。全ロボット向けの noindex がない、または観測できなかった場合は追加するか、応答ヘッダーで確認してください。下の再検証で除外意図の警告が出ないことを確認してください（--fail-on-findings は警告では失敗しません）。",
+      unverified: "robots.txt を読み取れなかったため、クローラーの許可状況は未確認です。この結果を根拠に robots.txt の許可・ブロック規則を変更せず、まず robots.txt を読み取れる状態にして再診断してください。状態: ",
+      headers: "現在のタブの診断では HTTP ステータスと応答ヘッダーを観測していません。",
       intro: `${report.url} の検索・AI可視性を改善してください（スコア: ${report.score}/100、FAIL ${report.counts.FAIL}、WARN ${report.counts.WARN}）。`,
       robots: "選択したクローラー設定に合わせて robots.txt を更新してください:",
       allow: "- 許可 (Allow: /): ",
@@ -369,6 +376,11 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       after: "修正後、次のコマンドで再検証してください:",
     },
     es: {
+      ambiguous: "(alcance sin verificar: cabeceras combinadas; puede afectar a todos los robots)",
+      evidence: "Evidencia de exclusión de indexación: ",
+      excluded: "Esta página está excluida de la búsqueda a propósito. Conserva las directivas de exclusión existentes. Si no hay un noindex para todos los robots o no se pudo observar, añádelo o confírmalo en las cabeceras de respuesta. La verificación siguiente no debe mostrar avisos sobre la intención de exclusión (--fail-on-findings no falla por avisos).",
+      unverified: "No se pudo leer robots.txt, así que el acceso de los rastreadores está sin verificar. No cambies reglas de permitir/bloquear en robots.txt por este resultado; primero haz que robots.txt se pueda leer y vuelve a auditar. Estado: ",
+      headers: "La auditoría de la pestaña actual no observó el estado HTTP ni las cabeceras de respuesta.",
       intro: `Mejora la visibilidad en búsqueda e IA de ${report.url} (puntuación: ${report.score}/100, FAIL ${report.counts.FAIL}, WARN ${report.counts.WARN}).`,
       robots: "Actualiza robots.txt con mis permisos seleccionados:",
       allow: "- Permitir (Allow: /): ",
@@ -378,6 +390,11 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       after: "Tras los cambios, verifica con:",
     },
     zh: {
+      ambiguous: "（适用范围未确认：响应头已合并，可能适用于所有爬虫）",
+      evidence: "索引排除依据: ",
+      excluded: "此页面是有意从搜索中排除的。请保留现有的排除指令。如果没有针对所有爬虫的 noindex 或未能观测到，请添加或在响应头中确认。下面的复检不应出现排除意图警告（--fail-on-findings 不会因警告而失败）。",
+      unverified: "无法读取 robots.txt，因此爬虫放行状态未确认。请勿据此修改 robots.txt 的允许/禁止规则；应先让 robots.txt 可以读取，然后重新检测。状态: ",
+      headers: "当前标签页检测未观测 HTTP 状态码和响应头。",
       intro: `请优化 ${report.url} 的搜索与 AI 可见性（评分: ${report.score}/100，FAIL ${report.counts.FAIL}，WARN ${report.counts.WARN}）。`,
       robots: "请按我选择的爬虫开关更新 robots.txt:",
       allow: "- 允许 (Allow: /): ",
@@ -390,6 +407,18 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
 
   const t = P[lang] || P.en;
   const lines = [t.intro, ""];
+  const indexing = report.indexing;
+  if (indexing?.blocks?.length) {
+    for (const block of indexing.blocks) lines.push(`${t.evidence}${block.source} · ${block.scope}: ${block.directive} (${block.raw})${block.ambiguous ? ` ${t.ambiguous}` : ""}`);
+    if (indexing.omitted) lines.push(`${t.evidence}… +${indexing.omitted}`);
+  }
+  if (indexing?.intent === "exclude") lines.push(t.excluded);
+  if (report.crawlerUnverified?.length) {
+    const fetched = report.robots?.fetch;
+    lines.push(`${t.unverified}${fetched ? `${fetched.state}${fetched.status ? ` (HTTP ${fetched.status})` : ""}` : "unknown"}`);
+  }
+  if (report.headersObserved === false) lines.push(t.headers);
+  if (lines.length > 2) lines.push("");
   if (hasChanges) {
     lines.push(t.robots);
     if (toAllow.length) lines.push(t.allow + toAllow.join(", "));

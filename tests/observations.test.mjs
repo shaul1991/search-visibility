@@ -16,7 +16,8 @@ test("separates mentions from source citations and gives each observed answer on
     { ...sample, engine: "다른 엔진", answer: "C++를 지원합니다.", sources: ["https://example.org/b"] },
     { ...sample, engine: "다른 엔진", answer: "다른 브랜드입니다." },
   ] });
-  const { byEngine, records, sampleConfidence, mentionInterval, citationInterval, ...totals } = result;
+  const { byEngine, records, definition, sampleConfidence, mentionInterval, citationInterval, ...totals } = result;
+  assert.deepEqual(definition, { brand: "가온", terms: ["c++", "gaon", "가온"], hosts: ["example.org"], prefixes: [] });
   assert.deepEqual(totals, { sampleSize: 4, mentions: 2, citations: 2, mentionRate: 0.5, citationRate: 0.5 });
   assert.equal(sampleConfidence, "low");
   assert.equal(mentionInterval.lower.toFixed(4), "0.1500");

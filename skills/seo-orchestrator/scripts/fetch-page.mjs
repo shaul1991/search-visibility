@@ -59,11 +59,8 @@ export async function fetchResource(url, userAgent, { allowedOrigin, maxBytes, s
       current = new URL(response.headers.location, current);
       continue;
     }
-    const robotsHeaders = [];
-    for (let i = 0; i < response.rawHeaders.length; i += 2) {
-      if (response.rawHeaders[i].toLowerCase() === "x-robots-tag") robotsHeaders.push(response.rawHeaders[i + 1]);
-    }
-    const metadata = { status, headers: response.headers, robotsHeaders, chain, finalUrl: current.href };
+    const headerLines = name => response.rawHeaders.filter((_, i) => i % 2 && response.rawHeaders[i - 1].toLowerCase() === name);
+    const metadata = { status, headers: response.headers, robotsHeaders: headerLines("x-robots-tag"), linkHeaders: headerLines("link"), chain, finalUrl: current.href };
     if (!(typeof readBody === "function" ? readBody(metadata) : readBody)) {
       response.destroy();
       return metadata;

@@ -1,5 +1,9 @@
 import { currentLocale, t } from "./locale.mjs";
 import { html, renderCitationGaps } from "./visibility-report.mjs";
+import { pairObservations } from "./comparison-pairs.mjs";
+import { compareScopes, comparisonStatus, describeReason, fieldLabel, rowsOutsidePeriod, statusLabel, valueText } from "./scope.mjs";
+
+const SEARCH_FIELDS = ["property", "reportType", "dimension", "searchType", "aggregation", "timeZone", "filters"];
 
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const rate = value => value === null || (Number.isFinite(value) && value >= 0 && value <= 1);
@@ -29,6 +33,14 @@ function snapshot(report, label) {
     }
   }
   const targets = report.site.pages.map(page => page.target).sort();
+  const ruleset = Number.isInteger(report.site.ruleset) ? report.site.ruleset : null;
+  // 지적 건수에 영향을 주는 관측 상태와 점검 설정
+  const observed = report.site.pages.map(page => ({
+    target: page.target,
+    unread: typeof page.robots?.fetch?.state === "string" && !["read", "no-file"].includes(page.robots.fetch.state),
+    unavailable: page.status === 429 || page.status >= 500,
+    intent: page.indexing?.intent ?? null,
+  }));
   const search = report.searchPerformance;
   if (search !== null && (!count(search?.clicks) || !count(search?.impressions) ||
       !count(search?.rowCount) || typeof search.dimension !== "string" ||
@@ -42,6 +54,12 @@ function snapshot(report, label) {
     if (engines.has(key)) throw invalid();
     engines.set(key, row);
   }
+  const records = report.ai.records ?? [];
+  const failures = report.ai.failures ?? [];
+  if (!Array.isArray(records) || !Array.isArray(failures) ||
+      ![...records, ...failures].every(row => typeof row?.engine === "string" && typeof row.query === "string")) throw invalid();
+  const definition = report.ai.definition ?? null;
+  if (definition && (typeof definition.brand !== "string" || ![definition.terms, definition.hosts, definition.prefixes].every(Array.isArray))) throw invalid();
   const competition = report.ai.competition ?? null;
   if (competition) {
     const names = new Set();
@@ -62,7 +80,7 @@ function snapshot(report, label) {
     }
   }
   const metadata = { generatedAt: report.generatedAt, brand: report.brand ?? "", sample: report.sample === true };
-  return { metadata, site, targets, search, engines, competition };
+  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition };
 }
 
 function change(before, after, comparable = true) {
@@ -70,7 +88,117 @@ function change(before, after, comparable = true) {
   return { before, after, delta };
 }
 
-function compareCompetition(before, after) {
+function siteReasons(before, after) {
+  const complete = site => site.pages > 0 && !site.auditErrors && !site.discoveryErrors && !site.truncated;
+  const reasons = JSON.stringify(before.targets) === JSON.stringify(after.targets) ? [] : [{ code: "targets-differ" }];
+  for (const [side, { site, observed }] of [["before", before], ["after", after]]) {
+    if (!complete(site)) reasons.push({ code: "incomplete-audit", side });
+    for (const [code, field] of [["robots-unread", "unread"], ["page-unavailable", "unavailable"]]) {
+      const count = observed.filter(page => page[field]).length;
+      if (count) reasons.push({ code, side, count });
+    }
+  }
+  if (before.ruleset !== after.ruleset) reasons.push({ code: "ruleset-differs", before: before.ruleset ?? "—", after: after.ruleset ?? "—" });
+  const intents = new Map(before.observed.map(page => [page.target, page.intent]));
+  const changed = after.observed.filter(page => intents.has(page.target) && page.intent && intents.get(page.target) && page.intent !== intents.get(page.target)).length;
+  if (changed) reasons.push({ code: "intent-differs", count: changed });
+  return reasons.map(reason => ({ ...reason, message: describeReason(reason) }));
+}
+
+function compareSearch(before, after) {
+  const scope = search => (search ? { ...(search.scope ?? {}), dimension: search.dimension } : null);
+  // 행이 없는 내보내기의 0은 측정한 0으로 확인되지 않는다.
+  const missing = [["before", before], ["after", after]].filter(([, search]) => !search || search.rowCount === 0)
+    .map(([side]) => ({ code: "missing-data", side }));
+  let { status, reasons } = missing.length ? { status: "unverified", reasons: missing }
+    : compareScopes(scope(before), scope(after), SEARCH_FIELDS);
+  const outside = [["before", before], ["after", after]].map(([side, search]) => ({ code: "date-outside-period", side, count: rowsOutsidePeriod(search) }))
+    .filter(reason => reason.count);
+  if (outside.length) {
+    reasons = [...reasons, ...outside];
+    status = "different";
+  }
+  const comparable = status === "comparable";
+  const metric = key => change(before?.[key] ?? null, after?.[key] ?? null, comparable);
+  return {
+    dimensions: { before: before?.dimension ?? null, after: after?.dimension ?? null },
+    scope: { before: before?.scope ?? null, after: after?.scope ?? null },
+    status, reasons: reasons.map(reason => ({ ...reason, message: describeReason(reason) })), comparable,
+    impressions: metric("impressions"), clicks: metric("clicks"), ctr: metric("ctr"),
+  };
+}
+
+// 언급·인용 판정에 영향을 주는 설정이 같아야 두 기간의 비율을 비교할 수 있다.
+function definitionReasons(before, after) {
+  const missing = [["before", before], ["after", after]].filter(([, value]) => !value)
+    .map(([side]) => ({ code: "missing-definition", side }));
+  if (missing.length) return missing;
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  const fields = [
+    ...(before.brand.normalize("NFKC").toLowerCase() === after.brand.normalize("NFKC").toLowerCase() ? [] : ["brand"]),
+    ...["terms", "hosts", "prefixes"].filter(field => !same(before[field], after[field])),
+  ];
+  return fields.map(field => ({ code: "definition-changed", field }));
+}
+
+// 레코드를 엔진별로 한 번만 나눈다.
+function byEngineKey(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = engineKey(row.engine);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return groups;
+}
+
+function compareEngine(key, before, after, definition, groups) {
+  const first = before.engines.get(key);
+  const last = after.engines.get(key);
+  const of = rows => groups.get(rows).get(key) ?? [];
+  const matched = pairObservations(of(before.records), of(after.records));
+  // 집계에 있는 답변의 레코드가 보고서에 없으면 조건을 확인할 수 없다.
+  const unlisted = [["before", before, first], ["after", after, last]]
+    .filter(([, side, row]) => row && of(side.records).length !== row.sampleSize)
+    .map(([side]) => ({ code: "missing-records", side }));
+  const failed = of(before.failures).length + of(after.failures).length;
+  const reasons = [...definition, ...unlisted, ...matched.reasons];
+  let status;
+  if (definition.length) status = comparisonStatus(definition);
+  else if (unlisted.length) status = "unverified";
+  else if (matched.pairs.length) status = "comparable";
+  else {
+    const uncertain = matched.unverified.before + matched.unverified.after > 0;
+    const unanswered = [["before", before], ["after", after]].filter(([, side]) => !of(side.records).length).map(([side]) => ({ code: "missing-answers", side }));
+    if (unanswered.length) reasons.push(...unanswered);
+    else if (!uncertain) reasons.push({ code: "no-common-pairs" });
+    status = unanswered.length || (uncertain && !matched.modelDiffers) ? "unverified" : "different";
+  }
+  const comparable = status === "comparable";
+  const complete = comparable && !matched.onlyBefore && !matched.onlyAfter && !matched.modelDiffers &&
+    !matched.unverified.before && !matched.unverified.after;
+  const overall = field => change(first?.[field] ?? null, last?.[field] ?? null, complete);
+  const paired = field => change(matched.beforeRates[field], matched.afterRates[field], comparable);
+  const evidence = side => ({ observedAt: side.observedAt, mentioned: side.mentioned, cited: side.cited });
+  const name = last?.engine ?? first?.engine ?? [...of(after.failures), ...of(before.failures)][0].engine;
+  return {
+    engine: name, status, complete,
+    reasons: reasons.map(reason => ({ ...reason, message: describeReason(reason) })),
+    sampleSize: overall("sampleSize"), mentionRate: overall("mentionRate"), citationRate: overall("citationRate"),
+    paired: {
+      pairs: matched.pairs.length, onlyBefore: matched.onlyBefore, onlyAfter: matched.onlyAfter,
+      unverified: matched.unverified, modelDiffers: matched.modelDiffers,
+      failures: { before: of(before.failures).length, after: of(after.failures).length, total: failed },
+      mentionRate: paired("mentionRate"), citationRate: paired("citationRate"),
+      observations: matched.pairs.map(({ before: a, after: b }) => ({
+        query: a.query, mode: a.mode, locale: a.locale, region: a.region, run: a.run, model: a.model ?? null,
+        before: evidence(a), after: evidence(b),
+      })),
+    },
+  };
+}
+
+function compareCompetition(before, after, completeSample) {
   if (!before && !after) return null;
   const index = competition => new Map((competition?.brands ?? []).map(row => [engineKey(row.brand), row]));
   const first = index(before);
@@ -83,16 +211,16 @@ function compareCompetition(before, after) {
   };
   const sameRoster = Boolean(before && after && keys.every(sameBrand));
   return {
-    sameRoster,
+    sameRoster, completeSample,
     brands: keys.map(key => {
       const a = first.get(key);
       const b = last.get(key);
       return {
         brand: b?.brand ?? a.brand,
-        sampleSize: change(a?.sampleSize ?? null, b?.sampleSize ?? null, Boolean(sameBrand(key))),
-        mentionRate: change(a?.mentionRate ?? null, b?.mentionRate ?? null, Boolean(sameBrand(key))),
-        citationRate: change(a?.citationRate ?? null, b?.citationRate ?? null, Boolean(sameBrand(key))),
-        shareOfVoice: change(a?.shareOfVoice ?? null, b?.shareOfVoice ?? null, sameRoster),
+        sampleSize: change(a?.sampleSize ?? null, b?.sampleSize ?? null, Boolean(sameBrand(key)) && completeSample),
+        mentionRate: change(a?.mentionRate ?? null, b?.mentionRate ?? null, Boolean(sameBrand(key)) && completeSample),
+        citationRate: change(a?.citationRate ?? null, b?.citationRate ?? null, Boolean(sameBrand(key)) && completeSample),
+        shareOfVoice: change(a?.shareOfVoice ?? null, b?.shareOfVoice ?? null, sameRoster && completeSample),
       };
     }),
     before: before && { citationGaps: before.citationGaps, tracksCitationGaps: before.tracksCitationGaps },
@@ -103,37 +231,28 @@ function compareCompetition(before, after) {
 export function compareReports(beforeReport, afterReport) {
   const before = snapshot(beforeReport, t("변경 전", "before"));
   const after = snapshot(afterReport, t("변경 후", "after"));
-  const complete = site => site.pages > 0 && !site.auditErrors && !site.discoveryErrors && !site.truncated;
   const sameTargets = JSON.stringify(before.targets) === JSON.stringify(after.targets);
-  const siteComparable = sameTargets && complete(before.site) && complete(after.site);
+  const reasons = siteReasons(before, after);
+  const siteComparable = reasons.length === 0;
   const siteValue = (site, key) => site.pages > site.auditErrors ? site[key] : null;
-  const searchComparable = Boolean(before.search && after.search && before.search.dimension === after.search.dimension);
-  const keys = [...new Set([...before.engines.keys(), ...after.engines.keys()])].sort();
+  const keys = [...new Set([before, after].flatMap(side => [...side.engines.keys(), ...side.failures.map(row => engineKey(row.engine))]))].sort();
+  const definition = definitionReasons(before.definition, after.definition);
+  const groups = new Map([before.records, after.records, before.failures, after.failures].map(rows => [rows, byEngineKey(rows)]));
+  const byEngine = keys.map(key => compareEngine(key, before, after, definition, groups));
+  // 실패 기록만 있는 엔진에는 짝지을 답변이 없으므로 표본 완전성에서 제외한다.
+  const answered = keys.map((key, index) => ({ key, engine: byEngine[index] }))
+    .filter(({ key }) => before.engines.has(key) || after.engines.has(key));
+  const completeSample = answered.length > 0 && answered.every(({ engine }) => engine.complete);
   return {
     schemaVersion: 1, kind: "comparison", locale: currentLocale(), generatedAt: new Date().toISOString(),
     before: before.metadata, after: after.metadata,
     site: {
-      before: before.site, after: after.site, sameTargets, comparable: siteComparable,
+      before: before.site, after: after.site, sameTargets, comparable: siteComparable, reasons,
       fail: change(siteValue(before.site, "fail"), siteValue(after.site, "fail"), siteComparable),
       warn: change(siteValue(before.site, "warn"), siteValue(after.site, "warn"), siteComparable),
     },
-    searchPerformance: {
-      dimensions: { before: before.search?.dimension ?? null, after: after.search?.dimension ?? null },
-      comparable: searchComparable,
-      impressions: change(before.search?.impressions ?? null, after.search?.impressions ?? null, searchComparable),
-      clicks: change(before.search?.clicks ?? null, after.search?.clicks ?? null, searchComparable),
-      ctr: change(before.search?.ctr ?? null, after.search?.ctr ?? null, searchComparable),
-    },
-    ai: { competition: compareCompetition(before.competition, after.competition), byEngine: keys.map(key => {
-      const first = before.engines.get(key);
-      const last = after.engines.get(key);
-      return {
-        engine: last?.engine ?? first.engine,
-        sampleSize: change(first?.sampleSize ?? null, last?.sampleSize ?? null),
-        mentionRate: change(first?.mentionRate ?? null, last?.mentionRate ?? null),
-        citationRate: change(first?.citationRate ?? null, last?.citationRate ?? null),
-      };
-    }) },
+    searchPerformance: compareSearch(before.search, after.search),
+    ai: { competition: compareCompetition(before.competition, after.competition, completeSample), byEngine },
   };
 }
 
@@ -154,9 +273,39 @@ export function renderComparison({ before, after, site, searchPerformance: searc
   const table = (caption, rows) => `<table><caption>${html(caption)}</caption><thead><tr><th scope="col">${t("지표", "Metric")}</th><th scope="col">${beforeLabel}</th><th scope="col">${afterLabel}</th><th scope="col">${t("증감", "Change")}</th></tr></thead><tbody>${rows}</tbody></table>`;
   const coverage = (label, key) => row(label, change(site.before[key], site.after[key], false));
   const source = (label, input) => `<li>${label} · ${html(input.generatedAt)} ${html(input.brand)} ${input.sample ? t("(합성 예시)", "(synthetic sample)") : ""}</li>`;
+  const verdict = result => `<p><strong>${html(statusLabel(result.status))}</strong></p>${result.reasons?.length ? `<ul>${result.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}`;
+  const scopeTable = result => {
+    const fields = [...SEARCH_FIELDS.filter(field => field !== "dimension"), "period", "recordedAt"];
+    return `<table><caption>${t("조회 조건", "Query conditions")}</caption><thead><tr><th scope="col">${t("조건", "Condition")}</th><th scope="col">${beforeLabel}</th><th scope="col">${afterLabel}</th></tr></thead><tbody>${
+      fields.map(field => `<tr><th scope="row">${html(fieldLabel(field))}</th><td>${html(valueText(field, result.scope.before?.[field] ?? null))}</td><td>${html(valueText(field, result.scope.after?.[field] ?? null))}</td></tr>`).join("")}</tbody></table>`;
+  };
+  const answered = value => (value === null || value === undefined ? "—" : value ? t("있음", "Yes") : t("없음", "No"));
+  const engineSection = engine => {
+    const paired = engine.paired;
+    const counts = [
+      [t("공통 관측 쌍", "Common pairs"), paired.pairs],
+      [t("변경 전에만", "Only before"), paired.onlyBefore],
+      [t("변경 후에만", "Only after"), paired.onlyAfter],
+      [t("조건 미확인 (전 / 후)", "Unverified conditions (before / after)"), `${paired.unverified.before} / ${paired.unverified.after}`],
+      [t("모델이 다른 쌍", "Pairs with different models"), paired.modelDiffers],
+      [t("수집 실패·답변 없음 (전 / 후)", "Failed or unanswered (before / after)"), `${paired.failures.before} / ${paired.failures.after}`],
+    ];
+    return `<section><h3>${html(engine.engine)}</h3>${verdict(engine)}
+      <ul>${counts.map(([label, value]) => `<li>${label}: ${html(value)}</li>`).join("")}</ul>
+      ${table(`${engine.engine} · ${t("전체 표본", "Full sample")}`,
+        row(t("관측 답변", "Observed answers"), engine.sampleSize) +
+        row(t("브랜드 언급률", "Brand mention rate"), engine.mentionRate, true) +
+        row(t("소유 출처 인용률", "Owned-source citation rate"), engine.citationRate, true))}
+      ${table(`${engine.engine} · ${t(`공통 관측 쌍 ${paired.pairs}개`, `${paired.pairs} common pairs`)}`,
+        row(t("브랜드 언급률", "Brand mention rate"), paired.mentionRate, true) +
+        row(t("소유 출처 인용률", "Owned-source citation rate"), paired.citationRate, true))}
+      ${paired.observations.length ? `<details><summary>${t("짝지은 답변 근거", "Paired answer evidence")}</summary><ul>${paired.observations.map(pair =>
+        `<li><strong>${html(pair.query)}</strong> · ${html(pair.mode)} · ${html(pair.locale)} · ${html(pair.region)} · #${html(pair.run)}${pair.model ? ` · ${html(pair.model)}` : ""}<br>
+        ${[["before", beforeLabel], ["after", afterLabel]].map(([side, label]) => `${label} <time>${html(pair[side].observedAt)}</time> · ${t("언급", "Mention")} ${answered(pair[side].mentioned)} · ${t("인용", "Citation")} ${answered(pair[side].cited)}`).join("<br>")}</li>`).join("")}</ul></details>` : ""}</section>`;
+  };
   const competition = ai.competition;
   const competitionSection = competition ? `<section><h2>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</h2>
-    <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같을 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides.")}</p>
+    <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같고 모든 답변이 같은 조건으로 짝지어질 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides, with every answer paired under matching conditions.")}</p>
     ${competition.brands.map(brand => table(brand.brand,
       row(t("관측 답변", "Observed answers"), brand.sampleSize) +
       row(t("언급률", "Mention rate"), brand.mentionRate, true) +
@@ -171,26 +320,28 @@ export function renderComparison({ before, after, site, searchPerformance: searc
 <title>${title}</title><style>
 body{font:1rem/1.5 system-ui,sans-serif;color:#14243a;background:#f4f7fa;margin:auto;max-width:56rem;padding:1rem}
 table{width:100%;table-layout:fixed;border-collapse:collapse;background:white;margin:1rem 0;overflow-wrap:anywhere}
+li{overflow-wrap:anywhere}
 caption,th,td{padding:.55rem;text-align:right;border-bottom:1px solid #d8e0e9}
 caption,th:first-child{text-align:left}caption{font-weight:bold;background:#dce8f2}
 @media print{body{background:white}table{break-inside:avoid}}
 </style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>
 <p>${t("—는 측정값 또는 비교값이 없음을 뜻합니다. 비율 증감은 퍼센트포인트입니다.", "A dash marks an unavailable value or change. Rate changes use percentage points.")}</p>
 <section><h2>${t("사이트 진단", "Site audit")}</h2>
-<p>${t("동일한 페이지를 양쪽에서 오류나 잘림 없이 점검했을 때 증감을 표시합니다.", "Changes require the same page targets and complete audits without errors or truncation.")}</p>
+<p>${t("동일한 페이지를 같은 색인 목표와 점검 규칙으로, 오류·잘림 없이 robots.txt까지 읽었을 때 증감을 표시합니다.", "Changes require the same pages, indexing intent and audit rules, with complete audits and readable robots.txt.")}</p>
+${site.reasons?.length ? `<ul>${site.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}
 ${table(t("발견 항목", "Findings"), row("FAIL", site.fail) + row("WARN", site.warn) +
     coverage(t("페이지 대상", "Page targets"), "pages") +
     coverage(t("페이지 점검 오류", "Page audit errors"), "auditErrors") +
     coverage(t("사이트맵 탐색 오류", "Sitemap discovery errors"), "discoveryErrors"))}</section>
 <section><h2>Search Console</h2>
 <p>${t("차원", "Dimensions")} · ${html(search.dimensions.before ?? "—")} → ${html(search.dimensions.after ?? "—")}</p>
-<p>${t("같은 속성, 차원, 필터 및 동일한 길이의 기간을 사용하세요.", "Use the same property, dimension, filters and period length.")}</p>
+<p>${t("같은 속성·보고서 종류·차원·검색 유형·집계 단위·시간대·필터이고 길이가 같은 완료된 기간일 때 증감을 계산합니다.", "Changes require the same property, report type, dimension, search type, aggregation, time zone and filters over completed periods of equal length.")}</p>
+${verdict(search)}
+${scopeTable(search)}
 ${table(t("검색 실적", "Search performance"), row(t("노출수", "Impressions"), search.impressions) + row(t("클릭수", "Clicks"), search.clicks) + row("CTR", search.ctr, true))}</section>
 <section><h2>${t("엔진별 AI 답변 관측", "AI answer observations by engine")}</h2>
-<p>${t("같은 질문, 수집 조건 및 소유 출처 설정의 표본끼리 비교하세요.", "Compare samples with the same questions, collection conditions and source ownership settings.")}</p>
-${ai.byEngine.length ? ai.byEngine.map(engine => table(engine.engine,
-    row(t("관측 답변", "Observed answers"), engine.sampleSize) +
-    row(t("브랜드 언급률", "Brand mention rate"), engine.mentionRate, true) +
-    row(t("소유 출처 인용률", "Owned-source citation rate"), engine.citationRate, true))).join("\n")
+<p>${t("질문 원문·엔진·모드·로캘·접속 지역·반복 회차가 같은 답변끼리 짝지어 증감을 계산합니다. 전체 표본의 비율은 항상 표시하며, 두 표본이 모두 짝지어질 때만 전체 증감을 표시합니다.",
+  "Changes use answer pairs with the same question, engine, mode, locale, access region and run. Full-sample rates are always shown; a full-sample change appears only when every answer is paired.")}</p>
+${ai.byEngine.length ? ai.byEngine.map(engineSection).join("\n")
     : `<p>${t("관측 답변 없음", "No observed answers")}</p>`}</section>${competitionSection}</main></body></html>\n`;
 }

@@ -1,0 +1,81 @@
+{
+  "site": "https://quiet.example",
+  "crawl": [
+    {
+      "report": "수집 현황",
+      "period": {
+        "start": "2026-11-09",
+        "end": "2026-11-15",
+        "complete": true
+      },
+      "updatedAt": "2026-11-17",
+      "aggregation": "사이트",
+      "errors": [
+        {
+          "type": "로봇 비허용",
+          "count": 0
+        },
+        {
+          "type": "서버 오류",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "report": "수집 현황",
+      "period": {
+        "start": "2026-11-16",
+        "end": "2026-11-22",
+        "complete": true
+      },
+      "updatedAt": "2026-11-24",
+      "aggregation": "사이트",
+      "errors": [
+        {
+          "type": "로봇 비허용",
+          "count": 0
+        },
+        {
+          "type": "서버 오류",
+          "count": 0
+        }
+      ]
+    }
+  ],
+  "index": [
+    {
+      "report": "사이트 진단",
+      "updatedAt": "2026-11-24",
+      "aggregation": "사이트",
+      "metrics": [
+        {
+          "name": "색인",
+          "value": 120
+        },
+        {
+          "name": "수집제한",
+          "value": 4
+        },
+        {
+          "name": "색인제외",
+          "value": 0
+        }
+      ]
+    }
+  ],
+  "webSearch": [
+    {
+      "report": "콘텐츠 노출 및 클릭",
+      "period": {
+        "start": "2026-11-09",
+        "end": "2026-11-15",
+        "complete": true
+      },
+      "updatedAt": "2026-11-15",
+      "device": "PC + Mobile",
+      "aggregation": "사이트",
+      "impressions": 3,
+      "clicks": 0
+    }
+  ]
+}

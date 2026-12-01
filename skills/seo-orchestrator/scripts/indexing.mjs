@@ -1,48 +1,24 @@
 import { t } from "./locale.mjs";
-// A bot-scoped noindex only applies to that bot. Keep every rule and its source
-// so a later "index" cannot conceal an earlier restriction (or vice versa).
-const metaScopes = new Set(["robots", "googlebot", "googlebot-news", "googlebot-image", "yeti", "bingbot", "applebot", "duckduckbot", "daum"]);
-const valuedRules = new Set(["max-snippet", "max-image-preview", "max-video-preview", "unavailable_after", "ai-training", "ai-grounding"]);
+import { indexingRules, isExclusion, normalizeIntent } from "./index-status.mjs";
 
-export function indexingRules(metaTags, headerLines) {
-  const rules = [];
-  function collect(scope, text, source) {
-    const value = text.trim().toLowerCase();
-    if (!value) return;
-    // Plain directives may also be space-separated. Arguments of valued
-    // directives (for example a date) stay together.
-    const values = /^[a-z][a-z_-]*(?:\s+[a-z][a-z_-]*)*$/.test(value) ? value.split(/\s+/) : [value];
-    for (const directive of values) rules.push({ scope, value: directive, source });
-  }
-  for (const { name, content } of metaTags) {
-    const scope = name?.trim().toLowerCase();
-    if (!metaScopes.has(scope) || !content) continue;
-    for (const part of content.split(",")) collect(scope, part, "meta");
-  }
-  for (const line of headerLines) {
-    let scope = "robots";
-    for (const part of line.split(",")) {
-      const prefix = /^\s*([\w*-]+)\s*:\s*(.*)$/.exec(part);
-      if (prefix && !valuedRules.has(prefix[1].toLowerCase())) {
-        scope = prefix[1].toLowerCase();
-        if (scope === "*") scope = "robots";
-        collect(scope, prefix[2], "X-Robots-Tag");
-      } else {
-        collect(scope, part, "X-Robots-Tag");
-      }
-    }
-  }
-  return rules;
-}
+export { indexingRules };
 
-export function reportIndexing(rules, add, expectIndexable) {
+// intent: "index" | "exclude" | "unspecified". 기존 boolean(expectIndexable)도 받는다.
+export function reportIndexing(rules, add, intent) {
+  const goal = normalizeIntent(intent);
   let genericNoindex = false;
   for (const { scope, value, source } of rules) {
-    const excluded = /^(?:noindex|none)$/.test(value);
+    const excluded = isExclusion(value);
     if (excluded && scope === "robots") genericNoindex = true;
-    const level = excluded ? (expectIndexable ? "FAIL" : "WARN") : "INFO";
-    const detail = `${scope}: ${value}` + (excluded ? t(" — 색인 제외 지시", " — indexing excluded by directive") : "");
-    add(level, scope === "robots" ? t("공통", "General") : scope, source === "meta" ? "robots meta" : source, detail, "google-search");
+    const level = !excluded || goal === "exclude" ? "INFO" : goal === "index" ? "FAIL" : "WARN";
+    const note = !excluded ? ""
+      : goal === "exclude" ? t(" — 의도한 색인 제외", " — intended exclusion")
+        : t(" — 색인 제외 지시", " — indexing excluded by directive");
+    add(level, scope === "robots" ? t("공통", "General") : scope, source === "meta" ? "robots meta" : source, `${scope}: ${value}${note}`, "google-search");
+  }
+  if (goal === "exclude" && !genericNoindex) {
+    add("WARN", t("공통", "General"), t("색인 제외 의도", "Exclusion intent"),
+      t("검색 제외를 의도했지만 모든 로봇에 적용되는 noindex가 없습니다.", "Exclusion is intended, but no noindex applies to all robots."), "google-search");
   }
   return genericNoindex;
 }

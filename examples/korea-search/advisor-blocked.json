@@ -1,0 +1,45 @@
+{
+  "site": "https://blocked.example",
+  "crawl": [
+    {
+      "report": "수집 현황",
+      "period": {
+        "start": "2026-11-09",
+        "end": "2026-11-15",
+        "complete": true
+      },
+      "updatedAt": "2026-11-17",
+      "aggregation": "사이트",
+      "errors": [
+        {
+          "type": "로봇 비허용",
+          "count": 2
+        },
+        {
+          "type": "서버 오류",
+          "count": 0
+        }
+      ]
+    },
+    {
+      "report": "수집 현황",
+      "period": {
+        "start": "2026-11-16",
+        "end": "2026-11-22",
+        "complete": true
+      },
+      "updatedAt": "2026-11-24",
+      "aggregation": "사이트",
+      "errors": [
+        {
+          "type": "로봇 비허용",
+          "count": 31
+        },
+        {
+          "type": "서버 오류",
+          "count": 0
+        }
+      ]
+    }
+  ]
+}

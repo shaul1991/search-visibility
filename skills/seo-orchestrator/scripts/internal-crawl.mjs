@@ -64,6 +64,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
   if (!robotsAvailable) return { report, allowRequest, origin };
 
   let seedPage;
+  let sitemapHreflang;
   const reachable = new Set();
   const blocked = new Set();
   const parsed = new Set();
@@ -157,16 +158,17 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
     .map(([, raw]) => httpUrl(raw.trim())).filter(url => url?.origin === origin);
   const roots = explicit ? [explicit] : declared.length ? declared : [new URL("/sitemap.xml", seed)];
   if (Date.now() < deadline) {
-    const { urls, ...metadata } = await discoverCrawlSitemaps(roots, {
+    const { urls, hreflang, ...metadata } = await discoverCrawlSitemaps(roots, {
       allowRequest, optionalMissing: !explicit && !declared.length,
       signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))),
     });
     report.sitemap = metadata;
+    sitemapHreflang = hreflang;
     report.orphanCheckComplete = !!seedPage && !!metadata.sitemapsRead && !metadata.truncated && !metadata.discoveryErrors.length &&
       !report.truncated && !report.errors.length && !report.redirectChains.some(chain => chain.issue === "limit");
     if (report.orphanCheckComplete) report.orphanPages = urls.filter(url => !reachable.has(url) && allowRequest(new URL(url)));
   }
-  return { report, allowRequest, origin, seedPage };
+  return { report, allowRequest, origin, seedPage, hreflang: sitemapHreflang };
 }
 
 export function crawlSummary(report) {

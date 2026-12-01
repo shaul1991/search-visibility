@@ -1,0 +1,27 @@
+{
+  "property": "https://bücher.example/",
+  "reportType": "ai-performance",
+  "filters": {},
+  "recordedAt": "2026-11-20",
+  "period": {
+    "start": "2026-11-09",
+    "end": "2026-11-15",
+    "complete": true
+  },
+  "totalCitations": 42,
+  "citationShare": [
+    {
+      "groundingQuery": "deutsche Kinderbücher online",
+      "share": "12.5%",
+      "citations": 5
+    },
+    {
+      "groundingQuery": "독일어 그림책 서점",
+      "share": "0%",
+      "citations": 0
+    },
+    {
+      "groundingQuery": "German picture books"
+    }
+  ]
+}

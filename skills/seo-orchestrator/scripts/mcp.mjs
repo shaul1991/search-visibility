@@ -26,21 +26,23 @@ function tool(name, description, required, properties, runTool, openWorldHint = 
 }
 
 const tools = new Map([
-  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing and llms.txt findings.", ["url"],
-    { url, expectIndexable: boolean }, args =>
-      run(args.url, { expectIndexable: args.expectIndexable, network: { maxBytes: 2 * 1024 * 1024, signal: AbortSignal.timeout(10000) } }), true),
+  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing and llms.txt findings. Set expectExcluded for a page intentionally kept out of search.", ["url"],
+    { url, expectIndexable: boolean, expectExcluded: boolean }, args => {
+      if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
+      return run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: 2 * 1024 * 1024, signal: AbortSignal.timeout(10000) } });
+    }, true),
   tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL.", [],
-    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean },
+    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean, intentionallyExcluded: array(url, 100) },
     args => {
       if (!args.targets?.length && !args.sitemap) throw new Error(t("targets 또는 sitemap을 지정하세요.", "Provide targets or sitemap."));
       return auditSite(args);
     }, true),
-  tool("compare_reports", "Compare two inline Search Visibility report.json objects.", ["before", "after"],
+  tool("compare_reports", "Compare two inline Search Visibility report.json objects. Changes are null, with reasons, when collection conditions differ or are not recorded.", ["before", "after"],
     { before: object, after: object }, ({ before, after }) => compareReports(before, after)),
   tool("analyze_observations", "Analyze recorded AI answers for brand mentions, citations and competitor gaps.", ["observations"],
     { brand: string, aliases: array(string, 100), domains: array(string, 100), ownedUrlPrefixes: array(string, 100),
       competitors: array({ ...object, description: "Each competitor has brand and optional aliases, domains and ownedUrlPrefixes." }, 100),
-      observations: array({ ...object, description: "Each record has engine, query, observedAt, answer and sources (HTTP(S) URL array)." }, 10000) }, analyzeObservations),
+      observations: array({ ...object, description: "Each record has engine, query, observedAt, answer and sources (HTTP(S) URL array). Comparisons also need mode, locale, region and run (repetition number). status failed or no-answer records an attempt without answer and sources." }, 10000) }, analyzeObservations),
 ].map(entry => [entry.definition.name, entry]));
 
 function matches(value, schema) {

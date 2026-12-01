@@ -7,6 +7,11 @@ import { parseArgs } from "node:util";
 import { parseAiReferrals, referralMetric } from "./ai-referrals.mjs";
 import { analyzeObservations } from "./observations.mjs";
 import { parseSearchPerformance } from "./search-performance.mjs";
+import { parseScope } from "./scope.mjs";
+import { parseBingAiPerformance, parseGoogleAiPerformance } from "./ai-performance.mjs";
+import { parseNaverAdvisor } from "./naver-advisor.mjs";
+import { analyzeUrlInspections, parseUrlInspections } from "./url-inspection.mjs";
+import { summaryLines } from "./report-sources.mjs";
 import { crawlLimit, crawlLines, crawlSite } from "./internal-crawl.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { compareReports, renderComparison } from "./visibility-comparison.mjs";
@@ -14,23 +19,25 @@ import { serveMcp } from "./mcp.mjs";
 import { sendNotifications } from "./notify.mjs";
 import { renderReport } from "./visibility-report.mjs";
 
-const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--lang en|ko]
-       node visibility.mjs --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--lang en|ko]
+const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+       node visibility.mjs --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
        node visibility.mjs --ai-referrals <file> [--out <new folder>] [--lang en|ko]
        node visibility.mjs init [config.json] [--lang en|ko]
        node visibility.mjs compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
        node visibility.mjs mcp [--lang en|ko]
 Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json by default.
+--expect-excluded marks the audited URL as intentionally excluded from search.
 Config input paths are relative to the config file. --ai-referrals is relative to the current directory. Writes report.json and index.html.
 Language: --lang overrides config locale. The default is ko.
 The default output is a new folder under visibility-reports/ in the current directory.
-Exit codes: 0 completed, 1 FAIL found with --fail-on-findings, 2 input, collection or write error.` : `사용법: node visibility.mjs <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--lang en|ko]
-        node visibility.mjs --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--lang en|ko]
+Exit codes: 0 completed, 1 FAIL found with --fail-on-findings, 2 input, collection or write error.` : `사용법: node visibility.mjs <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+        node visibility.mjs --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
         node visibility.mjs --ai-referrals <파일> [--out <새 폴더>] [--lang en|ko]
         node visibility.mjs init [설정.json] [--lang en|ko]
         node visibility.mjs compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
         node visibility.mjs mcp [--lang en|ko]
 HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. init의 기본 파일은 visibility.config.json입니다.
+--expect-excluded는 점검하는 URL을 의도적으로 검색에서 제외한 페이지로 지정합니다.
 설정의 상대 경로는 설정 파일, --ai-referrals는 현재 디렉터리를 기준으로 해석합니다. report.json과 index.html을 생성합니다.
 언어: --lang이 설정의 locale보다 우선하며 기본값은 ko입니다.
 출력 경로를 생략하면 현재 폴더의 visibility-reports/ 아래에 실행별 보고서를 만듭니다.
@@ -61,7 +68,7 @@ export async function collectReport(configFile, { lang, maxPages, aiReferralsFil
 
 async function collectConfig(config, baseDir, locale, maxPages, aiReferralsFile) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
-  const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "observations", "searchConsole", "aiReferrals", "sample", "locale"]);
+  const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale"]);
   for (const key of Object.keys(config)) {
     if (!keys.has(key)) throw new Error((currentLocale() === "en" ? `Unknown config setting: ${key}` : `알 수 없는 설정: ${key}`));
   }
@@ -72,10 +79,38 @@ async function collectConfig(config, baseDir, locale, maxPages, aiReferralsFile)
     brand: config.brand, aliases: config.aliases, domains: config.domains,
     ownedUrlPrefixes: config.ownedUrlPrefixes, competitors: config.competitors, observations,
   });
+  // CSV 입력은 경로 문자열 또는 { file, ...조회 조건 } 객체로 받는다.
+  async function csvInput(value, message) {
+    const { file, ...settings } = typeof value === "string" ? { file: value } : value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    if (typeof file !== "string" || !file.trim()) throw new Error(message);
+    return { text: await readText(resolve(baseDir, file)), settings };
+  }
+  async function jsonInput(value, name) {
+    if (typeof value !== "string" || !value.trim()) throw new Error(t(`${name}에는 JSON 파일 경로가 필요합니다.`, `${name} must be a JSON file path.`));
+    return readJson(resolve(baseDir, value));
+  }
   let searchPerformance = null;
   if (config.searchConsole !== undefined) {
-    if (typeof config.searchConsole !== "string" || !config.searchConsole.trim()) throw new Error(t("searchConsole에는 CSV 파일 경로가 필요합니다.", "searchConsole must be a CSV file path."));
-    searchPerformance = parseSearchPerformance(await readText(resolve(baseDir, config.searchConsole)));
+    const { text, settings } = await csvInput(config.searchConsole, t("searchConsole에는 CSV 파일 경로가 필요합니다.", "searchConsole must be a CSV file path."));
+    searchPerformance = parseSearchPerformance(text);
+    if (Object.keys(settings).length) searchPerformance.scope = parseScope(settings, "searchConsole");
+  }
+  let google = null;
+  if (config.googleAiPerformance !== undefined) {
+    const { text, settings } = await csvInput(config.googleAiPerformance, t("googleAiPerformance에는 CSV 파일 경로가 필요합니다.", "googleAiPerformance must be a CSV file path."));
+    google = parseGoogleAiPerformance(text, settings);
+  }
+  const bing = config.bingAiPerformance === undefined ? null
+    : parseBingAiPerformance(await jsonInput(config.bingAiPerformance, "bingAiPerformance"));
+  const aiPerformance = google || bing ? { google, bing } : null;
+  const naver = config.naverSearchAdvisor === undefined ? null
+    : parseNaverAdvisor(await jsonInput(config.naverSearchAdvisor, "naverSearchAdvisor"));
+  let inspections = null;
+  if (config.urlInspection !== undefined) {
+    const files = [config.urlInspection].flat();
+    if (!files.length) throw new Error(t("urlInspection에는 JSON 파일 경로가 필요합니다.", "urlInspection must be a JSON file path."));
+    inspections = [];
+    for (const file of files) inspections.push(...parseUrlInspections(await jsonInput(file, "urlInspection"), file));
   }
   const referralFile = aiReferralsFile ?? config.aiReferrals;
   let aiReferrals = null;
@@ -89,12 +124,16 @@ async function collectConfig(config, baseDir, locale, maxPages, aiReferralsFile)
     throw new Error(t("--crawl에는 targets에 시작 URL 하나가 필요합니다.", "--crawl requires one start URL in targets."));
   }
   const crawlScope = maxPages === undefined ? undefined : await crawlSite(config.targets[0], maxPages, { sitemap: config.sitemap });
-  const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, baseDir, crawlScope});
+  const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, intentionallyExcluded: config.intentionallyExcluded, baseDir, crawlScope});
   if (crawlScope) site.crawl = crawlScope.report;
-  if (!site.pages.length && !site.crawl && !config.sitemap && !ai.sampleSize && !searchPerformance && !aiReferrals) {
-    throw new Error(t("targets, sitemap, observations, searchConsole 또는 aiReferrals 중 점검할 자료를 지정하세요.", "Specify at least one input: targets, sitemap, observations, searchConsole or aiReferrals."));
+  if (!site.pages.length && !site.crawl && !config.sitemap && !ai.sampleSize && !ai.failures && !searchPerformance && !aiReferrals &&
+      !aiPerformance && !naver && !inspections?.length) {
+    throw new Error(t("targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor 또는 urlInspection 중 점검할 자료를 지정하세요.",
+      "Specify at least one input: targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor or urlInspection."));
   }
-  return {schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai, ...(aiReferrals && {aiReferrals})};
+  return {schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai,
+    ...(aiReferrals && {aiReferrals}), ...(aiPerformance && {aiPerformance}), ...(naver && {naverSearchAdvisor: naver}),
+    ...(inspections && {urlInspection: analyzeUrlInspections(inspections, site.pages)})};
 }
 
 async function publishReport(report, requestedPath, render = renderReport) {
@@ -146,7 +185,7 @@ async function initConfig(file) {
 
 async function main() {
   const {values, positionals, tokens} = parseArgs({allowPositionals:true, tokens:true, options:{
-    "ai-referrals":{type:"string"}, crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"},
+    "ai-referrals":{type:"string"}, "expect-excluded":{type:"boolean"}, crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"},
     "notify-discord":{type:"string"}, "notify-slack":{type:"string"}, "notify-telegram":{type:"string"}, "notify-on":{type:"string"},
     help:{type:"boolean", short:"h"},
   }});
@@ -172,8 +211,9 @@ async function main() {
       }
       return serveMcp();
     }
+    const excluded = values["expect-excluded"];
     if (input === "compare") {
-      if (positionals.length !== 3 || values.url !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined) {
+      if (positionals.length !== 3 || values.url !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
         throw new Error(help());
       }
       const [before, after] = await Promise.all(positionals.slice(1).map(readJson));
@@ -184,7 +224,7 @@ async function main() {
       return 0;
     }
     if (input === "init") {
-      if (positionals.length > 2 || values.url !== undefined || values.out !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined) {
+      if (positionals.length > 2 || values.url !== undefined || values.out !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
         throw new Error(help());
       }
       return initConfig(configPath ?? "visibility.config.json");
@@ -196,9 +236,13 @@ async function main() {
     if (url !== undefined && !/^https?:\/\/[^/\\\s?#]/i.test(url)) {
       throw new Error(t("HTTP(S) 절대 URL을 입력하세요.", "Enter an absolute HTTP(S) URL."));
     }
+    if (excluded && url === undefined) {
+      throw new Error(t("--expect-excluded는 URL 점검에만 사용합니다. 설정 파일에는 intentionallyExcluded를 지정하세요.", "--expect-excluded applies to URL audits. In a config file, use intentionallyExcluded."));
+    }
+    const urlConfig = url === undefined ? {} : excluded ? {targets: [url], intentionallyExcluded: [url]} : {targets: [url], expectIndexable: true};
     const report = url === undefined && input !== undefined
       ? await collectReport(input, {lang: values.lang, maxPages, aiReferralsFile})
-      : await collectConfig(url === undefined ? {} : {targets: [url], expectIndexable: true}, process.cwd(), currentLocale(), maxPages, aiReferralsFile);
+      : await collectConfig(urlConfig, process.cwd(), currentLocale(), maxPages, aiReferralsFile);
     return withLocale(report.locale, () => writeAndSummarize(report, values));
   });
 }
@@ -215,6 +259,7 @@ async function writeAndSummarize(report, values) {
   console.log(`${sample}${summary}
 HTML ${join(target, "index.html")}
 JSON ${join(target, "report.json")}`);
+  for (const line of summaryLines(report)) console.log(line);
   if (report.aiReferrals) {
     const { totals, byEngine } = report.aiReferrals;
     console.log(t(`AI 유입 엔진 ${byEngine.length}개`, `AI referral engines: ${byEngine.length}`) +

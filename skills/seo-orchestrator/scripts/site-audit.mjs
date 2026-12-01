@@ -3,13 +3,18 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { fetchResource } from "./fetch-page.mjs";
-import { run, UA } from "./seo-check.mjs";
+import { addHreflangFindings, hreflangRecord, hreflangSummary, run, trimHreflang, UA } from "./seo-check.mjs";
+import { analyzeHreflang, declaration } from "./hreflang.mjs";
+import { comparableUrl } from "./link-header.mjs";
 
 const MAX_SITEMAPS = 10;
 const PAGE_CONCURRENCY = 4;
 const SITEMAP_BYTES = 2 * 1024 * 1024;
 const PAGE_BYTES = 4 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
+// 페이지 지적의 판정 규칙이 바뀌면 올린다. 버전이 다른 보고서의 지적 건수는 비교하지 않는다.
+const RULESET = 2;
+const MAX_ALTERNATES = 500;
 
 function webUrl(raw) {
   if (typeof raw !== "string" || !/^https?:\/\//i.test(raw)) throw new Error(t("HTTP(S) 절대 URL을 입력하세요.", "Enter an absolute HTTP(S) URL."));
@@ -32,12 +37,24 @@ function decodeLocation(text) {
   });
 }
 
-// Extract only the direct loc child of url or sitemap, excluding image/video extensions.
+const XHTML = "http://www.w3.org/1999/xhtml";
+
+function xmlAttributes(token) {
+  const attributes = {};
+  for (const [, name, double, single] of token.matchAll(/\s([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) attributes[name] = decodeLocation(double ?? single);
+  return attributes;
+}
+
+// Extract only the direct loc child of url or sitemap, excluding image/video extensions,
+// plus the xhtml:link language alternates of each url entry.
 function parseSitemap(xml) {
   const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<\/?[\w:.-]+(?:\s+[^<>]*?)?\s*\/?>|[^<]+/gy;
   const stack = [];
   const locations = [];
+  const alternates = [];
+  const xhtmlPrefixes = new Set();
   let type, entry, location, offset = 0;
+  let links = [], entryLocation;
   const invalid = () => new Error(t("사이트맵 XML 구조를 읽을 수 없습니다.", "Invalid sitemap XML structure."));
   while (offset < xml.length) {
     const match = tokens.exec(xml);
@@ -56,7 +73,13 @@ function parseSitemap(xml) {
       if (stack.pop() !== tag) throw invalid();
       if (location !== undefined && stack.length === 2) {
         locations.push(location.trim());
+        entryLocation = location.trim();
         location = undefined;
+      }
+      if (stack.length === 1) {
+        if (entryLocation && links.length) alternates.push({ location: entryLocation, links });
+        links = [];
+        entryLocation = undefined;
       }
       continue;
     }
@@ -66,23 +89,31 @@ function parseSitemap(xml) {
       type = local;
       entry = type === "urlset" ? "url" : "sitemap";
     }
+    const attributes = token.includes("=") ? xmlAttributes(token) : {};
+    for (const [name, value] of Object.entries(attributes)) {
+      if (name.startsWith("xmlns:") && value === XHTML) xhtmlPrefixes.add(name.slice(6));
+    }
+    if (stack.length === 2 && type === "urlset" && local === "link" && tag.includes(":") &&
+        xhtmlPrefixes.has(tag.split(":")[0]) && attributes.rel?.toLowerCase() === "alternate" && attributes.hreflang !== undefined) {
+      links.push({ lang: attributes.hreflang, href: attributes.href });
+    }
     if (token.endsWith("/>")) continue;
     if (stack.length === 2 && stack[1].split(":").pop() === entry && local === "loc") location = "";
     stack.push(tag);
   }
   if (stack.length || !type) throw invalid();
-  return { type, locations };
+  return { type, locations, alternates };
 }
 
-async function discover(roots, selected, report, { allowRequest, signal, optionalMissing } = {}) {
+async function discover(roots, selected, report, { allowRequest, signal, optionalMissing, hreflang = new Map() } = {}) {
   const queue = roots.slice(0, MAX_SITEMAPS).map(url => url.href);
   const seen = new Set(queue);
   let skipped = 0, cappedSitemaps = roots.length > MAX_SITEMAPS;
+  // 점검 상한에 도달해도 사이트맵의 언어 선언은 읽는다. 문서 수는 MAX_SITEMAPS로 제한한다.
   while (queue.length) {
-    if (selected.size >= report.limit) {
-      report.truncated = true;
-      break;
-    }
+    // 상한 이후의 사이트맵은 언어 선언 확인용이므로 읽기 실패를 수집 오류로 세지 않는다.
+    const beyondLimit = selected.size >= report.limit;
+    if (beyondLimit) report.truncated = true;
     const target = queue.shift();
     const origin = new URL(target).origin;
     try {
@@ -93,8 +124,30 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
       if (res.status !== 200) throw new Error((currentLocale() === "en" ? `Sitemap HTTP ${res.status}` : `사이트맵 HTTP ${res.status}`));
       // .xml.gz files may also be served without a Content-Encoding header.
       const bytes = res.bytes[0] === 0x1f && res.bytes[1] === 0x8b ? gunzipSync(res.bytes, { maxOutputLength: SITEMAP_BYTES }) : res.bytes;
-      const { type, locations } = parseSitemap(new TextDecoder().decode(bytes));
+      const { type, locations, alternates } = parseSitemap(new TextDecoder().decode(bytes));
       report.sitemapsRead++;
+      // 점검 상한을 넘는 항목의 선언도 상호 참조 확인에 쓴다.
+      for (const { location, links } of alternates) {
+        let url;
+        try { url = webUrl(location); } catch { continue; }
+        if (url.origin !== origin) continue;
+        const key = comparableUrl(url.href);
+        if (!hreflang.has(key)) hreflang.set(key, []);
+        const declared = hreflang.get(key);
+        const known = new Set(declared.map(({ lang, href }) => `${lang}\u0000${href}`));
+        for (const { lang, href } of links) {
+          const entry = declaration("sitemap", lang, href, { sitemap: target, page: key });
+          const id = `${entry.lang}\u0000${entry.href}`;
+          if (known.has(id)) continue;
+          if (declared.length >= MAX_ALTERNATES) {
+            const warning = t(`사이트맵에서 한 URL의 언어 선언은 ${MAX_ALTERNATES}개까지만 읽습니다: ${key}`, `Only ${MAX_ALTERNATES} sitemap language declarations are read per URL: ${key}`);
+            if (!report.warnings.includes(warning)) report.warnings.push(warning);
+            break;
+          }
+          known.add(id);
+          declared.push(entry);
+        }
+      }
       for (const raw of locations) {
         let url;
         try { url = webUrl(raw); } catch { skipped++; continue; }
@@ -110,7 +163,7 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
         }
       }
     } catch (error) {
-      report.discoveryErrors.push({ target, error: error.message });
+      if (!beyondLimit) report.discoveryErrors.push({ target, error: error.message });
       report.warnings.push((currentLocale() === "en" ? `Could not read sitemap ${target} — ${error.message}` : `사이트맵 ${target} 확인 실패 — ${error.message}`));
     }
   }
@@ -123,19 +176,28 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
 
 export async function discoverCrawlSitemaps(roots, options) {
   const selected = new Map();
+  const hreflang = new Map();
   const report = { limit: 1000, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
-  await discover(roots, selected, report, options);
-  return { ...report, urls: [...selected.keys()] };
+  await discover(roots, selected, report, { ...options, hreflang });
+  return { ...report, urls: [...selected.keys()], hreflang };
 }
 
-export async function auditSite({ targets = [], sitemap, baseDir = process.cwd(), limit = 25, expectIndexable = false, crawlScope } = {}) {
+export async function auditSite({ targets = [], sitemap, baseDir = process.cwd(), limit = 25, expectIndexable = false, intentionallyExcluded = [], crawlScope } = {}) {
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error(t("limit은 1~100 사이 정수여야 합니다.", "limit must be an integer from 1 to 100."));
   if (!Array.isArray(targets)) throw new Error(t("targets는 URL 또는 로컬 HTML 경로의 배열이어야 합니다.", "targets must be an array of URLs or local HTML paths."));
   if (typeof baseDir !== "string" || !baseDir) throw new Error(t("baseDir에는 디렉터리 경로를 지정하세요.", "baseDir must be a directory path."));
   if (typeof expectIndexable !== "boolean") throw new Error(t("expectIndexable은 true 또는 false여야 합니다.", "expectIndexable must be true or false."));
+  if (!Array.isArray(intentionallyExcluded) || !intentionallyExcluded.every(value => typeof value === "string" && value.trim())) {
+    throw new Error(t("intentionallyExcluded는 URL 또는 로컬 HTML 경로의 배열이어야 합니다.", "intentionallyExcluded must be an array of URLs or local HTML paths."));
+  }
+  // targets와 같은 방식으로 해석해 경로·쿼리가 같은 페이지에만 적용한다.
+  const sourceOf = target => (/^[a-z][a-z\d+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target) ? webUrl(target).href : resolve(baseDir, target));
+  const excluded = new Map(intentionallyExcluded.map(value => [sourceOf(value.trim()), value.trim()]));
+  const matchedExclusions = new Set();
   const root = !crawlScope && sitemap !== undefined ? webUrl(sitemap) : null;
   const selected = new Map();
-  const report = { pages: [], limit, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
+  const report = { ruleset: RULESET, pages: [], limit, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
+  const sitemapHreflang = new Map(crawlScope?.hreflang ?? []);
   for (const input of (crawlScope && !crawlScope.seedPage ? [] : targets)) {
     if (typeof input !== "string" || !input.trim()) throw new Error(t("targets 항목에 빈 값이 있습니다.", "targets contains an empty entry."));
     const target = input.trim();
@@ -170,14 +232,16 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
         if (!file.isFile() || file.size > PAGE_BYTES) throw new Error((currentLocale() === "en" ? `Local HTML must be a regular file of at most ${PAGE_BYTES} bytes.` : `로컬 HTML은 ${PAGE_BYTES}바이트 이하의 일반 파일이어야 합니다.`));
       }
       const network = { allowedOrigin: crawlScope?.origin ?? allowedOrigin, allowRequest: crawlScope?.allowRequest, maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) };
-      const page = await run(source, { expectIndexable, network, llmsByOrigin, fetchedPage: crawlScope?.seedPage });
+      const expectExcluded = excluded.has(source);
+      if (expectExcluded) matchedExclusions.add(source);
+      const page = await run(source, { expectIndexable: expectIndexable && !expectExcluded, expectExcluded, network, llmsByOrigin, fetchedPage: crawlScope?.seedPage, deferHreflang: true });
       return { ...page, target };
     } catch (error) {
       return { target, results: [], error: error.message };
     }
   }
   if (root) {
-    await discover([root], selected, report);
+    await discover([root], selected, report, { hreflang: sitemapHreflang });
   } else if (!crawlScope) {
     await auditSelected();
     const roots = new Map();
@@ -189,7 +253,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
         if (url.origin === new URL(finalUrl).origin) roots.set(url.href, url);
       }
     }
-    if (roots.size) await discover([...roots.values()], selected, report);
+    if (roots.size) await discover([...roots.values()], selected, report, { hreflang: sitemapHreflang });
   }
   if (report.truncated && selected.size >= limit) report.warnings.push((currentLocale() === "en" ? `Selected up to ${limit} pages to audit. Split the targets across runs to cover the full set.` : `최대 ${limit}페이지까지 선택하여 점검했습니다. 전체 범위를 확인하려면 대상을 나눠 실행하세요.`));
   if (root && !selected.size && !report.discoveryErrors.length) report.warnings.push(t("사이트맵에서 점검할 페이지를 찾지 못했습니다.", "The sitemap contained no pages to audit."));
@@ -206,32 +270,29 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
       seenLlms.add(page.llms);
     }
   }
-  checkReciprocity(report.pages);
+  checkHreflang([...audited], sitemapHreflang, report.truncated || Boolean(crawlScope?.report.truncated));
+  for (const [source, value] of excluded) {
+    if (!matchedExclusions.has(source)) report.warnings.push(t(`intentionallyExcluded 항목을 점검 대상에서 찾지 못했습니다: ${value}`,
+      `No audited page matches this intentionallyExcluded entry: ${value}`));
+  }
   return report;
 }
 
-function checkReciprocity(pages) {
-  const byUrl = new Map();
-  for (const page of pages) {
-    if (page.status !== 200 || !page.hreflang.url) continue;
-    const url = new URL(page.hreflang.url);
-    url.hash = "";
-    byUrl.set(url.href, page);
-  }
-  for (const [source, page] of byUrl) {
-    const languages = new Set(page.hreflang.alternates.filter(link => link.url === source).map(link => link.lang));
-    if (languages.size > 1) languages.delete("x-default");
-    for (const target of new Set(page.hreflang.alternates.map(link => link.url))) {
-      const alternate = byUrl.get(target);
-      if (!alternate || target === source) continue;
-      const linksBack = alternate.hreflang.alternates.some(link =>
-        link.url === source && (!languages.size || languages.has(link.lang)));
-      if (!linksBack) page.results.push({
-        level: "WARN", channel: t("다국어", "International"), item: "hreflang reciprocity",
-        detail: t(`${target} 페이지에 ${source}의 언어에 맞는 hreflang 반환 링크가 없습니다.`,
-          `${target} has no hreflang return link to ${source} for the source language.`),
-        skill: "google-search",
-      });
+function checkHreflang(audited, sitemapHreflang, truncated) {
+  const records = audited.map(([source, page]) => {
+    const requested = /^https?:/i.test(source) ? comparableUrl(source) : null;
+    // 리다이렉트된 페이지는 요청 URL에 적힌 선언도 보존한다.
+    const urls = page.hreflang?.url ? new Set([page.hreflang.url, requested].filter(Boolean)) : [];
+    const declared = [...urls].flatMap(url => sitemapHreflang.get(url) ?? []);
+    if (declared.length) {
+      for (const entry of declared) page.hreflang.declarations.push(entry);
+      page.hreflang.alternates = hreflangSummary(page.hreflang.declarations);
     }
-  }
+    return hreflangRecord(page, requested);
+  });
+  const findings = analyzeHreflang(records, { truncated, sitemapDeclarations: sitemapHreflang });
+  audited.forEach(([, page], index) => {
+    addHreflangFindings(findings[index], (level, channel, item, detail, skill) => page.results.push({ level, channel, item, detail, skill }));
+    trimHreflang(page.hreflang);
+  });
 }

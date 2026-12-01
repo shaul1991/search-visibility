@@ -144,9 +144,38 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 ### Measure citations in AI answers
 
 1. Run `search-visibility init` as shown in Quickstart and fill in `targets`, `brand`, and `domains`. Set `ownedUrlPrefixes` to count citations to your own profiles on shared platforms.
-2. Run your queries in ChatGPT Search, Perplexity, Google AI Overviews or AI Mode, Naver AI Briefing, and Gemini. Record each engine, query, locale, timestamp, answer, and source URLs in `observations` or a JSON file relative to the config. Keep the search mode and region with your notes so you can repeat the same conditions.
-3. To include Google Search performance, point `searchConsole` to the exported CSV. Run `search-visibility` to generate a baseline. Review the sample size, brand mention rate, and owned-source citation rate by engine.
-4. After deployment, repeat the same queries with the same engines, modes, regions, and languages. Use matching CSV filters and date-range lengths. Generate a new report and run `search-visibility compare`. Read the changes alongside sample sizes because answer variation can have several causes.
+2. Run your queries in ChatGPT Search, Perplexity, Google AI Overviews or AI Mode, Naver AI Briefing, and Gemini. Record each engine, query, locale, timestamp, answer, and source URLs in `observations` or a JSON file relative to the config. From the first run, put `mode`, `locale`, `region` (actual access region) and `run` (repetition number) on every observation; comparisons need all four.
+3. To include Google Search performance, set `searchConsole` to an object with `file`, `property`, `reportType`, `searchType`, `aggregation`, `timeZone`, `filters` and `period` (`start`, `end`, `complete: true`) before the baseline ([fields](docs/search-console.en.md)). Run `search-visibility` to generate a baseline. Review the sample size, brand mention rate, and owned-source citation rate by engine.
+4. After deployment, repeat the same queries under the same conditions. Export a later, non-overlapping Search Console period of equal length with matching settings. Generate a new report and run `search-visibility compare`. Changes appear only for matching conditions; read them alongside sample sizes because answer variation can have several causes.
+
+## How results are judged
+
+- **robots.txt** rules apply to the final URL's path and query. When robots.txt cannot be read (429, 5xx, timeout, network error), crawler access is **unverified**, never "allowed": the web checklist and extension remove the toggle and the AI prompt asks for no robots.txt changes. JSON reports `"decision": "unknown"` and `"allowed": null` (the web API lists these bots in `crawlerUnverified`, apart from `crawlerMatrix`). A 404 shows the documented "no restriction rules" basis.
+- **Indexing blocks** (`noindex`, `none` or an `unavailable_after` date that has passed, from robots meta or `X-Robots-Tag`; unparseable dates are not judged) appear above the score with the target bot, source and value. Mark intentionally excluded pages with `intentionallyExcluded`, `--expect-excluded` or the web/extension checkbox. The extension's current-tab audit shows HTTP status and headers as unobserved. Very long results are shortened to 50 blocking sources and 200 JSON-LD block details, with the omitted count shown.
+- **JSON-LD** is judged per block: syntax error, no `@type`, missing required property, checked properties present, or detailed check unsupported. A pass covers only the listed properties.
+- **hreflang** accepts declarations in HTML, the HTTP `Link` header or XML sitemaps, checks codes, self and return references and conflicts, and marks targets outside the sample as unverified. A missing `x-default` is optional information.
+- **`compare`** labels Search Console and AI results comparable, different or unverified, and leaves `delta: null` with reasons when conditions differ or are missing. Search Console needs the property, report, search type, aggregation, time zone, filters and completed, non-overlapping periods of equal length. AI answers are paired by exact prompt, engine, `mode`, `locale`, `region` and `run`. Site FAIL/WARN changes require the same pages, intent and rule version with readable robots.txt.
+
+[Judgement rules](docs/page-signals.en.md) · [Search Console conditions](docs/search-console.en.md) · [AI comparison](docs/ai-comparison.en.md) · [Localized URLs](docs/localized-pages.en.md)
+
+## Import measured data from search consoles
+
+Each input is a local file you provide; nothing signs in to an account. Any one of them is enough to publish a report.
+
+| Config key | Input | Shows |
+| --- | --- | --- |
+| `urlInspection` | Saved Google URL Inspection API responses | Current canonical (HTML and header) against Google's last observation. [Guide](docs/url-inspection.en.md) |
+| `googleAiPerformance` | Generative AI performance CSV | AI impressions, kept apart from Web totals; clicks and CTR as not provided. [Guide](docs/google-ai.en.md) |
+| `bingAiPerformance` | AI Performance JSON record | Total Citations and per-query Citation Share with their denominators. [Guide](docs/bing-ai.en.md) |
+| `naverSearchAdvisor` | Search Advisor JSON record | Crawl errors and trends, index metrics, web search impressions and clicks, next checks. [Guide](docs/korea-search.en.md) |
+
+```sh
+git clone https://github.com/shaul1991/search-visibility && cd search-visibility
+npm run visibility -- examples/url-inspection/config.json --lang en
+npm run visibility -- examples/google-ai/performance.config.json --lang en
+npm run visibility -- examples/bing-ai/performance.config.json --lang en
+npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
+```
 
 ## Platform and workflow guides
 
@@ -155,6 +184,8 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 | CLI setup and real data | [한국어](docs/workbench.ko.md) |
 | Import Search Console CSV | [한국어](docs/search-console.ko.md) · [English](docs/search-console.en.md) |
 | Localized URLs, canonical, and hreflang | [한국어](docs/localized-pages.ko.md) · [English](docs/localized-pages.en.md) |
+| robots.txt, indexing, and JSON-LD judgement rules | [한국어](docs/page-signals.ko.md) · [English](docs/page-signals.en.md) |
+| Google URL Inspection against the current page | [한국어](docs/url-inspection.ko.md) · [English](docs/url-inspection.en.md) |
 | Naver and Daum Search, plus Naver AI Briefing | [한국어](docs/korea-search.ko.md) · [English](docs/korea-search.en.md) |
 | ChatGPT Search citations and referrals | [한국어](docs/chatgpt-search.ko.md) · [English](docs/chatgpt-search.en.md) |
 | Perplexity observations by search mode | [한국어](docs/perplexity-search.ko.md) · [English](docs/perplexity-search.en.md) |
@@ -243,7 +274,7 @@ Mention rate and citation rate use the number of recorded answers as their denom
 
 HTML and JSON include Wilson 95% intervals for mention and citation rates overall, by engine and by tracked brand. JSON fields `mentionInterval` and `citationInterval` contain `lower` and `upper` bounds on a 0–1 scale. Intervals are `null` for empty samples or citations without ownership tracking. The answer-count badge (`sampleConfidence`) is `low` below 30, `medium` at 30–99, and `high` at 100 or more. The intervals assume independent answers. Prompt selection bias and repeated answers can affect coverage.
 
-Run `search-visibility visibility.config.json --lang en --out before` and repeat with updated observations and `--out after`. Run `search-visibility compare before/report.json after/report.json --lang en --out comparison` for both gap lists and metric changes. Keep the tracking definitions and prompt collection conditions consistent.
+Run `search-visibility visibility.config.json --lang en --out before` and repeat with updated observations and `--out after`. Run `search-visibility compare before/report.json after/report.json --lang en --out comparison` for both gap lists and metric changes. Rate and SoV changes appear when the tracking definitions match and every answer pairs on its collection conditions.
 
 ## Audit `llms.txt` and `llms-full.txt`
 
@@ -275,8 +306,8 @@ Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newli
 
 | Tool | Input |
 | --- | --- |
-| `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` |
-| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25) and `expectIndexable` |
+| `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` or `expectExcluded` |
+| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25), `expectIndexable` and `intentionallyExcluded` (URL array) |
 | `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
 | `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |
 

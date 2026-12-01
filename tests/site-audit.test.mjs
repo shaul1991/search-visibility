@@ -145,7 +145,8 @@ Sitemap: /relative` };
   assert.ok(korean.results.some(r => r.item === "hreflang x-default"));
   assert.ok(!korean.results.some(r => r.item === "hreflang reciprocity"));
   assert.deepEqual(english.robots.crawlers.find(bot => bot.agent === "GPTBot"), {
-    agent: "GPTBot", purpose: "training", decision: "blocked", via: "own", rule: { type: "disallow", path: "/en" },
+    agent: "GPTBot", purpose: "training", decision: "blocked", allowed: false, basis: "rule", via: "own", group: "gptbot",
+    rule: { type: "disallow", path: "/en" }, reference: null,
   });
   assert.equal(english.robots.crawlers.find(bot => bot.agent === "OAI-SearchBot").decision, "allowed");
   assert.equal(korean.robots.crawlers.find(bot => bot.agent === "GPTBot").decision, "allowed");

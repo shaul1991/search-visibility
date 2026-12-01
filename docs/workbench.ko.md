@@ -1,12 +1,15 @@
 # 실제 데이터로 검색 가시성 점검하기
 
-저장소를 내려받고 Node.js 18 이상에서 실행합니다. npm 패키지 설치나 API 키가 필요하지 않습니다. 아래 세 입력 중 가지고 있는 자료부터 넣으세요.
+저장소를 내려받고 Node.js 18 이상에서 실행합니다. npm 패키지 설치나 API 키가 필요하지 않습니다. 아래 입력 중 가지고 있는 자료부터 넣으세요. 입력 하나만으로도 보고서를 만들 수 있습니다.
 
 | 확인하려는 것 | 입력 | 얻는 결과 |
 | --- | --- | --- |
 | 페이지를 크롤링하고 색인할 때 걸리는 문제 | `targets`에 HTTP(S) URL 또는 로컬 HTML 경로, 또는 `sitemap`에 사이트맵 URL | 페이지별 문제·근거·관련 스킬, 수집 실패와 범위 |
 | Google 검색에서의 실제 노출과 클릭 | Search Console 실적 보고서에서 내보낸 CSV 한 개 | 가져온 행의 노출수·클릭수, 합산 CTR, 주요 행 |
 | AI 답변에 브랜드와 출처가 등장하는 빈도 | 직접 수집한 답변, 질문, 엔진, 시각, 출처 URL | 엔진별 표본 수·브랜드 언급률·소유 도메인 인용률과 답변별 근거 |
+| Google이 선택한 대표 URL과 재수집 여부 | `urlInspection`에 [URL Inspection 응답](url-inspection.ko.md) | 현재 선언·수집 당시 선언·Google 선택 대조 |
+| 검색 콘솔의 AI 노출·인용 | `googleAiPerformance`([Google](google-ai.ko.md)), `bingAiPerformance`([Bing](bing-ai.ko.md)) | 출처별 단위·분모를 구분한 AI 지표 |
+| 네이버 수집·색인·웹 검색 현황 | `naverSearchAdvisor`([국내 검색](korea-search.ko.md)) | 단계별 현황과 다음 확인 항목 |
 
 ## 처음 실행
 
@@ -43,7 +46,7 @@ npm run visibility -- ./config.json
 
 ### 사이트 진단
 
-`targets`는 URL과 HTML을 섞어 쓸 수 있습니다. 로컬 HTML에서는 파일 내용만, URL에서는 robots.txt·HTTP 응답 헤더·이미지도 확인합니다. `expectIndexable`은 공개·색인이 목표인 페이지에서 noindex를 실패로 처리합니다. 목록에 비공개 페이지도 있다면 별도의 설정으로 점검하세요.
+`targets`는 URL과 HTML을 섞어 쓸 수 있습니다. 로컬 HTML에서는 파일 내용만, URL에서는 robots.txt·HTTP 응답 헤더·이미지도 확인합니다. `expectIndexable`은 공개·색인이 목표인 페이지에서 noindex를 실패로 처리합니다. 검색에서 의도적으로 제외한 페이지는 `intentionallyExcluded` 배열에 `targets`와 같은 표기로 적으면 noindex를 의도한 제외로 설명하고, 제외 지시가 없으면 경고합니다. [색인·robots.txt·JSON-LD 판정 기준](page-signals.ko.md)
 
 사이트맵은 HTTP(S)의 XML urlset, sitemapindex 및 gzip을 지원합니다. 명시한 대상을 먼저 점검하며 중복 페이지는 한 번만 셉니다. 기본 상한은 25페이지, 설정 가능 범위는 1~100페이지입니다. 자동 발견은 시작 사이트맵과 같은 출처(프로토콜·호스트·포트)에 한정됩니다. 다른 출처의 CDN 자산까지 점검하려면 해당 페이지를 `targets`에 명시하세요. 사이트맵은 최대 10개 문서·각 2 MiB, 페이지와 그 부속 리소스는 각각 4 MiB, 네트워크 페이지당 시간 예산은 15초입니다. 상한으로 빠진 대상이나 수집 오류는 보고서에서 확인합니다. [사이트맵 프로토콜](https://www.sitemaps.org/protocol.html)
 
@@ -77,7 +80,7 @@ npm run visibility -- ./config.json
 ]
 ```
 
-한 행에는 실제로 확인한 답변 한 건을 넣습니다. 답변에서 직접 표시한 출처가 없으면 `sources: []`로 기록합니다. 답변을 얻지 못한 질문은 집계에서 제외합니다. 언급은 답변 본문의 브랜드·별칭, 인용은 답변에 표시된 출처 URL이 설정한 소유 범위에 속하는지로 셉니다. 표본이 없으면 두 비율 모두 미측정이며, 소유 범위만 지정하지 않았으면 인용률이 미측정입니다. 선택 필드 `evidenceUrl`, `model`, `locale`로 답변을 다시 확인할 맥락을 남길 수 있습니다. 공개할 보고서에는 포함해도 되는 질문·출처·공유 링크만 사용하세요. [관측 스킬](../skills/ai-observations/SKILL.md)
+한 행에는 실제로 확인한 답변 한 건을 넣습니다. 답변에서 직접 표시한 출처가 없으면 `sources: []`로 기록합니다. 답변을 얻지 못한 시도는 `status: "failed"` 또는 `"no-answer"`로 남기면 집계에서 제외하고 따로 보여 줍니다. 전후 비교에는 `mode`, `locale`, `region`, `run`도 기록합니다. 언급은 답변 본문의 브랜드·별칭, 인용은 답변에 표시된 출처 URL이 설정한 소유 범위에 속하는지로 셉니다. 표본이 없으면 두 비율 모두 미측정이며, 소유 범위만 지정하지 않았으면 인용률이 미측정입니다. 선택 필드 `evidenceUrl`, `model`, `locale`로 답변을 다시 확인할 맥락을 남길 수 있습니다. 공개할 보고서에는 포함해도 되는 질문·출처·공유 링크만 사용하세요. [관측 스킬](../skills/ai-observations/SKILL.md)
 
 같은 질문과 시장에서 수집한 두 시점을 비교하려면 [변경 전후 AI 출처 인용 비교](ai-comparison.ko.md)의 합성 예제를 실행해 보세요.
 
@@ -91,6 +94,6 @@ npm run visibility -- ./config.json --out ./release-audit --fail-on-findings
 | --- | --- |
 | 0 | 입력한 범위의 보고서 생성. 기본 모드에서는 진단 결과를 보고서에서 확인 |
 | 1 | `--fail-on-findings`에서 페이지 진단 FAIL 확인. 보고서 생성 |
-| 2 | 입력·수집·파일 쓰기 오류. 일부 페이지만 수집 실패했거나 사이트맵을 읽을 수 없을 때에도 확보한 결과를 보고서로 저장 |
+| 2 | 입력·수집·파일 쓰기 오류. 일부 페이지만 수집 실패했거나 사이트맵을 읽을 수 없을 때에도 확보한 결과를 보고서로 저장. 점검 상한을 채운 뒤 언어 선언 확인용으로 읽는 사이트맵의 실패는 경고로만 남김 |
 
 실제 색인·순위를 확인하려면 해당 플랫폼의 진단 도구를 쓰세요. AI 답변 수집은 직접 기록한 표본을 가져오는 방식입니다. 샘플을 늘리거나 시점별로 비교할 때는 질문·엔진·언어와 수집 방법을 일정하게 유지하세요. [네이버 웹마스터 가이드](https://searchadvisor.naver.com/guide) · [Google 검색의 AI 기능](https://developers.google.com/search/docs/appearance/ai-features)

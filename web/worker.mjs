@@ -153,6 +153,13 @@ function renderHtml(origin) {
     .btn-primary:hover { background: var(--brand-hover); }
     .tools-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .hidden { display: none; }
+    .intent { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: #e3efe9; }
+    .index-banner h2 { margin: 0 0 8px; font-size: 18px; }
+    .index-banner ul { margin: 0 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
+    .index-banner p { margin: 0; font-size: 13px; }
+    .tone-FAIL { background: var(--fail-bg); color: var(--fail-ink); border-color: var(--fail-ink); }
+    .tone-WARN { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-ink); }
+    .tone-INFO { background: var(--info-bg); color: var(--info-ink); }
     @media (max-width: 680px) {
       .check-row { grid-template-columns: 60px 1fr; }
       .check-detail { grid-column: 1 / -1; }
@@ -187,6 +194,7 @@ function renderHtml(origin) {
         <input id="url-input" type="text" placeholder="https://example.com" autocomplete="url" required />
         <button type="submit" id="submit-btn">Run Audit</button>
       </form>
+      <label class="intent"><input type="checkbox" id="exclude-intent" /> <span id="exclude-label">This page should stay out of search results</span></label>
       <div class="examples">
         <span id="examples-label">Try:</span>
         <button type="button" data-sample="https://ai-team.shaul.kr/">ai-team.shaul.kr</button>
@@ -220,6 +228,28 @@ function renderHtml(origin) {
   <script>
     const COPY = {
       ko: {
+        unverified: "미확인",
+        excludeLabel: "검색 결과에서 제외하려는 페이지입니다",
+        robotsUnread: "robots.txt 규칙을 읽지 못해 크롤러 허용 여부가 미확인입니다. 미확인 봇은 토글할 수 없습니다.",
+        sourceLabel: "출처",
+        targetBot: "대상",
+        directiveLabel: "지시값",
+        allRobots: "모든 로봇",
+        rawLabel: "원문",
+        indexNote: "관측한 지시자 결과입니다. 실제 색인 상태는 각 검색 콘솔에서 확인하세요.",
+        excludeNote: "이 페이지를 검색 제외 의도 페이지로 점검했습니다.",
+        orAll: "또는 모든 로봇(구분 불가)",
+        crawlBlocked: "robots.txt가 다음 봇의 크롤링을 막아 noindex를 읽지 못할 수 있습니다:",
+        indexTitles: {
+          "scope-unverified": "색인 제외 지시의 대상 범위 미확인: 합쳐진 헤더라 특정 봇 전용인지 모든 로봇 대상인지 구분할 수 없습니다",
+          "partial-block": "일부 봇 색인 차단: 대상 봇은 이 페이지를 색인에서 제외합니다",
+          "unintended-block": "색인 차단: 색인 대상 페이지가 검색에서 제외됩니다",
+          "confirm-block": "색인 제외 지시 감지: 의도한 제외인지 확인하세요",
+          "intended-exclusion": "의도한 색인 제외: 모든 로봇에 제외 지시가 있습니다",
+          "intended-partial": "일부 봇만 제외됨: 다른 검색엔진은 색인할 수 있습니다",
+          "intended-but-open": "의도한 제외가 적용되지 않음: noindex를 찾지 못했습니다",
+          "unverified": "색인 지시 미확인: 정상 응답의 지시자를 확인하지 못했습니다"
+        },
         title: "내 사이트 검색·AI 가시성 체크리스트",
         sub: "URL 하나만 입력하면 Google·네이버·ChatGPT·Perplexity 노출 준비 상태를 10초 만에 자동 채점합니다.",
         btn: "지금 점검하기",
@@ -263,6 +293,28 @@ function renderHtml(origin) {
         }
       },
       en: {
+        unverified: "Unverified",
+        excludeLabel: "This page should stay out of search results",
+        robotsUnread: "robots.txt rules were not read, so crawler access is unverified. Unverified bots cannot be toggled.",
+        sourceLabel: "Source",
+        targetBot: "Target",
+        directiveLabel: "Directive",
+        allRobots: "all robots",
+        rawLabel: "raw",
+        indexNote: "These are observed directives. Check actual index status in each search console.",
+        excludeNote: "This page was audited as intentionally excluded from search.",
+        orAll: "or all robots (cannot tell)",
+        crawlBlocked: "robots.txt blocks these bots, so they may never read the noindex:",
+        indexTitles: {
+          "scope-unverified": "Exclusion scope unverified: merged headers do not show whether it applies to one bot or to all",
+          "partial-block": "Indexing blocked for some bots: those bots exclude this page",
+          "unintended-block": "Indexing blocked: a page meant for search is excluded",
+          "confirm-block": "Exclusion directive found: confirm it is intended",
+          "intended-exclusion": "Intentionally excluded: a directive applies to all robots",
+          "intended-partial": "Only some bots are excluded: other engines may index this page",
+          "intended-but-open": "Intended exclusion is missing: no noindex was found",
+          "unverified": "Indexing directives unverified: a successful response could not be inspected"
+        },
         title: "Search & AI Visibility Live Checklist",
         sub: "Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.",
         btn: "Run Audit",
@@ -306,6 +358,28 @@ function renderHtml(origin) {
         }
       },
       ja: {
+        unverified: "未確認",
+        excludeLabel: "このページは検索結果から除外する意図です",
+        robotsUnread: "robots.txt の規則を読み取れず、クローラーの許可状況は未確認です。未確認のボットは切り替えできません。",
+        sourceLabel: "出所",
+        targetBot: "対象",
+        directiveLabel: "指示値",
+        allRobots: "すべてのロボット",
+        rawLabel: "原文",
+        indexNote: "観測した指示の結果です。実際のインデックス状況は各検索コンソールで確認してください。",
+        excludeNote: "このページは検索から除外する意図のページとして診断しました。",
+        orAll: "またはすべてのロボット（判別不可）",
+        crawlBlocked: "robots.txt が次のボットをブロックしているため、noindex を読み取れない可能性があります:",
+        indexTitles: {
+          "scope-unverified": "除外指示の対象範囲が未確認: ヘッダーが結合されており、特定のボット向けか全ロボット向けか判別できません",
+          "partial-block": "一部のボットでインデックス拒否: 対象ボットはこのページを除外します",
+          "unintended-block": "インデックス拒否: 検索対象のページが除外されています",
+          "confirm-block": "除外指示を検出: 意図した除外か確認してください",
+          "intended-exclusion": "意図どおり除外: すべてのロボットに除外指示があります",
+          "intended-partial": "一部のボットのみ除外: 他の検索エンジンはインデックスできます",
+          "intended-but-open": "除外が適用されていません: noindex が見つかりません",
+          "unverified": "インデックス指示は未確認: 正常な応答を確認できませんでした"
+        },
         title: "検索・AI可視性 リアルタイムチェックリスト",
         sub: "公開URLを入力するだけで、Google・ChatGPT・Perplexityへの露出準備状況を10秒で自動診断します。",
         btn: "診断する",
@@ -349,6 +423,28 @@ function renderHtml(origin) {
         }
       },
       es: {
+        unverified: "Sin verificar",
+        excludeLabel: "Esta página debe quedar fuera de los resultados de búsqueda",
+        robotsUnread: "No se leyeron las reglas de robots.txt, así que el acceso de los rastreadores está sin verificar. Los bots sin verificar no se pueden alternar.",
+        sourceLabel: "Origen",
+        targetBot: "Destino",
+        directiveLabel: "Directiva",
+        allRobots: "todos los robots",
+        rawLabel: "original",
+        indexNote: "Son directivas observadas. Comprueba el estado real de indexación en cada consola de búsqueda.",
+        excludeNote: "Esta página se auditó como excluida de la búsqueda a propósito.",
+        orAll: "o todos los robots (no se puede saber)",
+        crawlBlocked: "robots.txt bloquea estos bots, por lo que quizá nunca lean el noindex:",
+        indexTitles: {
+          "scope-unverified": "Alcance de la exclusión sin verificar: las cabeceras combinadas no indican si afecta a un bot o a todos",
+          "partial-block": "Indexación bloqueada para algunos bots: esos bots excluyen esta página",
+          "unintended-block": "Indexación bloqueada: una página que debe aparecer está excluida",
+          "confirm-block": "Directiva de exclusión detectada: confirma que es intencionada",
+          "intended-exclusion": "Excluida a propósito: una directiva se aplica a todos los robots",
+          "intended-partial": "Solo se excluyen algunos bots: otros motores pueden indexarla",
+          "intended-but-open": "Falta la exclusión prevista: no se encontró noindex",
+          "unverified": "Directivas de indexación sin verificar: no se pudo revisar una respuesta correcta"
+        },
         title: "Checklist en vivo de Visibilidad en Búsqueda e IA",
         sub: "Ingresa cualquier URL pública para auditar tu preparación para Google, ChatGPT y Perplexity en 10 segundos.",
         btn: "Auditar",
@@ -392,6 +488,28 @@ function renderHtml(origin) {
         }
       },
       zh: {
+        unverified: "未确认",
+        excludeLabel: "此页面应从搜索结果中排除",
+        robotsUnread: "未读取到 robots.txt 规则，爬虫放行状态未确认。未确认的爬虫无法切换。",
+        sourceLabel: "来源",
+        targetBot: "对象",
+        directiveLabel: "指令值",
+        allRobots: "所有爬虫",
+        rawLabel: "原文",
+        indexNote: "以上为观测到的指令。实际收录状态请在各搜索控制台确认。",
+        excludeNote: "此页面按有意从搜索中排除进行检测。",
+        orAll: "或所有爬虫（无法区分）",
+        crawlBlocked: "robots.txt 阻止了以下爬虫，它们可能无法读取 noindex：",
+        indexTitles: {
+          "scope-unverified": "排除指令的适用范围未确认：响应头已合并，无法区分仅针对某个爬虫还是所有爬虫",
+          "partial-block": "部分爬虫被阻止索引：这些爬虫会排除此页面",
+          "unintended-block": "索引被阻止：应被收录的页面已被排除",
+          "confirm-block": "检测到排除指令：请确认是否有意为之",
+          "intended-exclusion": "已按意图排除：指令适用于所有爬虫",
+          "intended-partial": "仅排除了部分爬虫：其他搜索引擎仍可能收录",
+          "intended-but-open": "预期的排除未生效：未发现 noindex",
+          "unverified": "索引指令未确认：无法检查成功的响应"
+        },
         title: "搜索与 AI 可见性实时检查清单",
         sub: "输入任意公开网址，10 秒内自动检测 Google、ChatGPT、Perplexity 的收录与引用准备度。",
         btn: "立即检测",
@@ -473,6 +591,7 @@ function renderHtml(origin) {
       document.getElementById("hero-sub").textContent = c.sub;
       document.getElementById("submit-btn").textContent = c.btn;
       document.getElementById("examples-label").textContent = c.examples;
+      document.getElementById("exclude-label").textContent = c.excludeLabel;
       document.getElementById("guide-title").textContent = c.guideTitle;
       document.getElementById("cta-title").textContent = c.ctaTitle;
       document.getElementById("cta-sub").textContent = c.ctaSub;
@@ -486,6 +605,8 @@ function renderHtml(origin) {
       const toAllow = [];
       const toBlock = [];
       for (const b of (data.crawlerMatrix || [])) {
+        // 미확인(allowed: null) 상태는 허용·차단 변경 요청으로 바꾸지 않는다.
+        if (typeof b.allowed !== "boolean") continue;
         if (Object.prototype.hasOwnProperty.call(botOverrides, b.agent) && botOverrides[b.agent] !== b.allowed) {
           if (botOverrides[b.agent]) toAllow.push(b.agent);
           else toBlock.push(b.agent);
@@ -496,14 +617,21 @@ function renderHtml(origin) {
 
     function buildAiPrompt(data, currentLang) {
       const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
-      const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && !b.allowed);
+      const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && b.allowed === false);
+      const unreadBots = (data.crawlerUnverified || []).length > 0;
       const missingLlms = (data.llms || []).every((l) => !l.present);
       const changes = getBotChanges(data);
       const cliLang = currentLang === "ko" ? "ko" : "en";
-      const verifyCmd = "npx search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang " + cliLang;
+      const excludeFlag = data.indexing && data.indexing.intent === "exclude" ? " --expect-excluded" : "";
+      const verifyCmd = "npx search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings" + excludeFlag + " --lang " + cliLang;
 
       const P = {
         en: {
+          ambiguous: "(scope unverified: merged headers, so it may apply to all robots)",
+          evidence: "Indexing exclusion evidence: ",
+          excluded: "This page is intentionally excluded from search. Keep existing exclusion directives. If no noindex for all robots is present or it could not be observed, add it or confirm it in the response headers. The verification below should report no exclusion-intent warning (--fail-on-findings does not fail on warnings).",
+          unverified: "robots.txt could not be read, so crawler access is unverified. Do not change robots.txt allow/block rules based on this; make robots.txt readable first and audit again. State: ",
+          partial: "Intended exclusion is not fully applied: ",
           intro: "Audit and improve search & AI visibility for " + data.finalUrl + " (score: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
           fix: "Fix these detected issues in the codebase:",
           clean: "Single-page checks passed with 0 FAIL/WARN. Please run a deeper site-wide audit:",
@@ -516,6 +644,11 @@ function renderHtml(origin) {
           after: "After making edits, verify the full site including internal links with:"
         },
         ko: {
+          ambiguous: "(대상 범위 미확인: 합쳐진 헤더라 모든 로봇 대상일 수 있음)",
+          evidence: "색인 제외 근거: ",
+          excluded: "이 페이지는 의도적으로 검색에서 제외한 페이지야. 기존 제외 지시는 유지해. 모든 로봇 대상 noindex가 없거나 관측되지 않았으면 추가하거나 응답 헤더로 확인해. 아래 재검증에서 색인 제외 의도 경고가 없어야 해(--fail-on-findings는 경고로 실패하지 않아).",
+          unverified: "robots.txt를 읽지 못해 크롤러 허용 여부가 미확인이야. 이 결과를 근거로 robots.txt의 허용·차단 규칙을 바꾸지 말고, robots.txt가 읽히도록 먼저 확인한 뒤 다시 점검해 줘. 상태: ",
+          partial: "의도한 색인 제외가 완전히 적용되지 않았어: ",
           intro: data.finalUrl + " 사이트의 검색·AI 가시성을 개선해 줘 (점수: " + data.score + "/100, FAIL " + data.counts.FAIL + "건, WARN " + data.counts.WARN + "건).",
           fix: "아래 진단에서 발견된 문제를 우리 저장소 코드에서 우선순위대로 수정해 줘:",
           clean: "단일 페이지 기본 진단은 FAIL/WARN 0건으로 통과했어. 한 단계 더 깊게 점검해 줘:",
@@ -528,6 +661,11 @@ function renderHtml(origin) {
           after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
         },
         ja: {
+          ambiguous: "（対象範囲は未確認: 結合されたヘッダーのため全ロボット向けの可能性があります）",
+          evidence: "インデックス除外の根拠: ",
+          excluded: "このページは意図的に検索から除外しています。既存の除外指示は維持してください。全ロボット向けの noindex がない、または観測できなかった場合は追加するか、応答ヘッダーで確認してください。下の再検証で除外意図の警告が出ないことを確認してください（--fail-on-findings は警告では失敗しません）。",
+          unverified: "robots.txt を読み取れなかったため、クローラーの許可状況は未確認です。この結果を根拠に robots.txt の許可・ブロック規則を変更せず、まず robots.txt を読み取れる状態にして再診断してください。状態: ",
+          partial: "意図した除外が完全には適用されていません: ",
           intro: data.finalUrl + " の検索・AI可視性を改善してください（スコア: " + data.score + "/100、FAIL " + data.counts.FAIL + "件、WARN " + data.counts.WARN + "件）。",
           fix: "検出された以下の問題をリポジトリのコードで優先順に修正してください:",
           clean: "単一ページ診断は FAIL/WARN 0件でした。サイト全体をより深く監査してください:",
@@ -540,6 +678,11 @@ function renderHtml(origin) {
           after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
         },
         es: {
+          ambiguous: "(alcance sin verificar: cabeceras combinadas; puede afectar a todos los robots)",
+          evidence: "Evidencia de exclusión de indexación: ",
+          excluded: "Esta página está excluida de la búsqueda a propósito. Conserva las directivas de exclusión existentes. Si no hay un noindex para todos los robots o no se pudo observar, añádelo o confírmalo en las cabeceras de respuesta. La verificación siguiente no debe mostrar avisos sobre la intención de exclusión (--fail-on-findings no falla por avisos).",
+          unverified: "No se pudo leer robots.txt, así que el acceso de los rastreadores está sin verificar. No cambies reglas de permitir/bloquear en robots.txt por este resultado; primero haz que robots.txt se pueda leer y vuelve a auditar. Estado: ",
+          partial: "La exclusión prevista no se aplica por completo: ",
           intro: "Audita y mejora la visibilidad en búsqueda e IA de " + data.finalUrl + " (puntuación: " + data.score + "/100, FAIL " + data.counts.FAIL + ", WARN " + data.counts.WARN + ").",
           fix: "Corrige estos problemas detectados en el código del repositorio:",
           clean: "La auditoría de página pasó con 0 FAIL/WARN. Ejecuta una auditoría más profunda de todo el sitio:",
@@ -552,6 +695,11 @@ function renderHtml(origin) {
           after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
         },
         zh: {
+          ambiguous: "（适用范围未确认：响应头已合并，可能适用于所有爬虫）",
+          evidence: "索引排除依据: ",
+          excluded: "此页面是有意从搜索中排除的。请保留现有的排除指令。如果没有针对所有爬虫的 noindex 或未能观测到，请添加或在响应头中确认。下面的复检不应出现排除意图警告（--fail-on-findings 不会因警告而失败）。",
+          unverified: "无法读取 robots.txt，因此爬虫放行状态未确认。请勿据此修改 robots.txt 的允许/禁止规则；应先让 robots.txt 可以读取，然后重新检测。状态: ",
+          partial: "预期的排除尚未完全生效: ",
           intro: "请优化 " + data.finalUrl + " 的搜索与 AI 可见性（当前评分: " + data.score + "/100，FAIL " + data.counts.FAIL + " 项，WARN " + data.counts.WARN + " 项）。",
           fix: "请按优先级在代码库中修复以下检测到的问题:",
           clean: "单页基础体检已 0 FAIL/WARN 通过，请进一步进行全站深度审计:",
@@ -567,6 +715,21 @@ function renderHtml(origin) {
 
       const t = P[currentLang] || P.en;
       const lines = [t.intro, ""];
+      const indexing = data.indexing;
+      if (indexing) {
+        (indexing.blocks || []).forEach((b) => lines.push(t.evidence + b.source + " · " + b.scope + ": " + b.directive + " (" + b.raw + ")" + (b.ambiguous ? " " + t.ambiguous : "")));
+        if (indexing.omitted) lines.push(t.evidence + "… +" + indexing.omitted);
+        if (indexing.intent === "exclude") lines.push(t.excluded);
+        if (indexing.verdict === "intended-partial" || indexing.verdict === "intended-but-open") {
+          const copy = COPY[currentLang] || COPY.en;
+          lines.push(t.partial + copy.indexTitles[indexing.verdict]);
+        }
+      }
+      if (unreadBots) {
+        const fetched = (data.robots && data.robots.fetch) || {};
+        lines.push(t.unverified + (fetched.state || "unknown") + (fetched.status ? " (HTTP " + fetched.status + ")" : ""));
+      }
+      if (lines.length > 2) lines.push("");
       if (changes.count > 0) {
         const fence = String.fromCharCode(96).repeat(3);
         lines.push(t.robotsHeader);
@@ -589,6 +752,29 @@ function renderHtml(origin) {
       if (missingLlms) lines.push(t.llms);
       lines.push(t.after, verifyCmd);
       return lines.join("\\n");
+    }
+
+    // 점수와 별개로 색인 차단 근거를 첫 화면에 보여준다.
+    function indexingBanner(data, c) {
+      const indexing = data.indexing;
+      if (!indexing || indexing.verdict === "open") return "";
+      const tones = { "unintended-block": "FAIL", "confirm-block": "WARN", "intended-partial": "WARN", "intended-but-open": "WARN", "scope-unverified": "WARN" };
+      const rows = (indexing.blocks || []).map((b) => {
+        const source = b.source === "meta" ? "robots meta" : "HTTP " + b.source;
+        const target = b.scope === "robots" ? c.allRobots : b.ambiguous ? b.scope + " " + c.orAll : b.scope;
+        return '<li>' + esc(c.sourceLabel) + ' <code>' + esc(source) + '</code> · ' + esc(c.targetBot) + ' <code>' + esc(target) + '</code> · ' +
+          esc(c.directiveLabel) + ' <code>' + esc(b.directive) + '</code> <span>(' + esc(c.rawLabel) + ': ' + esc(b.raw) + ')</span></li>';
+      }).join("") + (indexing.omitted ? "<li>… +" + esc(String(indexing.omitted)) + "</li>" : "");
+      const partial = indexing.state === "partial" && (indexing.verdict === "unintended-block" || indexing.verdict === "confirm-block");
+      const title = partial
+        ? c.indexTitles["partial-block"] + " (" + Array.from(new Set(indexing.blocks.map((b) => b.scope))).join(", ") + (indexing.omitted ? ", …" : "") + ")"
+        : c.indexTitles[indexing.verdict] || indexing.verdict;
+      const unreadable = indexing.crawlBlocked && indexing.crawlBlocked.length ? indexing.crawlBlocked.join(", ") : "";
+      return '<section class="card index-banner tone-' + (unreadable ? "WARN" : tones[indexing.verdict] || "INFO") + '" role="status">' +
+        '<h2>' + esc(title) + '</h2>' +
+        (rows ? '<ul>' + rows + '</ul>' : '') +
+        (unreadable ? '<p><strong>' + esc(c.crawlBlocked) + ' ' + esc(unreadable) + '</strong></p>' : '') +
+        '<p>' + esc((indexing.intent === "exclude" ? c.excludeNote + " " : "") + c.indexNote) + '</p></section>';
     }
 
     function renderReport(data) {
@@ -614,10 +800,18 @@ function renderHtml(origin) {
         return '<section class="card"><h2 class="cat-title">' + esc(c.cats[cat] || cat) + '</h2><ul class="check-list">' + listHtml + '</ul></section>';
       }).join("");
 
-      const botHtml = (data.crawlerMatrix || []).map((b) => {
+      const botHtml = (data.crawlerMatrix || []).concat(data.crawlerUnverified || []).map((b) => {
+        const evidence = b.rule ? "User-agent: " + b.group + ", " + b.rule.type + ": " + b.rule.path : "";
+        if (typeof b.allowed !== "boolean") {
+          return '<div class="bot-pill" data-bot-card="' + esc(b.agent) + '">' +
+            '<div class="bot-name"><span class="bot-agent">' + esc(b.agent) + '</span></div>' +
+            '<div class="bot-meta"><span class="bot-label">' + esc(b.label) + '</span>' +
+              '<span class="bot-badges"><span class="badge badge-INFO">' + esc(c.unverified) + '</span></span></div>' +
+          '</div>';
+        }
         const desired = Object.prototype.hasOwnProperty.call(botOverrides, b.agent) ? botOverrides[b.agent] : b.allowed;
         const isChanged = desired !== b.allowed;
-        return '<div class="bot-pill' + (isChanged ? ' changed' : '') + '" data-bot-card="' + esc(b.agent) + '">' +
+        return '<div class="bot-pill' + (isChanged ? ' changed' : '') + '" data-bot-card="' + esc(b.agent) + '" title="' + esc(evidence) + '">' +
           '<div class="bot-name">' +
             '<span class="bot-agent">' + esc(b.agent) + '</span>' +
             '<label class="bot-switch" title="' + esc(b.agent) + '">' +
@@ -635,7 +829,9 @@ function renderHtml(origin) {
         '</div>';
       }).join("");
 
+      const unread = (data.crawlerUnverified || []).length > 0;
       results.innerHTML =
+        indexingBanner(data, c) +
         '<div class="summary-grid">' +
           '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + '</div><div class="stat-value">' + esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span></div>' +
             '<div class="badges">' +
@@ -666,6 +862,7 @@ function renderHtml(origin) {
             '</span>' +
           '</h2>' +
           '<p class="bot-hint">' + esc(c.botsHint) + '</p>' +
+          (unread ? '<p class="bot-hint"><strong>' + esc(c.robotsUnread) + '</strong></p>' : '') +
           '<div class="bot-grid">' + botHtml + '</div>' +
         '</section>' +
         catCards +
@@ -705,7 +902,7 @@ function renderHtml(origin) {
       });
 
       document.getElementById("copy-link-btn").addEventListener("click", async (e) => {
-        const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang;
+        const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang + (data.indexing && data.indexing.intent === "exclude" ? "&index=exclude" : "");
         await navigator.clipboard.writeText(shareUrl).catch(() => {});
         e.target.textContent = c.copied;
         setTimeout(() => { e.target.textContent = c.copyLink; }, 1600);
@@ -720,6 +917,10 @@ function renderHtml(origin) {
       });
     }
 
+    function intentQuery() {
+      return document.getElementById("exclude-intent").checked ? "&index=exclude" : "";
+    }
+
     async function runAudit(url) {
       const c = COPY[lang];
       const errBox = document.getElementById("error-box");
@@ -732,12 +933,12 @@ function renderHtml(origin) {
       btn.textContent = c.btnLoading;
 
       try {
-        const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang);
+        const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery());
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Audit failed");
         if (!lastReport || lastReport.finalUrl !== data.finalUrl) botOverrides = {};
         lastReport = data;
-        history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang);
+        history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery());
         renderReport(data);
       } catch (err) {
         errBox.textContent = err.message || "Error";
@@ -773,6 +974,12 @@ function renderHtml(origin) {
       if (current && lastReport) runAudit(current);
     });
 
+    document.getElementById("exclude-intent").addEventListener("change", () => {
+      const current = document.getElementById("url-input").value.trim();
+      if (current && lastReport) runAudit(current);
+    });
+
+    document.getElementById("exclude-intent").checked = new URLSearchParams(location.search).get("index") === "exclude";
     applyCopy();
     const initialUrl = new URLSearchParams(location.search).get("url");
     if (initialUrl) {
@@ -824,6 +1031,7 @@ export default {
     if (url.pathname === "/api/audit") {
       const target = url.searchParams.get("url");
       const lang = url.searchParams.get("lang") === "ko" ? "ko" : "en";
+      const intent = url.searchParams.get("index") === "exclude" ? "exclude" : "index";
       if (!target) {
         return jsonResponse({ error: lang === "en" ? "Missing ?url= parameter" : "url 파라미터가 필요합니다." }, 400);
       }
@@ -846,14 +1054,14 @@ export default {
       }
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
-      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}`);
+      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}&index=${intent}`);
       if (cache) {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
       }
 
       try {
-        const report = await runWebAudit(normalized, { lang });
+        const report = await runWebAudit(normalized, { lang, intent });
         const resp = jsonResponse(report, 200, { "Cache-Control": "public, max-age=180" });
         if (cache && ctx?.waitUntil) {
           ctx.waitUntil(cache.put(cacheKey, resp.clone()));

@@ -145,9 +145,38 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 ### AI 답변 인용 실측
 
 1. 퀵스타트의 `search-visibility init`으로 설정을 만들고 `targets`, `brand`, `domains`를 채웁니다. 공유 플랫폼의 내 계정도 집계하려면 `ownedUrlPrefixes`를 지정합니다.
-2. ChatGPT Search, Perplexity, Google AI 개요·AI 모드, 네이버 AI 브리핑, Gemini에서 직접 질문하고 각 답변과 링크를 기록합니다. 엔진·질문·로캘·관측 시각·답변·출처를 `observations` 배열이나 설정 파일 기준 상대 경로의 JSON에 저장합니다. 검색 모드와 지역도 함께 기록해 다음 측정에 재사용하세요.
-3. Search Console 실적을 함께 보려면 내보낸 CSV 경로를 `searchConsole`에 넣습니다. `search-visibility`로 기준 보고서를 만든 뒤 엔진별 관측 수, 브랜드 언급률, 소유 출처 인용률을 확인합니다.
-4. 배포 후 같은 질문·엔진·모드·지역·언어로 답변을 다시 수집합니다. CSV도 같은 필터와 길이의 기간으로 맞춥니다. 새 보고서를 만들고 `search-visibility compare`를 실행합니다. 차이와 함께 표본 수를 확인하세요. 답변 변동은 배포 효과를 단독으로 입증하기 어렵습니다.
+2. ChatGPT Search, Perplexity, Google AI 개요·AI 모드, 네이버 AI 브리핑, Gemini에서 직접 질문하고 각 답변과 링크를 기록합니다. 엔진·질문·로캘·관측 시각·답변·출처를 `observations` 배열이나 설정 파일 기준 상대 경로의 JSON에 저장합니다. 첫 수집부터 모든 관측에 `mode`·`locale`·`region`(실제 접속 지역)·`run`(반복 회차)을 넣으세요. 전후 비교에는 네 가지가 모두 필요합니다.
+3. Search Console 실적을 함께 보려면 기준 보고서를 만들기 전에 `searchConsole`을 `file`·`property`·`reportType`·`searchType`·`aggregation`·`timeZone`·`filters`·`period`(`start`, `end`, `complete: true`)를 담은 객체로 지정합니다([필드](docs/search-console.ko.md)). `search-visibility`로 기준 보고서를 만든 뒤 엔진별 관측 수, 브랜드 언급률, 소유 출처 인용률을 확인합니다.
+4. 배포 후 같은 조건으로 답변을 다시 수집합니다. Search Console은 같은 설정으로, 겹치지 않는 같은 길이의 이후 기간을 내보냅니다. 새 보고서를 만들고 `search-visibility compare`를 실행합니다. 조건이 맞는 항목에만 증감이 표시됩니다. 차이와 함께 표본 수를 확인하세요. 답변 변동은 배포 효과를 단독으로 입증하기 어렵습니다.
+
+## 판정 기준
+
+- **robots.txt** 규칙은 최종 URL의 경로와 쿼리에 적용합니다. robots.txt를 읽지 못하면(429·5xx·타임아웃·네트워크 오류) 크롤러 접근은 **미확인**이며 "허용"으로 표시하지 않습니다. 웹 체크리스트와 확장은 토글을 없애고 AI 프롬프트도 robots.txt 변경을 지시하지 않습니다. JSON은 `"decision": "unknown"`, `"allowed": null`입니다(웹 API는 이 봇을 `crawlerMatrix`가 아닌 `crawlerUnverified`에 담습니다). 404는 문서화된 "제한 규칙 없음" 근거를 표시합니다.
+- **색인 차단**(robots 메타·`X-Robots-Tag`의 `noindex`·`none`·날짜가 지난 `unavailable_after`, 해석할 수 없는 날짜는 판정하지 않음)은 대상 봇·출처·지시값과 함께 점수 위에 표시합니다. 의도적으로 제외한 페이지는 `intentionallyExcluded`, `--expect-excluded` 또는 웹·확장 체크박스로 지정합니다. 확장의 현재 탭 점검은 HTTP 상태와 헤더를 미관측으로 표시합니다. 결과가 아주 많으면 차단 근거는 50건, JSON-LD 블록 상세는 200개까지 표시하고 생략한 수를 알립니다.
+- **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
+- **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.
+- **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.
+
+[판정 기준 문서](docs/page-signals.ko.md) · [Search Console 조건](docs/search-console.ko.md) · [AI 전후 비교](docs/ai-comparison.ko.md) · [다국어 URL](docs/localized-pages.ko.md)
+
+## 검색 콘솔 실측 데이터 가져오기
+
+모두 직접 준비한 로컬 파일이며 계정에 로그인하지 않습니다. 한 가지 입력만으로도 보고서를 만들 수 있습니다.
+
+| 설정 키 | 입력 | 확인할 수 있는 것 |
+| --- | --- | --- |
+| `urlInspection` | 저장한 Google URL Inspection API 응답 | 현재 canonical(HTML·헤더)과 Google의 마지막 관측 대조. [가이드](docs/url-inspection.ko.md) |
+| `googleAiPerformance` | 생성형 AI 실적 CSV | 웹 합계와 분리한 AI 노출, 클릭·CTR은 미제공. [가이드](docs/google-ai.ko.md) |
+| `bingAiPerformance` | AI Performance 기록 JSON | Total Citations와 질의별 Citation Share, 각 분모. [가이드](docs/bing-ai.ko.md) |
+| `naverSearchAdvisor` | 서치어드바이저 기록 JSON | 수집 오류와 추이, 색인 지표, 웹 검색 노출·클릭, 다음 확인 항목. [가이드](docs/korea-search.ko.md) |
+
+```sh
+git clone https://github.com/shaul1991/search-visibility && cd search-visibility
+npm run visibility -- examples/url-inspection/config.json
+npm run visibility -- examples/google-ai/performance.config.json
+npm run visibility -- examples/bing-ai/performance.config.json
+npm run visibility -- examples/korea-search/advisor-blocked.config.json
+```
 
 ## 플랫폼별 가이드
 
@@ -156,6 +185,8 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 | CLI 설정과 실제 데이터 입력 | [한국어](docs/workbench.ko.md) |
 | Search Console CSV 가져오기 | [한국어](docs/search-console.ko.md) · [English](docs/search-console.en.md) |
 | 다국어 URL·canonical·hreflang | [한국어](docs/localized-pages.ko.md) · [English](docs/localized-pages.en.md) |
+| robots.txt·색인·JSON-LD 판정 기준 | [한국어](docs/page-signals.ko.md) · [English](docs/page-signals.en.md) |
+| Google URL 검사와 현재 페이지 대조 | [한국어](docs/url-inspection.ko.md) · [English](docs/url-inspection.en.md) |
 | 네이버·Daum 검색과 네이버 AI 브리핑 | [한국어](docs/korea-search.ko.md) · [English](docs/korea-search.en.md) |
 | ChatGPT Search 인용과 유입 | [한국어](docs/chatgpt-search.ko.md) · [English](docs/chatgpt-search.en.md) |
 | Perplexity 모드별 관측 | [한국어](docs/perplexity-search.ko.md) · [English](docs/perplexity-search.en.md) |
@@ -244,7 +275,7 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 
 HTML과 JSON은 전체·엔진별·브랜드별 언급률과 인용률에 Wilson 95% 신뢰구간을 제공합니다. JSON의 `mentionInterval`과 `citationInterval`은 0~1 범위의 `lower`/`upper` 값을 담습니다. 관측이 없거나 소유 출처를 설정하지 않은 인용률의 구간은 `null`입니다. 표본 신뢰도(`sampleConfidence`)는 답변 수 30개 미만이면 `low`, 30–99개면 `medium`, 100개 이상이면 `high`입니다. 구간은 독립 표본을 가정하며 질문 선택이나 반복 응답의 편향은 반영하지 않습니다.
 
-`search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 브랜드 설정과 질문 수집 조건은 동일하게 유지하세요.
+`search-visibility visibility.config.json --lang ko --out before`를 실행한 후 관측을 갱신하고 `--out after`로 다시 실행하세요. `search-visibility compare before/report.json after/report.json --lang ko --out comparison`으로 양쪽의 인용 격차와 지표 증감을 확인합니다. 비율과 SoV 증감은 브랜드 설정이 같고 모든 답변이 수집 조건으로 짝지어질 때 표시됩니다.
 
 ## `llms.txt` 및 `llms-full.txt` 진단
 
@@ -276,8 +307,8 @@ Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. �
 
 | 도구 | 입력 |
 | --- | --- |
-| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` |
-| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25) 및 `expectIndexable` |
+| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` 또는 `expectExcluded` |
+| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25), `expectIndexable`, `intentionallyExcluded`(URL 배열) |
 | `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
 | `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |
 
