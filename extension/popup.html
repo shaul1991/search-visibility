@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Search Visibility</title>
+  <style>
+    :root {
+      --bg: #f6f6f2; --card: #fff; --ink: #17231e; --muted: #56635c; --line: #e2e5df; --brand: #1b3a2d;
+      --pass-bg: #e7f5ee; --pass-ink: #14532d; --warn-bg: #fef3c7; --warn-ink: #92400e;
+      --fail-bg: #fee2e2; --fail-ink: #991b1b; --info-bg: #e5eef5; --info-ink: #1e3a5f;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 440px; max-height: 600px; overflow-y: auto; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.45; }
+    header { background: var(--brand); color: #fff; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 10; }
+    header .brand { font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    header select { background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    header select option { color: var(--ink); background: #fff; }
+    main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .score-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .score { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+    .url-line { font-size: 11px; color: var(--muted); word-break: break-all; margin-top: 2px; }
+    .badges { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+    .badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .badge-PASS { background: var(--pass-bg); color: var(--pass-ink); }
+    .badge-WARN { background: var(--warn-bg); color: var(--warn-ink); }
+    .badge-FAIL { background: var(--fail-bg); color: var(--fail-ink); }
+    .badge-INFO { background: var(--info-bg); color: var(--info-ink); }
+    .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .btn-primary { background: var(--brand); color: #fff; border: 0; border-radius: 7px; padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .btn-primary:hover { background: #244d3c; }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; }
+    .btn-outline:hover { background: #f2f4f0; }
+    .section-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 8px; font-weight: 700; font-size: 13px; }
+    .prompt-box { margin: 8px 0 0; background: #10241c; color: #e6f4ec; border-radius: 8px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 150px; overflow-y: auto; }
+    .bot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .bot-pill { border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; display: flex; flex-direction: column; gap: 4px; }
+    .bot-pill.changed { border-color: #16a34a; background: #f0fdf4; }
+    .bot-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 700; font-size: 11px; }
+    .bot-agent { overflow-wrap: anywhere; }
+    .bot-sub { display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--muted); }
+    .sw { position: relative; display: inline-block; width: 32px; height: 18px; flex-shrink: 0; cursor: pointer; }
+    .sw input { opacity: 0; width: 0; height: 0; }
+    .sl { position: absolute; inset: 0; background: #d6d9d2; border-radius: 999px; transition: background 0.15s; }
+    .sl::before { content: ""; position: absolute; width: 12px; height: 12px; left: 3px; bottom: 3px; background: #fff; border-radius: 50%; transition: transform 0.15s; }
+    .sw input:checked + .sl { background: #16a34a; }
+    .sw input:checked + .sl::before { transform: translateX(14px); }
+    .check-row { display: grid; grid-template-columns: 46px 96px 1fr; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 12px; align-items: start; }
+    .check-row:first-child { border-top: 0; padding-top: 0; }
+    .check-label { font-weight: 600; word-break: break-word; }
+    .check-detail { color: var(--muted); word-break: break-word; }
+    .status-msg { padding: 24px 12px; text-align: center; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">Search Visibility</div>
+    <select id="lang-select" aria-label="Language">
+      <option value="en">English</option>
+      <option value="ko">한국어</option>
+      <option value="ja">日本語</option>
+      <option value="es">Español</option>
+      <option value="zh">简体中文</option>
+    </select>
+  </header>
+  <main id="app">
+    <div class="card status-msg" id="status-msg">Auditing current tab...</div>
+  </main>
+  <script type="module" src="popup.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Search Visibility — Live SEO & AI Checklist",
+  "short_name": "Search Visibility",
+  "version": "1.2.0",
+  "description": "1-click SEO, AI crawler (robots.txt), llms.txt, social preview, and JSON-LD audit for the current tab — including localhost — with tailored AI fix prompts.",
+  "permissions": ["activeTab", "scripting"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Audit Search & AI Visibility",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  }
+}

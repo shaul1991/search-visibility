@@ -38,6 +38,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Google Search y tráfico IA | CSV multilingüe de Search Console (incluye español y delimitador `;`) + referencias de ChatGPT/Perplexity/Gemini/Claude desde GA4 o logs |
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
 | Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
+| Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`) con interruptores de rastreadores y prompt IA en [`extension/`](extension/) |
 
 ```sh
 # Enviar alertas de auditoría a Discord, Telegram o Slack
