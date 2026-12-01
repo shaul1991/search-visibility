@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildExtensionPrompt,
   evaluatePageSnapshot,
+  extractUrlFromSelection,
   isPublicHttpUrl,
   SUPPORTED_LANGS,
 } from "../extension/evaluator.mjs";
@@ -11,8 +12,17 @@ import {
 test("extension manifest.json is valid Manifest V3 with minimal permissions", () => {
   const manifest = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting"]);
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "contextMenus"]);
+  assert.equal(manifest.background.service_worker, "background.mjs");
   assert.equal(manifest.action.default_popup, "popup.html");
+});
+
+test("extractUrlFromSelection parses explicit URLs and bare domains safely", () => {
+  assert.equal(extractUrlFromSelection("https://ai-team.shaul.kr/ko/"), "https://ai-team.shaul.kr/ko/");
+  assert.equal(extractUrlFromSelection("Check out https://example.org/docs."), "https://example.org/docs");
+  assert.equal(extractUrlFromSelection("ai-team.shaul.kr/en/"), "https://ai-team.shaul.kr/en/");
+  assert.equal(extractUrlFromSelection("just plain text without a url"), null);
+  assert.equal(extractUrlFromSelection(""), null);
 });
 
 test("evaluatePageSnapshot supports localhost dev URLs and scores 16 crawlers", () => {

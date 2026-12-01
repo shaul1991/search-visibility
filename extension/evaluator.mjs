@@ -126,6 +126,30 @@ export function isPublicHttpUrl(rawUrl) {
   }
 }
 
+export function extractUrlFromSelection(rawText) {
+  const text = String(rawText || "").trim();
+  if (!text || text.length > 2048) return null;
+
+  const explicit = text.match(/https?:\/\/[^\s<>"'`)\]]+/i);
+  if (explicit) {
+    const cleaned = explicit[0].replace(/[.,;:!?]+$/, "");
+    try {
+      const u = new URL(cleaned);
+      if (u.protocol === "https:" || u.protocol === "http:") return u.href;
+    } catch {}
+  }
+
+  const domainMatch = text.match(/(?:^|[\s(])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}(?:\/[^\s<>"'`)\]]*)?)/i);
+  if (domainMatch) {
+    const cleaned = domainMatch[1].replace(/[.,;:!?]+$/, "");
+    try {
+      const u = new URL(`https://${cleaned}`);
+      if (u.hostname.includes(".")) return u.href;
+    } catch {}
+  }
+  return null;
+}
+
 export function evaluatePageSnapshot(snapshot, lang = "en") {
   const isKo = lang === "ko";
   const urlObj = new URL(snapshot.url);

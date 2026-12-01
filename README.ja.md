@@ -38,7 +38,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
-| Chrome拡張機能 (MV3) | 開いているタブ（`localhost`含む）を1クリック診断・クローラーOn/Offトグル・AI修正プロンプトコピー（[`extension/`](extension/)） |
+| Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・クローラーOn/Offトグル・AI修正プロンプトコピー（[`extension/`](extension/)） |
 
 ```sh
 # Discord / Telegram / Slack へ診断サマリーを自動通知
