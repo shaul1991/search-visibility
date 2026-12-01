@@ -203,7 +203,7 @@ function renderHtml(origin) {
     <section class="cta-box">
       <h3 id="cta-title">Need full-site crawling, competitor AI SoV, or an MCP server?</h3>
       <p id="cta-sub">This web checklist audits one public URL at a time. Run the free, zero-dependency open-source CLI for BFS internal link crawling (--crawl), competitor citation gaps, GA4 AI referrals, and a local MCP server for Claude Code / Cursor / Codex.</p>
-      <div class="code-line">npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com --crawl --lang en</div>
+      <div class="code-line">npx search-visibility https://example.com --crawl --lang en</div>
       <div class="actions">
         <a class="btn-outline" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">View on GitHub</a>
       </div>
@@ -488,7 +488,7 @@ function renderHtml(origin) {
       const missingLlms = (data.llms || []).every((l) => !l.present);
       const changes = getBotChanges(data);
       const cliLang = currentLang === "ko" ? "ko" : "en";
-      const verifyCmd = "npx --yes --package=github:shaul1991/search-visibility search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang " + cliLang;
+      const verifyCmd = "npx search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings --lang " + cliLang;
 
       const P = {
         en: {

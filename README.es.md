@@ -14,16 +14,16 @@ Requiere Node.js 18 o superior. Sin dependencias npm ni claves API.
 
 ```sh
 # Auditoría instantánea de URL + sitemap
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang en
+npx search-visibility https://example.org/ --lang en
 
 # Rastreo BFS de enlaces internos (enlaces rotos, cadenas de redirección, páginas huérfanas)
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --crawl --max-pages 40 --lang en
+npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
 # Flujo repetible con comparación antes/después
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang en
+npx search-visibility init --lang en
+npx search-visibility ./visibility.config.json --out before --lang en
+npx search-visibility ./visibility.config.json --out after --lang en
+npx search-visibility compare before/report.json after/report.json --out comparison --lang en
 ```
 
 ## Funcionalidades principales

@@ -14,16 +14,16 @@ Node.js 18以降が必要です。外部パッケージやAPIキーは不要で�
 
 ```sh
 # 単一URLまたはサイトマップ自動検出で診断
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang en
+npx search-visibility https://example.org/ --lang en
 
 # 内部リンクBFSクロール（リンク切れ・リダイレクトチェーン・孤立ページ検出）
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --crawl --max-pages 40 --lang en
+npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
 # 繰り返し計測用の設定ファイルを生成して前後比較
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang en
+npx search-visibility init --lang en
+npx search-visibility ./visibility.config.json --out before --lang en
+npx search-visibility ./visibility.config.json --out after --lang en
+npx search-visibility compare before/report.json after/report.json --out comparison --lang en
 ```
 
 ## 主な機能

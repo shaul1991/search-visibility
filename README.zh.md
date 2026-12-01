@@ -14,16 +14,16 @@
 
 ```sh
 # 审计单个 URL（自动发现同源 sitemap）
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang en
+npx search-visibility https://example.org/ --lang en
 
 # 站内链接 BFS 爬取（检测死链、重定向链与孤立页面）
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --crawl --max-pages 40 --lang en
+npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
 # 生成配置文件并进行部署前后对比
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang en
+npx search-visibility init --lang en
+npx search-visibility ./visibility.config.json --out before --lang en
+npx search-visibility ./visibility.config.json --out after --lang en
+npx search-visibility compare before/report.json after/report.json --out comparison --lang en
 ```
 
 ## 核心功能

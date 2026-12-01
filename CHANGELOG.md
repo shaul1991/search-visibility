@@ -1,5 +1,12 @@
 # 변경 이력
 
+## 1.2.0 (2026-12-01)
+
+- npm 공식 패키지(`npx search-visibility`) 배포를 지원합니다.
+- `--notify-discord`, `--notify-telegram`, `--notify-slack`, `--notify-on (always|warn|fail)` 옵션으로 외부 의존성 없이 진단 요약을 Discord·Telegram·Slack으로 전송할 수 있습니다.
+- 라이브 웹 체크리스트(`https://search-visibility.js.org/`)를 5개 국어(`EN · KO · JA · ES · ZH`) + 브라우저 언어 자동 감지로 제공하고, Telegram·Discord·Threads/Meta·X·Slack·LinkedIn 공유 미리보기 크롤러 점검과 실시간 **크롤러 On/Off 토글 → AI 수정 프롬프트 자동 생성** 기능을 추가했습니다.
+- 5개 국어 README(`README.md`, `README.ko.md`, `README.ja.md`, `README.es.md`, `README.zh.md`), `SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md`, OIDC 릴리즈·웹 자동 배포 워크플로를 추가했습니다.
+
 ## 1.1.0 (2026-11-29)
 
 - AI 답변 관측의 언급률·인용률에 Wilson 95% 신뢰구간을 계산하고 한영 HTML에 표본 신뢰도와 함께 표시합니다.
