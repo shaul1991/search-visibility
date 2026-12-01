@@ -4,7 +4,7 @@
 
 零外部依赖的开源搜索与 AI 可见性（SEO / AEO / GEO）审计工具箱，包含 Node.js 18+ CLI、本地 stdio MCP 服务器与 12 个 Agent Skills。一站式检测技术 SEO、`llms.txt`、站内链接爬取、Google Search Console 表现、GA4/访问日志中的 AI 引流，以及竞品 AI 引用对比（SoV、Citation Gap、Wilson 95% 置信区间）。
 
-> **免安装 10 秒体验**: 打开 [https://search-visibility.js.org/?lang=zh](https://search-visibility.js.org/?lang=zh)，输入任意公开网址即可获得实时评分与**可直接粘贴给 AI 编程助手的修复提示词**。
+> **免安装 10 秒体验**: 打开 [https://search-visibility.js.org/?lang=zh](https://search-visibility.js.org/?lang=zh)，输入任意公开网址即可获得实时评分，并可通过 **On/Off 开关** 调整搜索/AI/社交爬虫权限，实时生成包含 `robots.txt` 规则的 **AI 编程助手修复提示词**。
 
 ![Search Visibility HTML 报告预览](docs/assets/report-en.png)
 

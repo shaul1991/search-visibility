@@ -79,6 +79,8 @@ test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", a
   assert.match(homeHtml, /Search Visibility/);
   assert.match(homeHtml, /buildAiPrompt/);
   assert.match(homeHtml, /copy-prompt-btn/);
+  assert.match(homeHtml, /data-bot-toggle/);
+  assert.match(homeHtml, /getBotChanges/);
 
   const llms = await worker.fetch(new Request("https://visibility.shaul.kr/llms.txt"), {}, {});
   assert.equal(llms.status, 200);
