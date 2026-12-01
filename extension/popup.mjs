@@ -1,6 +1,17 @@
-import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 
 const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
+const RELEASE_API = "https://api.github.com/repos/shaul1991/search-visibility/releases/latest";
+const UPDATE_CACHE_KEY = "sv_ext_latest_release";
+const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+const UPDATE_LABELS = {
+  en: "Update",
+  ko: "업데이트",
+  ja: "更新",
+  es: "Actualizar",
+  zh: "更新",
+};
 
 const UI = {
   en: {
@@ -303,10 +314,53 @@ function render() {
   });
 }
 
+let latestRelease = null;
+
+function renderUpdateBadge() {
+  const manifestVersion = chrome.runtime?.getManifest?.().version || "";
+  const verEl = document.getElementById("ext-version");
+  if (verEl && manifestVersion) verEl.textContent = `v${manifestVersion}`;
+  const btn = document.getElementById("update-btn");
+  if (!btn || !manifestVersion || !latestRelease?.tag) return;
+  if (isNewerVersion(latestRelease.tag, manifestVersion)) {
+    const label = UPDATE_LABELS[lang] || UPDATE_LABELS.en;
+    btn.textContent = `${label} ${latestRelease.tag} ↗`;
+    btn.href = latestRelease.url || "https://github.com/shaul1991/search-visibility/releases/latest";
+    btn.classList.remove("hidden");
+  } else {
+    btn.classList.add("hidden");
+  }
+}
+
+async function checkLatestRelease() {
+  try {
+    const raw = localStorage.getItem(UPDATE_CACHE_KEY);
+    if (raw) {
+      const cached = JSON.parse(raw);
+      if (cached && Date.now() - cached.checkedAt < UPDATE_CACHE_TTL_MS) {
+        latestRelease = cached;
+        renderUpdateBadge();
+        return;
+      }
+    }
+  } catch {}
+  try {
+    const res = await fetch(RELEASE_API, { headers: { Accept: "application/vnd.github+json" } });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data?.tag_name) {
+      latestRelease = { tag: data.tag_name, url: data.html_url || "", checkedAt: Date.now() };
+      try { localStorage.setItem(UPDATE_CACHE_KEY, JSON.stringify(latestRelease)); } catch {}
+      renderUpdateBadge();
+    }
+  } catch {}
+}
+
 document.getElementById("lang-select").addEventListener("change", async (e) => {
   if (SUPPORTED_LANGS.includes(e.target.value)) {
     lang = e.target.value;
     try { localStorage.setItem("sv_ext_lang", lang); } catch {}
+    renderUpdateBadge();
     if (mode === "selected" && selectedUrl) {
       try { remoteReport = await fetchRemoteAudit(selectedUrl); } catch {}
     }
@@ -315,6 +369,8 @@ document.getElementById("lang-select").addEventListener("change", async (e) => {
 });
 
 async function init() {
+  renderUpdateBadge();
+  checkLatestRelease();
   const t = UI[lang] || UI.en;
   document.getElementById("lang-select").value = lang;
   document.getElementById("status-msg").textContent = t.loading;

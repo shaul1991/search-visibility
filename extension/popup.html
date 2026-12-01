@@ -13,6 +13,11 @@
     body { margin: 0; width: 440px; max-height: 600px; overflow-y: auto; font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.45; }
     header { background: var(--brand); color: #fff; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 10; }
     header .brand { font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+    .ver-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,0.16); color: #d6e7de; }
+    .hdr-right { display: inline-flex; align-items: center; gap: 6px; }
+    .update-pill { display: inline-flex; align-items: center; gap: 3px; background: #34d399; color: #09261b; border-radius: 999px; padding: 3px 8px; font-size: 11px; font-weight: 800; text-decoration: none; }
+    .update-pill:hover { background: #2cc18b; }
+    .hidden { display: none !important; }
     header select { background: rgba(255,255,255,0.16); color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 999px; padding: 3px 9px; font-size: 12px; font-weight: 600; cursor: pointer; }
     header select option { color: var(--ink); background: #fff; }
     main { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
@@ -54,14 +59,20 @@
 </head>
 <body>
   <header>
-    <div class="brand">Search Visibility</div>
-    <select id="lang-select" aria-label="Language">
-      <option value="en">English</option>
-      <option value="ko">한국어</option>
-      <option value="ja">日本語</option>
-      <option value="es">Español</option>
-      <option value="zh">简体中文</option>
-    </select>
+    <div class="brand">
+      <span>Search Visibility</span>
+      <span id="ext-version" class="ver-badge"></span>
+    </div>
+    <div class="hdr-right">
+      <a id="update-btn" class="update-pill hidden" href="https://github.com/shaul1991/search-visibility/releases/latest" target="_blank" rel="noopener"></a>
+      <select id="lang-select" aria-label="Language">
+        <option value="en">English</option>
+        <option value="ko">한국어</option>
+        <option value="ja">日本語</option>
+        <option value="es">Español</option>
+        <option value="zh">简体中文</option>
+      </select>
+    </div>
   </header>
   <main id="app">
     <div class="card status-msg" id="status-msg">Auditing current tab...</div>
