@@ -28,7 +28,7 @@ test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, an
     [
       "https://demo.example/",
       new Response(
-        `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Demo Cloud — Search Visibility Guide</title><meta name="description" content="Production SEO and AI visibility guide."><link rel="canonical" href="https://demo.example/"><meta property="og:title" content="Demo Cloud"><meta property="og:description" content="SEO & GEO guide"><meta property="og:image" content="https://demo.example/og.png"><meta name="twitter:card" content="summary_large_image"><script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Demo Cloud"}</script></head><body><h1>Demo Cloud</h1></body></html>`,
+        `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="google-site-verification" content="abc123"><title>Demo Cloud — Search Visibility Guide</title><meta name="description" content="Production SEO and AI visibility guide."><link rel="canonical" href="https://demo.example/"><link rel="icon" href="/favicon.ico"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta property="og:title" content="Demo Cloud"><meta property="og:description" content="SEO & GEO guide"><meta property="og:image" content="https://demo.example/og.png"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Demo Cloud"><meta name="twitter:image" content="https://demo.example/og.png"><script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Demo Cloud"}</script></head><body><h1>Demo Cloud</h1></body></html>`,
         { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
       ),
     ],
@@ -70,6 +70,10 @@ test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, an
   assert.equal(meta.allowed, true);
   assert.equal(report.llms[0].present, true);
   assert.equal(report.llms[1].present, false);
+  const platformItems = report.items.filter((i) => i.category === "platform");
+  assert.equal(platformItems.find((i) => i.label === "viewport")?.level, "PASS");
+  assert.equal(platformItems.find((i) => i.label === "apple-touch-icon")?.level, "PASS");
+  assert.match(platformItems.find((i) => i.detail.includes("Google"))?.detail || "", /Google/);
 });
 
 test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", async () => {

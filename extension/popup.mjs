@@ -117,6 +117,9 @@ async function collectInPage() {
   }
   const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute("href") || "";
   const hreflangs = [...document.querySelectorAll('link[rel="alternate"][hreflang]')].map((l) => l.getAttribute("hreflang")).filter(Boolean);
+  const favicon = document.querySelector('link[rel~="icon"]')?.getAttribute("href") || "";
+  const appleTouchIcon = document.querySelector('link[rel*="apple-touch-icon"]')?.getAttribute("href") || "";
+  const manifest = document.querySelector('link[rel="manifest"]')?.getAttribute("href") || "";
   const h1s = [...document.querySelectorAll("h1")];
   const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent?.trim() || "").filter(Boolean);
 
@@ -143,6 +146,9 @@ async function collectInPage() {
     meta,
     canonical,
     hreflangs,
+    favicon,
+    appleTouchIcon,
+    manifest,
     h1Count: h1s.length,
     firstH1: h1s[0]?.textContent?.trim().slice(0, 80) || "",
     jsonLd,

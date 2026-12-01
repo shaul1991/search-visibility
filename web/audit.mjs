@@ -470,7 +470,11 @@ export async function runWebAudit(inputUrl, { lang = "ko", fetchImpl = fetch } =
     const ogTitle = page.meta["og:title"]?.trim();
     const ogDesc = page.meta["og:description"]?.trim();
     const ogImage = page.meta["og:image"]?.trim();
+    const ogUrl = page.meta["og:url"]?.trim();
     const twCard = page.meta["twitter:card"]?.trim();
+    const twTitle = page.meta["twitter:title"]?.trim();
+    const twDesc = page.meta["twitter:description"]?.trim();
+    const twImage = page.meta["twitter:image"]?.trim();
     const themeColor = page.meta["theme-color"]?.trim();
     const blockedSocial = crawlerMatrix.filter((b) => b.role === "social" && !b.allowed);
 
@@ -483,7 +487,13 @@ export async function runWebAudit(inputUrl, { lang = "ko", fetchImpl = fetch } =
     } else {
       pushItem("social", "PASS", "og:image", ogImage);
     }
-    pushItem("social", twCard ? "PASS" : "INFO", "twitter:card", twCard || t("twitter:card 미설정 (X·Discord 큰 이미지 카드는 summary_large_image 권장)", "twitter:card not set (use summary_large_image for large X/Discord cards)"));
+    pushItem("social", ogUrl ? "PASS" : "INFO", "og:url", ogUrl || t("og:url 미설정 (공유 시 canonical/최종 URL 사용)", "og:url not set (falls back to final URL)"));
+    pushItem("social", twCard ? "PASS" : "WARN", "twitter:card", twCard || t("twitter:card 미설정 (X·Discord 큰 이미지 카드는 summary_large_image 권장)", "twitter:card not set (use summary_large_image for large X/Discord cards)"));
+    pushItem("social", twTitle ? "PASS" : (ogTitle ? "INFO" : "WARN"), "twitter:title", twTitle || (ogTitle ? t("미설정 (og:title로 대체됨)", "Not set (falls back to og:title)") : t("twitter:title 및 og:title 모두 누락", "Missing both twitter:title and og:title")));
+    pushItem("social", twImage ? "PASS" : (ogImage ? "INFO" : "WARN"), "twitter:image", twImage || (ogImage ? t("미설정 (og:image로 대체됨)", "Not set (falls back to og:image)") : t("twitter:image 및 og:image 모두 누락", "Missing both twitter:image and og:image")));
+    if (twDesc) {
+      pushItem("social", "PASS", "twitter:description", twDesc.slice(0, 120));
+    }
     pushItem("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || t("theme-color 미설정 (Discord 임베드 좌측 색상·모바일 브라우저 테마)", "theme-color not set (controls Discord embed accent color)"));
     if (blockedSocial.length > 0) {
       pushItem(
@@ -508,6 +518,36 @@ export async function runWebAudit(inputUrl, { lang = "ko", fetchImpl = fetch } =
     } else {
       pushItem("structuredData", "PASS", "JSON-LD", t(`${page.jsonLd.length}개 블록 유효 · 타입: ${jsonLd.types.join(", ") || "감지됨"}`, `${page.jsonLd.length} valid block(s) · Types: ${jsonLd.types.join(", ") || "detected"}`));
     }
+
+    // 7. Browser, Apple & Search Verification (<head>)
+    const htmlSource = pageRes.body || "";
+    const viewport = page.meta.viewport?.trim();
+    pushItem("platform", viewport ? "PASS" : "WARN", "viewport", viewport || t("meta viewport 누락 (Google 모바일 친화성 필수)", "Missing meta viewport (required for Google mobile-friendliness)"));
+
+    const hasFavicon = page.icons.length > 0 || /<link[^>]+rel=["'][^"']*\bicon\b[^"']*["']/i.test(htmlSource);
+    pushItem("platform", hasFavicon ? "PASS" : "WARN", "favicon", hasFavicon ? (page.icons[0] || t("파비콘 선언 확인", "Favicon declared")) : t("link rel=\"icon\" 누락 (Google 검색 결과 및 브라우저 탭 아이콘)", "Missing link rel=\"icon\" (used in Google Search & browser tabs)"));
+
+    const appleIconMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*>/i);
+    const appleHref = appleIconMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
+    pushItem("platform", appleIconMatch ? "PASS" : "INFO", "apple-touch-icon", appleHref || (appleIconMatch ? t("Apple 터치 아이콘 선언 확인", "Apple touch icon declared") : t("미설정 (Safari · iOS 홈 화면 아이콘 권장)", "Not set (recommended for Safari & iOS Home Screen)")));
+
+    const manifestMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*\bmanifest\b[^"']*["'][^>]*>/i);
+    const manifestHref = manifestMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
+    pushItem("platform", manifestMatch ? "PASS" : "INFO", "Web Manifest", manifestHref || (manifestMatch ? t("manifest 선언 확인", "Web app manifest declared") : t("link rel=\"manifest\" 미설정 (PWA 선택)", "No link rel=\"manifest\" (optional for PWA)")));
+
+    const verifications = [
+      page.meta["google-site-verification"] ? "Google" : null,
+      page.meta["naver-site-verification"] ? "Naver" : null,
+      page.meta["msvalidate.01"] ? "Bing" : null,
+    ].filter(Boolean);
+    pushItem(
+      "platform",
+      verifications.length > 0 ? "PASS" : "INFO",
+      t("검색엔진 소유 확인 메타", "Site Verification Meta"),
+      verifications.length > 0
+        ? t(`감지됨: ${verifications.join(", ")}`, `Detected: ${verifications.join(", ")}`)
+        : t("meta 소유 확인 태그 없음 (DNS TXT 또는 HTML 파일 인증 시 정상)", "No meta verification tags (fine if verified via DNS TXT or file)")
+    );
 
     const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
     for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;

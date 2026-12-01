@@ -39,15 +39,21 @@ function renderHtml(origin) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Search Visibility · Free Live SEO & AI Visibility Checklist</title>
   <meta name="description" content="Audit any public URL in 10 seconds for technical SEO, robots.txt AI crawlers, llms.txt, social previews, JSON-LD, and get a ready-to-paste AI fix prompt." />
+  <meta name="theme-color" content="#1b3a2d" />
+  <meta name="apple-mobile-web-app-title" content="Search Visibility" />
   <link rel="canonical" href="${origin}/" />
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
   <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Search Visibility" />
   <meta property="og:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
   <meta property="og:description" content="Check if your site is ready for Google, ChatGPT, and Perplexity in 10 seconds — zero install, MIT open source." />
   <meta property="og:url" content="${origin}/" />
   <meta property="og:image" content="${origin}/logo.png" />
   <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
+  <meta name="twitter:description" content="Audit any public URL in 10 seconds for Google, ChatGPT, Perplexity, Telegram & Discord readiness — zero install, 5 languages." />
+  <meta name="twitter:image" content="${origin}/logo.png" />
   <script type="application/ld+json">${JSON.stringify({
     "@context": "https://schema.org",
     "@type": "WebApplication",
@@ -252,7 +258,8 @@ function renderHtml(origin) {
           crawlers: "3. robots.txt & 사이트맵",
           llms: "4. AI 친화 문서 (llms.txt)",
           social: "5. 공유 미리보기 (카카오·슬랙·X)",
-          structuredData: "6. 구조화 데이터 (JSON-LD)"
+          structuredData: "6. 구조화 데이터 (JSON-LD)",
+          platform: "7. 브라우저 · Apple · 검색엔진 소유 확인"
         }
       },
       en: {
@@ -294,7 +301,8 @@ function renderHtml(origin) {
           crawlers: "3. robots.txt & Sitemap",
           llms: "4. AI Docs (llms.txt)",
           social: "5. Social Share Preview",
-          structuredData: "6. Structured Data (JSON-LD)"
+          structuredData: "6. Structured Data (JSON-LD)",
+          platform: "7. Browser, Apple & Search Verification"
         }
       },
       ja: {
@@ -336,7 +344,8 @@ function renderHtml(origin) {
           crawlers: "3. robots.txt & サイトマップ",
           llms: "4. AI向け文書 (llms.txt)",
           social: "5. SNS共有プレビュー",
-          structuredData: "6. 構造化データ (JSON-LD)"
+          structuredData: "6. 構造化データ (JSON-LD)",
+          platform: "7. ブラウザ・Apple・検索所有権確認"
         }
       },
       es: {
@@ -378,7 +387,8 @@ function renderHtml(origin) {
           crawlers: "3. robots.txt y Sitemap",
           llms: "4. Documentos IA (llms.txt)",
           social: "5. Vista previa social",
-          structuredData: "6. Datos estructurados (JSON-LD)"
+          structuredData: "6. Datos estructurados (JSON-LD)",
+          platform: "7. Navegador, Apple y verificación de búsqueda"
         }
       },
       zh: {
@@ -420,7 +430,8 @@ function renderHtml(origin) {
           crawlers: "3. robots.txt 与网站地图",
           llms: "4. AI 友好文档 (llms.txt)",
           social: "5. 社交分享预览",
-          structuredData: "6. 结构化数据 (JSON-LD)"
+          structuredData: "6. 结构化数据 (JSON-LD)",
+          platform: "7. 浏览器、Apple 与搜索引擎验证"
         }
       }
     };
@@ -589,7 +600,7 @@ function renderHtml(origin) {
       currentPrompt = buildAiPrompt(data, lang);
       const changes = getBotChanges(data);
 
-      const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData"];
+      const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData", "platform"];
       const catCards = catOrder.map((cat) => {
         const rows = (data.items || []).filter((i) => i.category === cat);
         if (!rows.length) return "";
