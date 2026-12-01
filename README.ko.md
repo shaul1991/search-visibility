@@ -280,14 +280,14 @@ Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. �
 | `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
 | `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |
 
-Claude Desktop에서는 `claude_desktop_config.json`에 아래 항목을 추가합니다. Cursor에서는 `.cursor/mcp.json`에 같은 항목을 추가하고 서버 객체에 `"type": "stdio"`를 지정합니다. Node 실행 파일과 MCP를 지원하는 체크아웃의 스크립트에 절대 경로를 지정합니다.
+Claude Desktop에서는 `claude_desktop_config.json`에 아래 항목을 추가합니다. Cursor에서는 `.cursor/mcp.json`에 같은 항목을 추가하고 서버 객체에 `"type": "stdio"`를 지정합니다. 저장소를 별도로 클론하지 않아도 `npx`로 npm 공식 패키지를 바로 실행할 수 있습니다.
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
-      "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "ko"]
+      "command": "npx",
+      "args": ["-y", "search-visibility", "mcp", "--lang", "ko"]
     }
   }
 }
@@ -296,5 +296,5 @@ Claude Desktop에서는 `claude_desktop_config.json`에 아래 항목을 추가�
 Codex에서는 다음 명령으로 같은 서버를 등록합니다.
 
 ```sh
-codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang ko
+codex mcp add search-visibility -- npx -y search-visibility mcp --lang ko
 ```

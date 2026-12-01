@@ -62,14 +62,14 @@ cadenas de redirección, páginas huérfanas del sitemap y problemas en llms.txt
 
 ## Servidor MCP local
 
-Ejecuta `search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`).
+Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`).
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
-      "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
+      "command": "npx",
+      "args": ["-y", "search-visibility", "mcp", "--lang", "en"]
     }
   }
 }
