@@ -111,12 +111,15 @@ function renderHtml(origin) {
     .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
     .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
     .btn-outline:hover { background: #f2f4f0; }
-    .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-top: 12px; }
-    .bot-pill { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.15s, background 0.15s; }
+    .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
+    .bot-pill { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; transition: border-color 0.15s, background 0.15s; }
     .bot-pill.changed { border-color: #16a34a; background: #f0fdf4; }
     .bot-pill .bot-name { font-weight: 700; font-size: 13px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .bot-pill .bot-agent { overflow-wrap: anywhere; }
-    .bot-pill .bot-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+    .bot-pill .bot-agent { overflow-wrap: anywhere; min-width: 0; }
+    .bot-pill .bot-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px 8px; font-size: 12px; color: var(--muted); min-width: 0; }
+    .bot-pill .bot-label { min-width: 0; overflow-wrap: anywhere; }
+    .bot-pill .bot-badges { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-left: auto; flex-shrink: 0; }
+    .bot-pill .badge { padding: 2px 8px; font-size: 11px; white-space: nowrap; }
     .bot-switch { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; cursor: pointer; }
     .bot-switch input { opacity: 0; width: 0; height: 0; }
     .bot-slider { position: absolute; inset: 0; background: #d6d9d2; border-radius: 999px; transition: background 0.15s; }
@@ -611,8 +614,8 @@ function renderHtml(origin) {
             '</label>' +
           '</div>' +
           '<div class="bot-meta">' +
-            '<span>' + esc(b.label) + '</span>' +
-            '<span style="display:inline-flex;align-items:center;gap:4px">' +
+            '<span class="bot-label">' + esc(b.label) + '</span>' +
+            '<span class="bot-badges">' +
               (isChanged ? '<span class="badge badge-INFO">' + esc(c.changedTag) + '</span>' : '') +
               '<span class="badge ' + (desired ? 'badge-PASS' : 'badge-WARN') + '">' + esc(desired ? c.allowed : c.blocked) + '</span>' +
             '</span>' +
