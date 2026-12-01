@@ -279,14 +279,14 @@ Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newli
 | `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
 | `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |
 
-For Claude Desktop, merge this entry into `claude_desktop_config.json`. For Cursor, use the same entry in `.cursor/mcp.json` and add `"type": "stdio"` to the server object. Use absolute paths to Node and the script from a checkout with MCP support.
+For Claude Desktop, merge this entry into `claude_desktop_config.json`. For Cursor, use the same entry in `.cursor/mcp.json` and add `"type": "stdio"` to the server object. No local clone required — `npx` runs the published npm package directly.
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
-      "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
+      "command": "npx",
+      "args": ["-y", "search-visibility", "mcp", "--lang", "en"]
     }
   }
 }
@@ -295,5 +295,5 @@ For Claude Desktop, merge this entry into `claude_desktop_config.json`. For Curs
 Register the same server in Codex.
 
 ```sh
-codex mcp add search-visibility -- /abs/path/to/node /abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs mcp --lang en
+codex mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```

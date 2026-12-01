@@ -62,14 +62,14 @@ search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_UR
 
 ## 本地 MCP 服务器
 
-使用 Node.js 18+ 运行 `search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`compare_reports`、`analyze_observations`）。
+使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`compare_reports`、`analyze_observations`）。
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
-      "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
+      "command": "npx",
+      "args": ["-y", "search-visibility", "mcp", "--lang", "en"]
     }
   }
 }

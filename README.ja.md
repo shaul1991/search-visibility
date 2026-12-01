@@ -62,14 +62,14 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 
 ## ローカルMCPサーバー設定
 
-Node.js 18+ で `search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`）。
+Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`）。
 
 ```json
 {
   "mcpServers": {
     "search-visibility": {
-      "command": "/abs/path/to/node",
-      "args": ["/abs/path/to/search-visibility/skills/seo-orchestrator/scripts/visibility.mjs", "mcp", "--lang", "en"]
+      "command": "npx",
+      "args": ["-y", "search-visibility", "mcp", "--lang", "en"]
     }
   }
 }
