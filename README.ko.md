@@ -68,7 +68,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
 | Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
-| Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 1클릭 점검 · 크롤러 On/Off 토글 · AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
+| Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 크롤러 On/Off 토글 · AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
 
 ### Discord · Telegram · Slack 알림 전송
 

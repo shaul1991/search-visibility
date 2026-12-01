@@ -1,9 +1,15 @@
-import { buildExtensionPrompt, evaluatePageSnapshot, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+
+const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 
 const UI = {
   en: {
     loading: "Auditing current tab...",
+    loadingSelected: "Auditing selected URL...",
     unsupported: "Open an http:// or https:// page (including localhost) to run an audit.",
+    selectedBanner: "Auditing selected URL",
+    switchToTab: "Audit current tab instead",
+    switchToSelected: "Audit selected URL",
     copyPrompt: "Copy AI Fix Prompt",
     copied: "Copied!",
     openWeb: "Open Web Report ↗",
@@ -16,7 +22,11 @@ const UI = {
   },
   ko: {
     loading: "현재 탭을 점검하고 있습니다...",
+    loadingSelected: "드래그 선택한 URL을 점검하고 있습니다...",
     unsupported: "http:// 또는 https:// 페이지(localhost 포함)에서 실행해 주세요.",
+    selectedBanner: "드래그 선택한 URL 점검 결과",
+    switchToTab: "현재 탭 점검하기",
+    switchToSelected: "선택한 URL 점검하기",
     copyPrompt: "🤖 AI 수정 프롬프트 복사",
     copied: "복사됨!",
     openWeb: "웹 보고서 열기 ↗",
@@ -29,7 +39,11 @@ const UI = {
   },
   ja: {
     loading: "現在のタブを診断中...",
+    loadingSelected: "選択したURLを診断中...",
     unsupported: "http:// または https:// ページ（localhost含む）で実行してください。",
+    selectedBanner: "選択URLの診断結果",
+    switchToTab: "現在のタブを診断",
+    switchToSelected: "選択URLを診断",
     copyPrompt: "🤖 AI修正プロンプトをコピー",
     copied: "コピー完了!",
     openWeb: "Webレポートを開く ↗",
@@ -42,7 +56,11 @@ const UI = {
   },
   es: {
     loading: "Auditando la pestaña actual...",
+    loadingSelected: "Auditando URL seleccionada...",
     unsupported: "Abre una página http:// o https:// (incluido localhost) para auditar.",
+    selectedBanner: "Auditando URL seleccionada",
+    switchToTab: "Auditar pestaña actual",
+    switchToSelected: "Auditar URL seleccionada",
     copyPrompt: "🤖 Copiar Prompt IA",
     copied: "¡Copiado!",
     openWeb: "Abrir en la web ↗",
@@ -55,7 +73,11 @@ const UI = {
   },
   zh: {
     loading: "正在检测当前标签页...",
+    loadingSelected: "正在检测选中的 URL...",
     unsupported: "请在 http:// 或 https:// 页面（支持 localhost）上使用。",
+    selectedBanner: "选中 URL 的检测结果",
+    switchToTab: "改为检测当前标签页",
+    switchToSelected: "检测选中的 URL",
     copyPrompt: "🤖 复制 AI 修复提示词",
     copied: "已复制!",
     openWeb: "在网页打开 ↗",
@@ -116,6 +138,7 @@ async function collectInPage() {
 
   return {
     url: location.href,
+    selectedText: window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "",
     title: document.title || "",
     meta,
     canonical,
@@ -131,15 +154,35 @@ async function collectInPage() {
 
 let lang = detectLang();
 let rawSnapshot = null;
+let selectedUrl = null;
+let remoteReport = null;
+let mode = "tab"; // "selected" | "tab"
 let overrides = {};
+
+async function fetchRemoteAudit(targetUrl) {
+  const apiLang = lang === "ko" ? "ko" : "en";
+  const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}`);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Failed to audit selected URL");
+  return {
+    url: data.finalUrl || targetUrl,
+    host: data.host,
+    isPublic: true,
+    score: data.score,
+    counts: data.counts,
+    items: data.items,
+    crawlerMatrix: data.crawlerMatrix,
+    llms: data.llms,
+  };
+}
 
 function render() {
   const t = UI[lang] || UI.en;
   document.getElementById("lang-select").value = lang;
   const app = document.getElementById("app");
-  if (!rawSnapshot) return;
+  const report = mode === "selected" ? remoteReport : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang) : null);
+  if (!report) return;
 
-  const report = evaluatePageSnapshot(rawSnapshot, lang);
   const prompt = buildExtensionPrompt(report, overrides, lang);
   const changedCount = Object.keys(overrides).length;
 
@@ -172,7 +215,15 @@ function render() {
     ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
 
+  const modeBanner = selectedUrl
+    ? `<div class="card" style="background:#f3faf6;border-color:#b7d8c7;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px">
+        <span style="font-size:11px;font-weight:700;color:#14532d">${esc(mode === "selected" ? t.selectedBanner : selectedUrl)}</span>
+        <button type="button" class="btn-outline" id="toggle-mode-btn" style="padding:3px 8px;font-size:11px;flex-shrink:0">${esc(mode === "selected" ? t.switchToTab : t.switchToSelected)}</button>
+      </div>`
+    : "";
+
   app.innerHTML = `
+    ${modeBanner}
     <section class="card">
       <div class="score-row">
         <div>
@@ -207,6 +258,23 @@ function render() {
     </section>
   `;
 
+  document.getElementById("toggle-mode-btn")?.addEventListener("click", async () => {
+    overrides = {};
+    if (mode === "selected") {
+      mode = "tab";
+      render();
+    } else if (selectedUrl) {
+      mode = "selected";
+      app.innerHTML = `<div class="card status-msg">${esc(t.loadingSelected)}</div>`;
+      try {
+        remoteReport = await fetchRemoteAudit(selectedUrl);
+        render();
+      } catch (err) {
+        app.innerHTML = `<div class="card status-msg">${esc(err instanceof Error ? err.message : String(err))}</div>`;
+      }
+    }
+  });
+
   document.getElementById("copy-prompt").addEventListener("click", async (e) => {
     await navigator.clipboard.writeText(prompt).catch(() => {});
     e.target.textContent = t.copied;
@@ -229,10 +297,13 @@ function render() {
   });
 }
 
-document.getElementById("lang-select").addEventListener("change", (e) => {
+document.getElementById("lang-select").addEventListener("change", async (e) => {
   if (SUPPORTED_LANGS.includes(e.target.value)) {
     lang = e.target.value;
     try { localStorage.setItem("sv_ext_lang", lang); } catch {}
+    if (mode === "selected" && selectedUrl) {
+      try { remoteReport = await fetchRemoteAudit(selectedUrl); } catch {}
+    }
     render();
   }
 });
@@ -253,6 +324,17 @@ async function init() {
       func: collectInPage,
     });
     rawSnapshot = result;
+    const candidate = extractUrlFromSelection(result.selectedText);
+    if (candidate && isPublicHttpUrl(candidate) && candidate !== result.url) {
+      selectedUrl = candidate;
+      mode = "selected";
+      document.getElementById("status-msg").textContent = `${t.loadingSelected} (${candidate})`;
+      try {
+        remoteReport = await fetchRemoteAudit(candidate);
+      } catch {
+        mode = "tab";
+      }
+    }
     render();
   } catch (err) {
     document.getElementById("status-msg").textContent = err instanceof Error ? err.message : String(err);

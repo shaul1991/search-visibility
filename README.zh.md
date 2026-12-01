@@ -38,7 +38,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
-| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、爬虫 On/Off 开关与 AI 修复提示词复制（加载 [`extension/`](extension/) 目录） |
+| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持爬虫开关与 AI 修复提示词复制（加载 [`extension/`](extension/) 目录） |
 
 ```sh
 # 将审计结果自动推送到 Discord、Telegram 或 Slack
