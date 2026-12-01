@@ -233,6 +233,8 @@ export function evaluatePageSnapshot(snapshot, lang = "en") {
   const ogDesc = String(snapshot.meta?.["og:description"] || "").trim();
   const ogImage = String(snapshot.meta?.["og:image"] || "").trim();
   const twCard = String(snapshot.meta?.["twitter:card"] || "").trim();
+  const twTitle = String(snapshot.meta?.["twitter:title"] || "").trim();
+  const twImage = String(snapshot.meta?.["twitter:image"] || "").trim();
   const themeColor = String(snapshot.meta?.["theme-color"] || "").trim();
 
   push("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || (isKo ? "og:title 누락" : "Missing og:title"));
@@ -244,8 +246,28 @@ export function evaluatePageSnapshot(snapshot, lang = "en") {
   } else {
     push("social", "PASS", "og:image", ogImage);
   }
-  push("social", twCard ? "PASS" : "INFO", "twitter:card", twCard || (isKo ? "미설정 (summary_large_image 권장)" : "Not set (summary_large_image recommended)"));
+  push("social", twCard ? "PASS" : "WARN", "twitter:card", twCard || (isKo ? "미설정 (summary_large_image 권장)" : "Not set (summary_large_image recommended)"));
+  push("social", twTitle ? "PASS" : (ogTitle ? "INFO" : "WARN"), "twitter:title", twTitle || (ogTitle ? (isKo ? "og:title로 대체됨" : "Falls back to og:title") : (isKo ? "twitter:title 누락" : "Missing twitter:title")));
+  push("social", twImage ? "PASS" : (ogImage ? "INFO" : "WARN"), "twitter:image", twImage || (ogImage ? (isKo ? "og:image로 대체됨" : "Falls back to og:image") : (isKo ? "twitter:image 누락" : "Missing twitter:image")));
   push("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || (isKo ? "미설정 (Discord 임베드 색상)" : "Not set (Discord embed accent)"));
+
+  // 7. Browser, Apple & Search Verification
+  const viewport = String(snapshot.meta?.viewport || "").trim();
+  push("platform", viewport ? "PASS" : "WARN", "viewport", viewport || (isKo ? "meta viewport 누락 (Google 모바일 필수)" : "Missing meta viewport"));
+  push("platform", snapshot.favicon ? "PASS" : "WARN", "favicon", snapshot.favicon || (isKo ? "link rel=\"icon\" 누락" : "Missing link rel=\"icon\""));
+  push("platform", snapshot.appleTouchIcon ? "PASS" : "INFO", "apple-touch-icon", snapshot.appleTouchIcon || (isKo ? "미설정 (Safari·iOS 아이콘 권장)" : "Not set (Safari/iOS icon)"));
+  push("platform", snapshot.manifest ? "PASS" : "INFO", "Web Manifest", snapshot.manifest || (isKo ? "link rel=\"manifest\" 미설정" : "No link rel=\"manifest\""));
+  const verifications = [
+    snapshot.meta?.["google-site-verification"] ? "Google" : null,
+    snapshot.meta?.["naver-site-verification"] ? "Naver" : null,
+    snapshot.meta?.["msvalidate.01"] ? "Bing" : null,
+  ].filter(Boolean);
+  push(
+    "platform",
+    verifications.length ? "PASS" : "INFO",
+    isKo ? "검색엔진 소유 확인 메타" : "Site Verification Meta",
+    verifications.length ? verifications.join(", ") : (isKo ? "meta 태그 없음 (DNS/파일 인증 시 정상)" : "None (ok if verified via DNS/file)")
+  );
 
   // 6. JSON-LD
   const jsonLdBlocks = snapshot.jsonLd || [];
