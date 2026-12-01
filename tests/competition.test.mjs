@@ -37,7 +37,15 @@ test("competitive comparison handles order, changed rosters, legacy data, and HT
   }));
   const comparison = compareReports(before, after);
   assert.equal(comparison.ai.competition.sameRoster, true);
-  assert.equal(comparison.ai.competition.brands[0].shareOfVoice.delta, 0.5 - 1 / 3);
+  // 표본 구성이 다르고 수집 조건이 없으면 SoV 증감을 비운다.
+  assert.equal(comparison.ai.competition.completeSample, false);
+  assert.deepEqual(comparison.ai.competition.brands[0].shareOfVoice, { before: 1 / 3, after: 0.5, delta: null });
+  const conditions = { mode: "web", locale: "ko-KR", region: "KR", run: 1 };
+  const observed = config.observations.map(row => ({ ...row, ...conditions }));
+  const matched = compareReports(report(analyzeObservations({ ...config, observations: observed })),
+    report(analyzeObservations({ ...config, observations: observed.map((row, index) => ({ ...row, answer: index ? row.answer : "가온" })) })));
+  assert.equal(matched.ai.competition.completeSample, true);
+  assert.equal(typeof matched.ai.competition.brands[0].shareOfVoice.delta, "number");
   assert.equal(comparison.ai.competition.before.citationGaps.length, 1);
   assert.equal(comparison.ai.competition.after.citationGaps.length, 0);
   const html = withLocale("en", () => renderComparison(comparison));

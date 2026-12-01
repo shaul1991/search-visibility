@@ -1,0 +1,33 @@
+{
+  "sample": true,
+  "searchConsole": {
+    "file": "../search-console/pages.csv",
+    "reportType": "search-results",
+    "searchType": "web",
+    "aggregation": "page",
+    "property": "sc-domain:예시.example",
+    "timeZone": "America/Los_Angeles",
+    "filters": {},
+    "period": {
+      "start": "2026-11-09",
+      "end": "2026-11-15",
+      "complete": true
+    }
+  },
+  "googleAiPerformance": {
+    "file": "gen-ai-pages.csv",
+    "reportType": "generative-ai-search",
+    "searchType": "web",
+    "aggregation": "page",
+    "totalImpressions": 200,
+    "recordedAt": "2026-11-20",
+    "property": "sc-domain:예시.example",
+    "timeZone": "America/Los_Angeles",
+    "filters": {},
+    "period": {
+      "start": "2026-11-09",
+      "end": "2026-11-15",
+      "complete": true
+    }
+  }
+}

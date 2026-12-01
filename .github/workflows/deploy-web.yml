@@ -8,6 +8,12 @@ on:
       - "skills/seo-orchestrator/scripts/html.mjs"
       - "skills/seo-orchestrator/scripts/indexing.mjs"
       - "skills/seo-orchestrator/scripts/locale.mjs"
+      - "skills/seo-orchestrator/scripts/robots.mjs"
+      - "skills/seo-orchestrator/scripts/index-status.mjs"
+      - "skills/seo-orchestrator/scripts/structured-data.mjs"
+      - "skills/seo-orchestrator/scripts/hreflang.mjs"
+      - "skills/seo-orchestrator/scripts/link-header.mjs"
+      - "skills/seo-orchestrator/scripts/canonical.mjs"
       - "docs/assets/logo.png"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:

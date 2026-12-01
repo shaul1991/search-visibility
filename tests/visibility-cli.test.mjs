@@ -226,13 +226,20 @@ test("compare reports preserves zero, marks unavailable deltas and escapes HTML"
   const beforeFile = "baseline/report.json";
   const afterFile = "after.json";
   const before = JSON.parse(await readFile(join(cwd, beforeFile), "utf8"));
+  before.searchPerformance.scope = {property: "sc-domain:example.org", reportType: "search-results", searchType: "web",
+    aggregation: "property", timeZone: "America/Los_Angeles", filters: {}, period: {start: "2026-11-01", end: "2026-11-07", days: 7, complete: true}};
   const after = structuredClone(before);
+  after.searchPerformance.scope.period = {start: "2026-11-08", end: "2026-11-14", days: 7, complete: true};
   const engine = "<img src=x>";
+  const answer = (name, query, mentioned, cited) => ({engine: name, query, mode: "web", locale: "ko-KR", region: "KR", run: 1,
+    observedAt: "2026-11-01", mentioned, cited});
   before.ai.byEngine = [{engine: engine.toUpperCase(), sampleSize: 2, mentionRate: 0, citationRate: null}];
+  before.ai.records = [answer(engine.toUpperCase(), "q1", false, null), answer(engine.toUpperCase(), "q2", false, null)];
   after.ai.byEngine = [
     {engine, sampleSize: 2, mentionRate: 0.5, citationRate: 0},
     {engine: "New", sampleSize: 1, mentionRate: 1, citationRate: 0},
   ];
+  after.ai.records = [answer(engine, "q1", true, false), answer(engine, "q2", false, false), answer("New", "q1", true, false)];
   after.site.pages[0].results.push({level:"FAIL"}, {level:"WARN"});
   after.searchPerformance.clicks = 35;
   after.searchPerformance.ctr = 0.1;
@@ -249,7 +256,10 @@ test("compare reports preserves zero, marks unavailable deltas and escapes HTML"
   assert.equal(json.searchPerformance.impressions.delta, 0);
   assert.equal(json.searchPerformance.clicks.delta, 15);
   assert.ok(Math.abs(json.searchPerformance.ctr.delta - (0.1 - 20 / 350)) < 1e-12);
+  assert.equal(json.searchPerformance.status, "comparable");
+  assert.equal(json.ai.byEngine[0].status, "comparable");
   assert.deepEqual(json.ai.byEngine[0].mentionRate, {before:0, after:0.5, delta:0.5});
+  assert.deepEqual(json.ai.byEngine[0].paired.mentionRate, {before:0, after:0.5, delta:0.5});
   assert.deepEqual(json.ai.byEngine[0].citationRate, {before:null, after:0, delta:null});
   assert.equal(json.ai.byEngine[1].mentionRate.delta, null);
   const html = await readFile(join(cwd, "diff/index.html"), "utf8");
@@ -261,11 +271,15 @@ test("compare reports preserves zero, marks unavailable deltas and escapes HTML"
 
   after.site.pages[0].error = "Unavailable";
   after.searchPerformance.dimension = "date";
+  delete after.ai.records;
   await writeFile(join(cwd, afterFile), JSON.stringify(after));
   assert.equal(run(cwd, "compare", beforeFile, afterFile, "--out", "partial").status, 0);
   const partial = JSON.parse(await readFile(join(cwd, "partial/report.json"), "utf8"));
   assert.equal(partial.site.fail.delta, null);
   assert.equal(partial.searchPerformance.clicks.delta, null);
+  assert.deepEqual(partial.searchPerformance.reasons.map(reason => [reason.code, reason.field]), [["different", "dimension"]]);
+  assert.equal(partial.ai.byEngine[0].status, "unverified");
+  assert.deepEqual(partial.ai.byEngine[0].mentionRate, {before:0, after:0.5, delta:null});
   assert.match(await readFile(join(cwd, "partial/index.html"), "utf8"), /lang="ko"/);
 
   const invalid = run(cwd, "compare", beforeFile, "diff/report.json", "--out", "invalid", "--lang", "en");

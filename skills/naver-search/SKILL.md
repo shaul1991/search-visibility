@@ -35,6 +35,8 @@ Sitemap: https://www.example.com/sitemap.xml
 
 - 출처: [robots.txt 설정하기](https://searchadvisor.naver.com/guide/seo-basic-robots)
 
+서치어드바이저의 수집 현황·사이트 진단·노출/클릭 수치를 함께 볼 때는 `seo-orchestrator`의 `naverSearchAdvisor` 입력을 사용합니다([국내 검색 가이드](https://github.com/shaul1991/search-visibility/blob/main/docs/korea-search.ko.md)). 단계 간 전환율을 만들거나 사이트 합계로 특정 URL의 미색인 원인을 단정하지 않습니다.
+
 ## 대표 URL·로봇 메타·HTTP
 
 - 같은 내용은 하나의 호스트·URL로. 여러 주소가 필요하면 대표 주소로 **HTTP 301**, 어렵다면 `rel="canonical"`. www 유무도 한쪽으로 리다이렉트. 메인 페이지는 canonical보다 HTTP 리다이렉트를 권장합니다.

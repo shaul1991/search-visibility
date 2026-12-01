@@ -1,5 +1,5 @@
 import { t, currentLocale } from "./locale.mjs";
-const HEADER_NAMES = new Map(Object.entries({
+export const HEADER_NAMES = new Map(Object.entries({
   page: ["page", "pages", "top pages", "페이지", "인기 페이지", "상위 페이지", "ページ", "上位のページ", "上位ページ", "seiten", "top-seiten", "beliebteste seiten", "häufigste seiten", "die häufigsten seiten", "pages les plus populaires", "meilleures pages", "página", "páginas", "páginas principales", "páginas con mejor rendimiento"],
   query: ["query", "queries", "top queries", "검색어", "인기 검색어", "상위 검색어", "クエリ", "上位のクエリ", "上位クエリ", "検索キーワード", "suchanfragen", "top-suchanfragen", "beliebteste suchanfragen", "häufigste suchanfragen", "die häufigsten suchanfragen", "requêtes", "requêtes les plus fréquentes", "meilleures requêtes", "consulta", "consultas", "consultas principales", "consultas con mejor rendimiento"],
   date: ["date", "dates", "날짜", "日付", "datum", "fecha", "fechas"],

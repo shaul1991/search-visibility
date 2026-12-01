@@ -61,6 +61,37 @@ Ejecuta `search-visibility https://example.com --crawl --max-pages 40 --lang en`
 cadenas de redirección, páginas huérfanas del sitemap y problemas en llms.txt, y propón los cambios en el código.
 ```
 
+## Cómo se evalúan los resultados
+
+- Las reglas de **robots.txt** se aplican a la ruta y la consulta de la URL final. Si no se puede leer robots.txt (429, 5xx, tiempo de espera o error de red), el acceso de los rastreadores queda **sin verificar** y nunca se muestra como «permitido»: la web y la extensión quitan el interruptor y el prompt de IA no pide cambiar robots.txt. El JSON indica `"decision": "unknown"` y `"allowed": null` (la API web lista esos bots en `crawlerUnverified`, separados de `crawlerMatrix`). Un 404 muestra la base documentada de «sin reglas de restricción».
+- Los **bloqueos de indexación** (`noindex`, `none` o un `unavailable_after` cuya fecha ya pasó, en la meta robots o `X-Robots-Tag`; las fechas que no se pueden interpretar no se evalúan) aparecen encima de la puntuación con el bot afectado, el origen y el valor. Marca las páginas excluidas a propósito con `intentionallyExcluded`, `--expect-excluded` o la casilla de la web y la extensión. La auditoría de la pestaña actual muestra el estado HTTP y las cabeceras como no observados. Si los resultados son muy numerosos, se muestran hasta 50 orígenes de bloqueo y 200 detalles de bloques JSON-LD, con el número de omitidos.
+- **JSON-LD** se evalúa por bloque: error de sintaxis, sin `@type`, falta una propiedad obligatoria, propiedades comprobadas presentes o comprobación detallada no admitida. Aprobar solo cubre las propiedades indicadas.
+- **hreflang** admite declaraciones en HTML, en la cabecera HTTP `Link` o en sitemaps XML; revisa códigos, autorreferencia, enlaces de retorno y conflictos, y marca como sin verificar los destinos fuera de la muestra. La falta de `x-default` es una indicación opcional.
+- **`compare`** etiqueta los resultados de Search Console y de IA como comparables, distintos o sin verificar y deja `delta: null` con los motivos cuando las condiciones difieren o faltan. Search Console requiere propiedad, informe, tipo de búsqueda, agregación, zona horaria, filtros y periodos completos, sin solaparse y de igual duración. Las respuestas de IA se emparejan por pregunta exacta, motor, `mode`, `locale`, `region` y `run`. Los cambios de FAIL/WARN del sitio requieren las mismas páginas, intención y versión de reglas, con robots.txt legible.
+
+Detalles (en inglés): [criterios](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [comparación de IA](docs/ai-comparison.en.md) · [URL multilingües](docs/localized-pages.en.md)
+
+## Importa datos medidos de las consolas de búsqueda
+
+Todas las entradas son archivos locales que aportas tú; no se inicia sesión en ninguna cuenta. Basta una sola para generar un informe.
+
+| Clave de configuración | Entrada | Qué muestra |
+| --- | --- | --- |
+| `urlInspection` | Respuestas guardadas de la API URL Inspection de Google | Canonical actual (HTML y cabecera) frente a la última observación de Google. [Guía](docs/url-inspection.en.md) |
+| `googleAiPerformance` | CSV de rendimiento de IA generativa | Impresiones de IA separadas del total web; clics y CTR como no disponibles. [Guía](docs/google-ai.en.md) |
+| `bingAiPerformance` | Registro JSON de AI Performance | Total Citations y Citation Share por consulta, con sus denominadores. [Guía](docs/bing-ai.en.md) |
+| `naverSearchAdvisor` | Registro JSON de Naver Search Advisor | Errores de rastreo y tendencia, métricas de índice, impresiones y clics web y siguientes revisiones. [Guía](docs/korea-search.en.md) |
+
+```sh
+git clone https://github.com/shaul1991/search-visibility && cd search-visibility
+npm run visibility -- examples/url-inspection/config.json --lang en
+npm run visibility -- examples/google-ai/performance.config.json --lang en
+npm run visibility -- examples/bing-ai/performance.config.json --lang en
+npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
+```
+
+La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano.
+
 ## Servidor MCP local
 
 Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`).

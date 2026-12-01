@@ -15,7 +15,7 @@ description: >-
 - **보이는 본문과 일치하는 값만** 넣습니다. 모르는 가격·시각·재고·평점은 비워 두고 만들지 않습니다(Google AI 기능 문서도 "구조화된 데이터가 보이는 텍스트와 일치"를 권장).
 - 마크업해도 리치 결과·노출은 보장되지 않습니다(Google·네이버 모두 명시).
 - 형식은 JSON-LD를 기본으로 합니다(Google 지원, 네이버는 Microdata 또는 JSON-LD 권장). `<head>` 또는 `<body>`의 `<script type="application/ld+json">`.
-- 검증: Google [리치 결과 테스트](https://search.google.com/test/rich-results), [Schema Markup Validator](https://validator.schema.org/)(네이버 가이드가 schema.org 도구 사용을 안내), `seo-orchestrator` Skill의 `scripts/seo-check.mjs`(JSON 파싱·필수 속성만 확인).
+- 검증: Google [리치 결과 테스트](https://search.google.com/test/rich-results), [Schema Markup Validator](https://validator.schema.org/)(네이버 가이드가 schema.org 도구 사용을 안내), `seo-orchestrator` Skill의 `scripts/seo-check.mjs`(블록별 JSON 문법·타입과 Event·BreadcrumbList·WebSite·연관채널의 일부 속성만 확인. 그 밖의 타입은 "상세 검사 미지원"이며 통과해도 리치 결과 자격을 뜻하지 않음).
 
 ## 지원 차이(2026-11-04)
 
@@ -149,5 +149,6 @@ description: >-
 </script>
 ```
 
+- Google(2026-12-01 확인): `itemListElement`에 ListItem 2개 이상, 각 항목의 `position`·`name`·`item` 필수(마지막 항목의 `item`은 선택).
 - 네이버: "홈", "top" 같은 일반어 대신 페이지를 설명하는 이름, 넓은 범위→구체 순서, 너무 긴 텍스트·숫자·특수문자만으로 된 이름 금지.
 - 출처: [네이버 BreadcrumbList](https://searchadvisor.naver.com/guide/structured-data-breadcrumb), [Google 탐색경로](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb?hl=ko)

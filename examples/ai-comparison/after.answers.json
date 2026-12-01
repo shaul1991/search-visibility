@@ -4,6 +4,9 @@
     "query": "서울의 주말 행사 일정은 어디서 확인하나요?",
     "observedAt": "2026-11-11T09:00:00+09:00",
     "locale": "ko-KR",
+    "mode": "web",
+    "region": "KR",
+    "run": 1,
     "answer": "예시 행사는 주말 행사 일정을 제공합니다.",
     "sources": [
       "https://행사.example/서울"
@@ -14,6 +17,9 @@
     "query": "Where can I find weekend events in New York?",
     "observedAt": "2026-11-11T09:00:00-05:00",
     "locale": "en-US",
+    "mode": "web",
+    "region": "US",
+    "run": 1,
     "answer": "Example Events lists weekend events in New York.",
     "sources": [
       "https://행사.example/new-york"

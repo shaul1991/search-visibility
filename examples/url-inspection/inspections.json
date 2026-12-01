@@ -1,0 +1,31 @@
+[
+  {
+    "inspectionUrl": "https://example.org/ko/book",
+    "inspectedAt": "2026-11-26T09:00:00Z",
+    "deployedAt": "2026-11-25T08:00:00Z",
+    "response": {
+      "inspectionResult": {
+        "indexStatusResult": {
+          "verdict": "PASS",
+          "lastCrawlTime": "2026-11-24T12:00:00Z",
+          "userCanonical": "https://example.org/ko/book",
+          "googleCanonical": "https://example.org/book"
+        }
+      }
+    }
+  },
+  {
+    "inspectionUrl": "https://example.org/en/book",
+    "inspectedAt": "2026-11-27T09:00:00Z",
+    "response": {
+      "inspectionResult": {
+        "indexStatusResult": {
+          "verdict": "NEUTRAL",
+          "coverageState": "Crawled - currently not indexed",
+          "pageFetchState": "SUCCESSFUL",
+          "lastCrawlTime": "2026-11-26T01:00:00Z"
+        }
+      }
+    }
+  }
+]

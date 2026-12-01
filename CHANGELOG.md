@@ -1,5 +1,32 @@
 # 변경 이력
 
+## 미출시
+
+### 판정 변경(기존 결과가 달라질 수 있음)
+
+- robots.txt를 읽지 못한 경우(429·5xx·타임아웃·네트워크 오류) 웹·확장·CLI가 봇 접근을 **미확인**으로 표시합니다(`decision: "unknown"`, `allowed: null`). 이전 버전의 확장은 미확인 봇의 토글을 표시하지 않습니다.
+- 웹·확장이 CLI와 같은 규칙으로 최종 URL의 경로와 **쿼리**에 robots.txt를 적용합니다. 웹의 404 robots.txt 항목은 WARN에서 INFO로 바뀝니다.
+- 웹의 색인·canonical 상세 자리에 채널명이 표시되던 문제와 hreflang 언어가 비어 보이던 문제를 고쳤습니다. 색인 차단 근거를 점수 위에 표시합니다. 확장의 현재 탭은 응답 헤더를 미관측으로 표시합니다.
+- `compare`는 Search Console 조회 조건과 AI 답변 수집 조건이 확인된 경우에만 증감을 계산합니다. 조건이 없는 이전 보고서는 `delta: null`과 사유를 반환합니다.
+- JSON-LD를 블록별로 판정하며 `{}`는 통과가 아닙니다. Google 필수 속성인 BreadcrumbList `position`·`item`(2개 이상), WebSite `url`을 WARN으로 검사합니다.
+- 웹 API의 `crawlerMatrix`는 판정한 봇만 담고, 미확인 봇은 `crawlerUnverified`로 분리합니다.
+- 사이트 FAIL·WARN 증감은 같은 색인 목표·점검 규칙 버전(`site.ruleset`)이고 robots.txt를 읽었으며 429·5xx 응답이 없을 때만 계산합니다.
+- 웹에서 합쳐진 `X-Robots-Tag` 때문에 대상 봇을 구분할 수 없으면 "대상 범위 미확인"으로 표시합니다.
+- 같거나 겹치는 조회 기간, 행이 없는 Search Console 내보내기, 선언 기간 밖 날짜가 있는 자료는 증감을 비웁니다.
+- 지난 `unavailable_after`는 색인 제외로 판정합니다. 제외를 의도한 페이지를 robots.txt가 막으면 경고합니다.
+- Event 장소를 모두 검사하고 `@id` 참조를 해석합니다. 형식이 깨진 날짜는 FAIL입니다. JSON `structuredData`는 블록별 요약(`checks`에 횟수)을 담습니다.
+- 확장의 canonical 판정은 CLI·웹과 같습니다(상대 경로·중복 WARN, 충돌·빈 값·`<head>` 밖 FAIL).
+- 관측 파일의 `status`가 `failed`·`no-answer`인 레코드는 `answer`·`sources`를 넣으면 오류입니다. 형식이 맞지 않는 `mode`·`region`·`run`은 기록하지 않습니다.
+- 지나치게 많은 canonical·hreflang 선언은 보고서에서 일부만 남기고 생략 수를 표시합니다.
+- `x-default`가 없는 hreflang은 WARN 대신 INFO입니다. HTTP `Link` 헤더 canonical을 인정하고 HTML과 다르면 FAIL입니다.
+
+### 추가
+
+- `urlInspection`, `googleAiPerformance`, `bingAiPerformance`, `naverSearchAdvisor` 입력과 HTML·JSON 섹션, 합성 예제.
+- `searchConsole` 객체 형식(조회 조건), 관측 필드 `mode`·`region`·`run`·`status`.
+- `intentionallyExcluded`, `--expect-excluded`, MCP `expectExcluded`·`intentionallyExcluded`, 웹·확장의 제외 의도 체크박스.
+- HTTP `Link` 헤더·XML 사이트맵 hreflang 수집과 자기 참조·반환 링크·충돌·대상 상태 점검.
+
 ## 1.2.1 (2026-12-01)
 
 - CLI `seo-check.mjs`에 `google-site-verification`, `msvalidate.01`, `theme-color`, `apple-mobile-web-app-title` 및 SNS·메신저 공유 크롤러(`TelegramBot`, `Discordbot`, `facebookexternalhit`, `Twitterbot`, `Slackbot-LinkExpanding`, `LinkedInBot`) 점검을 추가했습니다.

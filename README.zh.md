@@ -61,6 +61,37 @@ search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_UR
 找出死链(4xx/5xx)、多跳重定向链、sitemap 孤立页以及 llms.txt 问题，并在代码库中定位修复。
 ```
 
+## 判定规则
+
+- **robots.txt** 规则应用于最终 URL 的路径和查询参数。无法读取 robots.txt（429、5xx、超时或网络错误）时，爬虫访问为**未确认**，绝不显示为“允许”：网页清单和扩展会移除开关，AI 提示词也不会要求修改 robots.txt。JSON 中为 `"decision": "unknown"`、`"allowed": null`（网页 API 将这些爬虫放在 `crawlerUnverified`，与 `crawlerMatrix` 分开）。404 会显示文档记载的“无限制规则”依据。
+- **索引阻止**（robots meta 或 `X-Robots-Tag` 中的 `noindex`、`none` 或日期已过的 `unavailable_after`；无法解析的日期不作判定）连同目标爬虫、来源和指令值显示在评分上方。有意排除的页面请用 `intentionallyExcluded`、`--expect-excluded` 或网页与扩展中的复选框标记。扩展检测当前标签页时，HTTP 状态和响应头显示为未观测。结果过多时，最多显示 50 条阻止来源和 200 个 JSON-LD 区块详情，并注明省略数量。
+- **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
+- **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
+- **`compare`** 为 Search Console 和 AI 结果标注可比较、条件不同或条件未确认；条件不同或缺失时给出原因并返回 `delta: null`。Search Console 需要资源、报告、搜索类型、汇总单位、时区、过滤条件以及长度相同、互不重叠且完整的时间段。AI 回答按原始问题、引擎、`mode`、`locale`、`region` 和 `run` 配对。站点 FAIL/WARN 的增减仅在页面、索引目标和规则版本相同且可读取 robots.txt 时计算。
+
+详情（英文）：[判定规则](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI 对比](docs/ai-comparison.en.md) · [多语言 URL](docs/localized-pages.en.md)
+
+## 导入搜索控制台的实测数据
+
+所有输入都是您自行提供的本地文件，不会登录任何账号。只需其中一项即可生成报告。
+
+| 配置键 | 输入 | 可查看内容 |
+| --- | --- | --- |
+| `urlInspection` | 保存的 Google URL Inspection API 响应 | 当前 canonical（HTML 与响应头）与 Google 最近一次观测对照。[指南](docs/url-inspection.en.md) |
+| `googleAiPerformance` | 生成式 AI 效果 CSV | 与网页总量分开显示的 AI 展示次数；点击和点击率标为未提供。[指南](docs/google-ai.en.md) |
+| `bingAiPerformance` | AI Performance 记录 JSON | Total Citations 与各查询的 Citation Share 及其分母。[指南](docs/bing-ai.en.md) |
+| `naverSearchAdvisor` | Naver Search Advisor 记录 JSON | 抓取错误与趋势、索引指标、网页搜索展示与点击、下一步检查项。[指南](docs/korea-search.en.md) |
+
+```sh
+git clone https://github.com/shaul1991/search-visibility && cd search-visibility
+npm run visibility -- examples/url-inspection/config.json --lang en
+npm run visibility -- examples/google-ai/performance.config.json --lang en
+npm run visibility -- examples/bing-ai/performance.config.json --lang en
+npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
+```
+
+CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
+
 ## 本地 MCP 服务器
 
 使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`compare_reports`、`analyze_observations`）。

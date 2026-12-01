@@ -9,10 +9,18 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { isCliEntry } from "./cli-entry.mjs";
 
-import { parseHtml, checkCanonical, httpUrl } from "./html.mjs";
+import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./html.mjs";
 import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
 import { indexingRules, reportIndexing } from "./indexing.mjs";
+import { describeBlock, describeCrawlBlock, describeIndexing, indexingStatus, normalizeIntent, unreadableExclusions } from "./index-status.mjs";
+import { analyzeJsonLd, describeBlockResult, describeCheck, describeOmittedBlocks } from "./structured-data.mjs";
+import {
+  decideRobotsPath, describeRobotsFetch, describeRobotsHandling, evaluateRobots, normalizeRobotsPath,
+  parseRobots, readRobots, robotsEngine, robotsPathFor,
+} from "./robots.mjs";
+import { comparableUrl, parseLinkHeader } from "./link-header.mjs";
+import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, usable } from "./hreflang.mjs";
 
 export { parseHtml };
 
@@ -20,68 +28,35 @@ export const UA = "seo-skills-check/0.1 (+https://github.com/shaul1991/search-vi
 
 // ---------- JSON-LD ----------
 
-function flattenLd(node, out = []) {
-  if (Array.isArray(node)) node.forEach((n) => flattenLd(n, out));
-  else if (node && typeof node === "object") {
-    if (node["@graph"]) flattenLd(node["@graph"], out);
-    if (node["@type"]) out.push(node);
-  }
-  return out;
-}
-
-const typesOf = (n) => [].concat(n["@type"] || []).map(String);
-
-function checkDate(value, field, add) {
-  if (typeof value !== "string") return add("FAIL", t("구조화 데이터", "Structured data"), `Event.${field}`, (currentLocale() === "en" ? `${field} must be a string` : `${field}가 문자열이 아님`), "structured-data");
-  if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return add("FAIL", t("구조화 데이터", "Structured data"), `Event.${field}`, (currentLocale() === "en" ? `Invalid ISO 8601 value: ${value}` : `ISO-8601 아님: ${value}`), "structured-data");
-  if (/T00:00(:00)?/.test(value)) add("WARN", t("구조화 데이터", "Structured data"), `Event.${field}`, (currentLocale() === "en" ? `Midnight placeholder (T00:00): ${value}. Use only the date when the time is unknown` : `자정(T00:00)으로 채운 값: ${value}. 시간을 모르면 날짜만 쓰기`), "structured-data");
-  else if (/T\d{2}:\d{2}/.test(value) && !/(Z|[+-]\d{2}:?\d{2})$/.test(value)) add("WARN", t("구조화 데이터", "Structured data"), `Event.${field}`, (currentLocale() === "en" ? `Missing UTC offset: ${value} (example: +09:00)` : `시간에 UTC 오프셋 없음: ${value} (예: +09:00)`), "structured-data");
-}
-
 export function checkJsonLd(blocks, add) {
-  const nodes = [];
-  blocks.forEach((raw, i) => {
-    try { flattenLd(JSON.parse(raw), nodes); }
-    catch (e) { add("FAIL", t("구조화 데이터", "Structured data"), `JSON-LD #${i + 1}`, (currentLocale() === "en" ? `Invalid JSON: ${String(e.message).slice(0, 80)}` : `JSON 파싱 실패: ${String(e.message).slice(0, 80)}`), "structured-data"); }
+  const channel = () => t("구조화 데이터", "Structured data");
+  const report = (level, item, detail) => add(level, channel(), item, detail, "structured-data");
+  const failures = [];
+  const grouped = new WeakMap();
+  const analysis = analyzeJsonLd(blocks, (check, node) => {
+    // 연관채널 속성은 노드마다 한 줄로 묶어 보고한다.
+    if (check.code === "channel") {
+      const seen = grouped.get(node) ?? new Set();
+      if (seen.has(check.feature)) return;
+      grouped.set(node, seen.add(check.feature));
+    }
+    failures.push(check);
+  }, (block) => {
+    // 문법 오류와 타입 없는 블록은 상세 목록의 상한과 관계없이 모두 보고한다.
+    if (block.state === "syntax-error") report("FAIL", `JSON-LD #${block.index}`, (currentLocale() === "en" ? `Invalid JSON: ${block.error}` : `JSON 파싱 실패: ${block.error}`));
+    else if (block.state === "no-type") report("WARN", `JSON-LD #${block.index}`, describeBlockResult(block, currentLocale()));
   });
-  if (!blocks.length) add("INFO", t("구조화 데이터", "Structured data"), "JSON-LD", t("없음", "Missing"), "structured-data");
-  else add("INFO", t("구조화 데이터", "Structured data"), t("유형", "Types"), [...new Set(nodes.flatMap(typesOf))].join(", ") || t("(@type 없음)", "(No @type)"), "structured-data");
+  if (!blocks.length) report("INFO", "JSON-LD", t("없음", "Missing"));
+  else report("INFO", t("유형", "Types"), analysis.types.join(", ") || t("(@type 없음)", "(No @type)"));
 
-  for (const n of nodes) {
-    const types = typesOf(n);
-    if (types.some((x) => /Event$/.test(x))) {
-      if (!n.name) add("FAIL", t("구조화 데이터", "Structured data"), "Event.name", t("필수 속성 없음", "Required property missing"), "structured-data");
-      if (!n.startDate) add("FAIL", t("구조화 데이터", "Structured data"), "Event.startDate", t("필수 속성 없음", "Required property missing"), "structured-data");
-      else checkDate(n.startDate, "startDate", add);
-      if (n.endDate) checkDate(n.endDate, "endDate", add);
-      const loc = [].concat(n.location || [])[0];
-      if (!loc) add("FAIL", t("구조화 데이터", "Structured data"), "Event.location", t("필수 속성 없음", "Required property missing"), "structured-data");
-      else {
-        if (!loc.name) add("WARN", t("구조화 데이터", "Structured data"), "Event.location.name", t("장소 이름 없음", "Missing venue name"), "structured-data");
-        if (!loc.address) add("FAIL", t("구조화 데이터", "Structured data"), "Event.location.address", t("주소 없음(Google 필수)", "Missing address (required by Google)"), "structured-data");
-      }
-      if (n.name && loc?.name && String(n.name).trim() === String(loc.name).trim()) add("WARN", t("구조화 데이터", "Structured data"), "Event.name", t("행사명이 장소명과 같음", "Event name matches the venue name"), "structured-data");
-      if (!n.eventStatus) add("INFO", t("구조화 데이터", "Structured data"), "Event.eventStatus", t("없음 → Google은 EventScheduled로 간주", "Missing. Google assumes EventScheduled"), "structured-data");
-      if (!n.image) add("WARN", t("구조화 데이터", "Structured data"), "Event.image", t("권장 속성 없음", "Recommended property missing"), "structured-data");
-    }
-    if (types.includes("BreadcrumbList")) {
-      const items = [].concat(n.itemListElement || []);
-      if (!items.length) add("FAIL", t("구조화 데이터", "Structured data"), "BreadcrumbList", t("itemListElement 없음", "Missing itemListElement"), "structured-data");
-      for (const it of items) {
-        const name = it.name ?? it.item?.name;
-        if (!name) add("FAIL", t("구조화 데이터", "Structured data"), "BreadcrumbList.name", t("name 없음(네이버 필수)", "Missing name (required by Naver)"), "structured-data");
-        else if (/^(홈|home|top)$/i.test(String(name).trim())) add("WARN", t("구조화 데이터", "Structured data"), "BreadcrumbList.name", (currentLocale() === "en" ? `Generic name "${name}". Naver recommends a name that describes the page` : `일반어 "${name}" — 네이버는 페이지를 설명하는 이름 권장`), "structured-data");
-      }
-    }
-    if ((types.includes("Organization") || types.includes("Person")) && n.sameAs !== undefined) {
-      if (!n.name || !n.url) add("WARN", t("구조화 데이터", "Structured data"), `${types[0]}.sameAs`, t("네이버 연관채널은 name·url·sameAs 필수", "Naver associated channels require name, url and sameAs"), "structured-data");
-    }
-    if (types.includes("WebSite") && !n.name) add("WARN", t("구조화 데이터", "Structured data"), "WebSite.name", t("사이트 이름 없음", "Missing site name"), "structured-data");
+  for (const check of failures) report(check.level, check.code === "channel" ? check.feature : check.property, describeCheck(check, currentLocale()));
+  for (const block of analysis.blocks) {
+    if (block.nodeCount) report("INFO", `${t("JSON-LD 검사 범위", "JSON-LD coverage")} #${block.index}`, describeBlockResult(block, currentLocale()));
   }
-  const events = nodes.filter((n) => typesOf(n).some((x) => /Event$/.test(x)));
-  if (events.length > 1) add("WARN", t("구조화 데이터", "Structured data"), t("Event 개수", "Event count"), (currentLocale() === "en" ? `${events.length} events. Google's event experience supports pages dedicated to one event. Use ItemList on listing pages` : `${events.length}개 — Google 이벤트 환경은 한 이벤트에 집중한 상세(리프) 페이지만 지원. 목록 페이지는 ItemList 권장`), "structured-data");
-  if (events.length) add("INFO", t("구조화 데이터", "Structured data"), t("Event 지역", "Event regions"), t("Google 이벤트 검색 환경 제공 지역에 한국 없음(2026-11-04 확인). 네이버 Event 가이드 없음", "Google's event experience excludes South Korea (checked 2026-11-04). Naver has no Event guide"), "structured-data");
-  return nodes;
+  if (analysis.omittedBlocks) report("INFO", t("JSON-LD 검사 범위", "JSON-LD coverage"), describeOmittedBlocks(analysis.omittedBlocks, currentLocale()));
+  if (analysis.events > 1) report("WARN", t("Event 개수", "Event count"), (currentLocale() === "en" ? `${analysis.events} events. Google's event experience supports pages dedicated to one event. Use ItemList on listing pages` : `${analysis.events}개 — Google 이벤트 환경은 한 이벤트에 집중한 상세(리프) 페이지만 지원. 목록 페이지는 ItemList 권장`));
+  if (analysis.events) report("INFO", t("Event 지역", "Event regions"), t("Google 이벤트 검색 환경 제공 지역에 한국 없음(2026-11-04 확인). 네이버 Event 가이드 없음", "Google's event experience excludes South Korea (checked 2026-11-04). Naver has no Event guide"));
+  return analysis;
 }
 
 // ---------- 이미지 크기 ----------
@@ -111,100 +86,14 @@ export function imageSize(buf) {
 
 // ---------- robots.txt ----------
 
-function robotsGroups(txt) {
-  const groups = [];
-  let cur = null;
-  for (const raw of txt.split(/\r?\n/)) {
-    const line = raw.replace(/#.*/, "").trim();
-    const m = line.match(/^([a-zA-Z-]+)\s*:\s*(.*)$/);
-    if (!m) continue;
-    const [, k, v] = m;
-    const key = k.toLowerCase();
-    if (key === "user-agent") {
-      if (!cur || cur.rules.length) { cur = { agents: [], rules: [] }; groups.push(cur); }
-      cur.agents.push(v.toLowerCase());
-    } else if ((key === "allow" || key === "disallow") && cur) cur.rules.push({ type: key, path: v });
-  }
-  return groups;
-}
-
-// RFC 9309: 비 ASCII는 UTF-8 퍼센트 인코딩으로, 인코딩된 비예약 ASCII는 원래 문자로 비교한다.
-// %2F 같은 예약 문자는 /와 다르며, 유니코드 경로의 대소문자도 보존한다.
-function normalizeRobotsPath(path) {
-  return path.replace(/%[\da-f]{2}|[^\x21-\x7e]/giu, (part) => {
-    if (!part.startsWith("%")) return encodeURIComponent(part);
-    const char = String.fromCharCode(parseInt(part.slice(1), 16));
-    return /[a-zA-Z0-9._~-]/.test(char) ? char : part.toUpperCase();
-  });
-}
-
-// 앞에서부터 일치시키고, * 사이의 리터럴은 순서대로 찾는다. 마지막 $는 쿼리를 포함한 URL 끝을 뜻한다.
-function matchesRobotsPath(pattern, path) {
-  const exact = pattern.endsWith("$");
-  const pieces = (exact ? pattern.slice(0, -1) : pattern).split("*");
-  const first = pieces.shift();
-  if (!path.startsWith(first)) return false;
-  if (!pieces.length) return !exact || path.length === first.length;
-
-  const last = exact ? pieces.pop() : "";
-  if (!path.endsWith(last)) return false;
-  let cursor = first.length;
-  for (const piece of pieces) {
-    const found = path.indexOf(piece, cursor);
-    if (found < 0) return false;
-    cursor = found + piece.length;
-  }
-  return cursor <= path.length - last.length;
-}
-
-function matchingGroupName(groups, agent) {
-  let best = "";
-  for (const group of groups) {
-    for (const name of group.agents) {
-      if (name !== "*" && name.length > best.length && agent.startsWith(name)) best = name;
-    }
-  }
-  return best;
-}
-
-function decideRobotsPath(groups, agent, path) {
-  const name = agent.toLowerCase();
-  let groupName = matchingGroupName(groups, name);
-  let via = "own";
-  if (!groupName && name === "applebot") {
-    groupName = matchingGroupName(groups, "googlebot");
-    via = "fallback";
-  }
-  if (!groupName) {
-    groupName = "*";
-    via = groups.some((g) => g.agents.includes("*")) ? "*" : null;
-  }
-  let rule = null;
-  let bestLength = -1;
-  for (const group of groups) {
-    if (!group.agents.includes(groupName)) continue;
-    for (const candidate of group.rules) {
-      if (!candidate.path || !candidate.path.startsWith("/")) continue;
-      const pattern = normalizeRobotsPath(candidate.path);
-      if (!matchesRobotsPath(pattern, path)) continue;
-      const length = pattern.replace(/%[\da-f]{2}/gi, "_").length;
-      if (length > bestLength || (length === bestLength && candidate.type === "allow")) {
-        bestLength = length;
-        rule = candidate;
-      }
-    }
-  }
-  return { blocked: rule?.type === "disallow", via, groupName, rule };
-}
-
 // 기존 호출의 반환 형식과 기본 경로(/)를 유지한다.
 export function robotsDecision(txt, agent, path = "/") {
-  const { blocked, via } = decideRobotsPath(robotsGroups(txt), agent, normalizeRobotsPath(path));
+  const { blocked, via } = decideRobotsPath(parseRobots(txt).groups, agent, normalizeRobotsPath(path));
   return { blocked, via };
 }
 
 export function robotsAllowsPath(txt, agent) {
-  const groups = robotsGroups(txt);
+  const { groups } = parseRobots(txt);
   return path => !decideRobotsPath(groups, agent, normalizeRobotsPath(path)).blocked;
 }
 
@@ -214,7 +103,7 @@ export function robotsBlocksRoot(txt, agent) {
 
 // ---------- 메인 점검 ----------
 
-export function checkPage(p, add, baseUrl, { robotsHeaders = [], expectIndexable = false } = {}) {
+export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = [], expectIndexable = false, expectExcluded = false } = {}) {
   const abs = (u) => /^https?:\/\//i.test(u || "");
   // 제목
   if (!p.title) add("FAIL", t("공통", "General"), "<title>", t("없음", "Missing"), "google-search");
@@ -234,11 +123,12 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], expectIndexable
   }
   if (p.h1.length === 0) add("WARN", t("공통", "General"), "<h1>", t("없음 — 페이지 기본 제목이 분명해야 함", "Missing. Provide a clear primary heading"), "google-search");
   else if (p.h1.length > 1) add("INFO", t("공통", "General"), "<h1>", (currentLocale() === "en" ? `${p.h1.length}` : `${p.h1.length}개`), "google-search");
-  const canonical = checkCanonical(p, add, baseUrl);
+  const canonical = checkCanonical(p, add, baseUrl, linkHeader);
   // robots meta
   const metaTags = p.metaTags ?? Object.entries(p.meta).map(([name, content]) => ({ name, content }));
   const rules = indexingRules(metaTags, robotsHeaders);
-  const pageNoindex = reportIndexing(rules, add, expectIndexable);
+  const intent = expectExcluded ? "exclude" : normalizeIntent(expectIndexable);
+  const pageNoindex = reportIndexing(rules, add, intent);
   const appliesTo = (agent) => rules.filter(r => r.scope === "robots" || r.scope === agent).map(r => r.value);
   const naver = appliesTo("yeti");
   const bing = appliesTo("bingbot");
@@ -282,11 +172,11 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], expectIndexable
   if (p.meta["twitter:card"] && !p.meta["twitter:title"] && !p.meta["og:title"]) add("FAIL", "X", "twitter:title", t("없음(og:title도 없음)", "Missing (og:title is also missing)"), "social-preview");
   const xImg = p.meta["twitter:image"] || p.meta["og:image"];
   if (p.meta["twitter:image"] && !abs(p.meta["twitter:image"])) add("FAIL", "X", "twitter:image", t("절대 URL 아님", "Expected an absolute URL"), "social-preview");
-  return { ogImage: p.meta["og:image"], xImg, pageNoindex };
+  return { ogImage: p.meta["og:image"], xImg, pageNoindex, rules, intent };
 }
 
 async function fetchAuxiliary(url, network) {
-  if (!network) return fetch(url, { headers: { "user-agent": UA } });
+  if (!network) return fetch(url, { headers: { "user-agent": UA }, signal: AbortSignal.timeout(30_000) });
   const resource = await fetchResource(url, UA, { ...network, accept: "*/*" });
   // Fetch's Response API is also used by the standalone checker.
   const emptyBody = [204, 205, 304].includes(resource.status);
@@ -344,86 +234,121 @@ export const ROBOT_AGENTS = [
   ["LinkedInBot", "WARN", "social-preview", "LinkedIn 공유 미리보기"],
 ];
 
-function reportHreflang(page, add, baseUrl) {
-  const alternates = [];
-  for (const { lang, href } of page.alternates) {
-    const absolute = href && /^https?:\/\//i.test(href) ? httpUrl(href) : null;
-    const url = absolute ? new URL(absolute) : null;
-    if (!lang || !url || url.username || url.password) {
-      add("WARN", t("다국어", "International"), "hreflang",
-        t("언어 코드와 인증정보 없는 HTTP(S) 절대 URL을 지정하세요.", "Supply a language code and an absolute HTTP(S) URL without credentials."), "google-search");
+// 사이트 감사가 상호 참조를 판정할 때 쓰는 페이지 단위 기록.
+export function hreflangRecord(page, requested) {
+  const canonicals = [...(page.canonical?.html ?? []), ...(page.canonical?.header ?? [])]
+    .map(({ url }) => url && comparableUrl(url)).filter(Boolean);
+  return {
+    url: page.hreflang?.url ?? null, requested, status: page.status, error: page.error,
+    noindex: Boolean(page.indexing?.blocks.some(({ scope }) => scope === "robots" || scope === "googlebot")),
+    canonicals: [...new Set(canonicals)], declarations: page.hreflang?.declarations ?? [],
+  };
+}
+
+export function hreflangSummary(declarations) {
+  const seen = new Set();
+  return declarations.filter(usable).filter(({ lang, url }) => {
+    const key = `${lang}\u0000${url}`;
+    return !seen.has(key) && seen.add(key);
+  }).map(({ lang, url }) => ({ lang, url }));
+}
+
+export function trimHreflang(hreflang) {
+  if (!hreflang) return;
+  Object.assign(hreflang, keptDeclarations(hreflang.declarations));
+  hreflang.alternates = hreflang.alternates.slice(0, hreflang.declarations.length);
+}
+
+export function addHreflangFindings(findings, add) {
+  for (const finding of findings) {
+    add(finding.level, t("다국어", "International"), finding.item, describeHreflang(finding, currentLocale()), "google-search");
+  }
+}
+
+async function fetchRobots(url, network) {
+  const location = new URL("/robots.txt", url);
+  try {
+    const res = await fetchAuxiliary(location, network);
+    const body = res.status >= 200 && res.status < 300 ? await res.text() : "";
+    return readRobots({ url: location.href, status: res.status, body, contentType: res.headers.get("content-type") || "" });
+  } catch (error) {
+    const timeout = ["AbortError", "TimeoutError"].includes(error.name) || error.code === "ABORT_ERR";
+    return readRobots({ url: location.href, error: String(error.message).slice(0, 120), errorKind: timeout ? "timeout" : "network" });
+  }
+}
+
+async function checkRobots(url, add, pageNoindex = false, intent = "unspecified", network) {
+  const source = await fetchRobots(url, network);
+  const { fetch: result, groups, sitemaps } = source;
+  const target = robotsPathFor(url);
+  const locale = currentLocale();
+  const entries = new Map();
+  for (const [agent, level, skill] of ROBOT_AGENTS) {
+    if (entries.has(agent)) continue;
+    const ai = skill === "ai-crawlers";
+    const purpose = !ai ? (skill === "social-preview" ? "preview" : "search")
+      : level === "INFO" ? "training" : /-User$/i.test(agent) ? "user-request" : agent === "Google-Extended" ? "grounding" : "search";
+    entries.set(agent, { ai, row: { agent, purpose, ...evaluateRobots(source, agent, target) } });
+  }
+  const report = {
+    path: target, fetch: result, sitemaps,
+    crawlers: [...entries.values()].filter(({ ai }) => ai).map(({ row }) => row),
+    otherCrawlers: [...entries.values()].filter(({ ai }) => !ai).map(({ row }) => row),
+  };
+  if (result.state === "no-file") {
+    const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map(agent => describeRobotsHandling(source, robotsEngine(agent), locale)))].join(" · ");
+    add("INFO", t("공통", "General"), "robots.txt", `${target} — ${describeRobotsFetch(source, locale)}. ${handling}`, "naver-search");
+    return report;
+  }
+  if (result.state !== "read") {
+    const level = result.state === "server-error" ? "FAIL" : "WARN";
+    const handling = [...new Set(["Googlebot", "Yeti"].map(agent => describeRobotsHandling(source, robotsEngine(agent), locale)))].join(" · ");
+    const unverified = t("크롤러의 허용·차단 여부는 미확인이며, 이전 캐시와 실제 봇의 접근은 미관측입니다.",
+      "Crawler access is unverified. Cached copies and actual bot access were not observed.");
+    add(level, t("공통", "General"), "robots.txt", `${target} — ${describeRobotsFetch(source, locale)}. ${unverified} ${handling}`,
+      result.state === "server-error" ? "naver-search" : "google-search");
+    return report;
+  }
+  if (result.html) add("WARN", t("공통", "General"), "robots.txt", t("HTML로 응답 — 네이버는 '없음'으로 볼 수 있음. text/plain 권장", "Returned HTML. Naver may treat the file as missing. Use text/plain"), "naver-search");
+  const path = normalizeRobotsPath(target);
+  const wildcard = [];
+  let wildcardRule = null;
+  let blockedAi = false;
+  for (const [agent, level, skill] of ROBOT_AGENTS) {
+    const { blocked, via, groupName, rule } = decideRobotsPath(groups, agent, path);
+    if (!rule) continue;
+    if (blocked && level !== "INFO" && skill === "ai-crawlers") blockedAi = true;
+    // 같은 * 규칙을 적용받는 봇은 한 줄에 표시한다.
+    if (via === "*") {
+      wildcard.push({ agent, level });
+      wildcardRule = rule;
       continue;
     }
-    url.hash = "";
-    alternates.push({ lang, url: url.href });
+    const channel = level === "INFO" ? t("AI 학습", "AI training") : skill === "ai-crawlers" ? t("AI 검색", "AI search") : t("공통", "General");
+    const evidence = `User-agent: ${groupName}, ${rule.type}: ${rule.path}`;
+    add(blocked ? level : "INFO", channel, `robots.txt ${agent}`, `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (${evidence})`, skill);
   }
-  if (page.alternates.length && !alternates.some(({ lang }) => lang === "x-default")) {
-    add("WARN", t("다국어", "International"), "hreflang x-default",
-      t("지원 언어에 일치하지 않는 사용자를 위한 기본 URL을 지정하세요.", "Declare a fallback URL for users whose language does not match."), "google-search");
+  if (wildcardRule) {
+    const blocked = wildcardRule.type === "disallow";
+    const names = wildcard.map(({ agent }) => agent).join(", ");
+    const msg = (currentLocale() === "en" ? `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (User-agent: *, ${wildcardRule.type}: ${wildcardRule.path}). Applies to: ${names}` : `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (User-agent: *, ${wildcardRule.type}: ${wildcardRule.path}). 적용 대상: ${names}`);
+    if (blocked && pageNoindex && intent !== "index") {
+      add("INFO", t("공통", "General"), t("비공개 상태", "Private access"), (currentLocale() === "en" ? `${msg}. The page also declares noindex. Confirm whether it should be public` : `${msg}. 페이지에도 noindex가 있어 공개 의도 확인 필요`), "seo-orchestrator");
+    } else {
+      const level = ["FAIL", "WARN", "INFO"].find((severity) => wildcard.some((bot) => bot.level === severity));
+      add(blocked ? level : "INFO", t("공통", "General"), "robots.txt *", msg, "google-search");
+    }
   }
-  return { alternates, url: baseUrl };
+  if (!blockedAi) add("INFO", t("AI 검색", "AI search"), "robots.txt", (currentLocale() === "en" ? `${target} — No blocking rule found for the AI search and user-request crawlers checked. Verify access and visibility separately` : `${target} — 점검 대상 AI 검색·사용자 요청 크롤러의 차단 규칙 없음. 실제 접근·노출은 별도 확인`), "ai-crawlers");
+  add(sitemaps.length ? "INFO" : "WARN", t("공통", "General"), "robots.txt Sitemap", sitemaps.length ? sitemaps.join(", ") : t("Sitemap: 줄 없음", "Missing Sitemap: directive"), "google-search");
+  return report;
 }
 
-async function checkRobots(url, add, pageNoindex = false, expectIndexable = false, network) {
-  try {
-    const res = await fetchAuxiliary(new URL("/robots.txt", url), network);
-    const ct = res.headers.get("content-type") || "";
-    if (res.status === 429) return add("WARN", t("공통", "General"), "robots.txt", t("HTTP 429 — 요청량 제한으로 규칙을 확인하지 못함. Google의 크롤링이 지연될 수 있어 재확인 필요", "HTTP 429. Rate limiting prevented a check of the rules. Check again because Google crawling may be delayed"), "google-search");
-    if (res.status >= 500) return add("FAIL", t("공통", "General"), "robots.txt", (currentLocale() === "en" ? `HTTP ${res.status}. Naver treats 5xx as disallowing all crawling` : `HTTP ${res.status} — 네이버는 5xx를 '모두 금지'로 해석`), "naver-search");
-    if (res.status >= 400) return add("INFO", t("공통", "General"), "robots.txt", (currentLocale() === "en" ? `HTTP ${res.status}. Google and Naver treat this as having no crawl restrictions` : `HTTP ${res.status} — Google·네이버에서 크롤링 제한 규칙 없음으로 해석`), "naver-search");
-    const txt = await res.text();
-    if (/text\/html/i.test(ct)) add("WARN", t("공통", "General"), "robots.txt", t("HTML로 응답 — 네이버는 '없음'으로 볼 수 있음. text/plain 권장", "Returned HTML. Naver may treat the file as missing. Use text/plain"), "naver-search");
-    const groups = robotsGroups(txt);
-    const target = url.pathname + url.search;
-    const path = normalizeRobotsPath(target);
-    const wildcard = [];
-    const crawlers = [];
-    let wildcardRule = null;
-    let blockedAi = false;
-    for (const [agent, level, skill] of ROBOT_AGENTS) {
-      const { blocked, via, groupName, rule } = decideRobotsPath(groups, agent, path);
-      if (skill === "ai-crawlers") {
-        const purpose = level === "INFO" ? "training" : /-User$/i.test(agent) ? "user-request"
-          : agent === "Google-Extended" ? "grounding" : "search";
-        crawlers.push({ agent, purpose, decision: blocked ? "blocked" : "allowed", via,
-          rule: rule ? { type: rule.type, path: rule.path } : null });
-      }
-      if (!rule) continue;
-      if (blocked && level !== "INFO" && skill === "ai-crawlers") blockedAi = true;
-      // 같은 * 규칙을 적용받는 봇은 한 줄에 표시한다.
-      if (via === "*") {
-        wildcard.push({ agent, level });
-        wildcardRule = rule;
-        continue;
-      }
-      const channel = level === "INFO" ? t("AI 학습", "AI training") : skill === "ai-crawlers" ? t("AI 검색", "AI search") : t("공통", "General");
-      const evidence = `User-agent: ${groupName}, ${rule.type}: ${rule.path}`;
-      add(blocked ? level : "INFO", channel, `robots.txt ${agent}`, `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (${evidence})`, skill);
-    }
-    if (wildcardRule) {
-      const blocked = wildcardRule.type === "disallow";
-      const names = wildcard.map(({ agent }) => agent).join(", ");
-      const msg = (currentLocale() === "en" ? `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (User-agent: *, ${wildcardRule.type}: ${wildcardRule.path}). Applies to: ${names}` : `${target} — ${blocked ? t("차단", "Blocked") : t("허용", "Allowed")} (User-agent: *, ${wildcardRule.type}: ${wildcardRule.path}). 적용 대상: ${names}`);
-      if (blocked && pageNoindex && !expectIndexable) {
-        add("INFO", t("공통", "General"), t("비공개 상태", "Private access"), (currentLocale() === "en" ? `${msg}. The page also declares noindex. Confirm whether it should be public` : `${msg}. 페이지에도 noindex가 있어 공개 의도 확인 필요`), "seo-orchestrator");
-      } else {
-        const level = ["FAIL", "WARN", "INFO"].find((severity) => wildcard.some((bot) => bot.level === severity));
-        add(blocked ? level : "INFO", t("공통", "General"), "robots.txt *", msg, "google-search");
-      }
-    }
-    if (!blockedAi) add("INFO", t("AI 검색", "AI search"), "robots.txt", (currentLocale() === "en" ? `${target} — No blocking rule found for the AI search and user-request crawlers checked. Verify access and visibility separately` : `${target} — 점검 대상 AI 검색·사용자 요청 크롤러의 차단 규칙 없음. 실제 접근·노출은 별도 확인`), "ai-crawlers");
-    const sitemaps = [...txt.matchAll(/^\s*sitemap[ \t]*:[ \t]*([^#\r\n]+)/gim)]
-      .map(([, value]) => value.trim()).filter(Boolean);
-    add(sitemaps.length ? "INFO" : "WARN", t("공통", "General"), "robots.txt Sitemap", sitemaps.length ? sitemaps.join(", ") : t("Sitemap: 줄 없음", "Missing Sitemap: directive"), "google-search");
-    if (!res.ok || /text\/html/i.test(ct)) return;
-    return { path: target, sitemaps, crawlers };
-  } catch (e) { add("WARN", t("공통", "General"), "robots.txt", (currentLocale() === "en" ? `Fetch failed: ${String(e.message).slice(0, 80)}` : `가져오기 실패: ${String(e.message).slice(0, 80)}`), "google-search"); }
-}
-
-export async function run(target, { expectIndexable = false, network, llmsByOrigin = new Map(), fetchedPage } = {}) {
+export async function run(target, { expectIndexable = false, expectExcluded = false, network, llmsByOrigin = new Map(), fetchedPage, deferHreflang = false } = {}) {
   const results = [];
   const add = (level, channel, item, detail, skill) => results.push({ level, channel, item, detail, skill });
-  let html, baseUrl = null, robots, hreflang, status, llms;
+  let html, baseUrl = null, robots, status, llms, parsed, checked, structuredData;
+  let linkHeader = [];
   if (/^https?:\/\//i.test(target)) {
     const page = fetchedPage ?? await fetchPage(target, UA, network);
     const { chain, finalUrl } = page;
@@ -440,13 +365,14 @@ export async function run(target, { expectIndexable = false, network, llmsByOrig
     const lastOgByte = lastOgIndex < 0 ? 0 : Buffer.byteLength(html.slice(0, lastOgIndex));
     if (lastOgByte > 1024 * 1024) add("WARN", t("공유", "Sharing"), t("og 위치", "Open Graph position"), (currentLocale() === "en" ? `Open Graph tag at ${Math.round(lastOgByte / 1024)} KB in HTML. Meta reads the first 1 MB` : `og 태그가 HTML ${Math.round(lastOgByte / 1024)}KB 지점 — Meta는 첫 1MB만 읽음`), "social-preview");
     if (/http-equiv\s*=\s*["']?refresh/i.test(html)) add("WARN", t("네이버", "Naver"), "meta refresh", t("있음 — 네이버 소유 확인·수집에서 해석하지 않음. HTTP 리다이렉트 사용", "Present. Naver does not interpret this for verification or crawling. Use an HTTP redirect"), "naver-search");
-    const p = parseHtml(html);
-    const { ogImage, pageNoindex } = checkPage(p, add, baseUrl, { robotsHeaders: page.robotsHeaders, expectIndexable });
-    checkJsonLd(p.jsonLd, add);
+    parsed = parseHtml(html);
+    linkHeader = parseLinkHeader(page.linkHeaders ?? [], baseUrl);
+    checked = checkPage(parsed, add, baseUrl, { robotsHeaders: page.robotsHeaders, linkHeader, expectIndexable, expectExcluded });
+    structuredData = checkJsonLd(parsed.jsonLd, add);
+    const { ogImage, pageNoindex, intent } = checked;
     if (ogImage && /^https?:/i.test(ogImage)) await checkImage(ogImage, add, network);
-    hreflang = reportHreflang(p, add, baseUrl);
     const final = new URL(baseUrl);
-    robots = await checkRobots(final, add, pageNoindex, expectIndexable, network);
+    robots = await checkRobots(final, add, pageNoindex, intent, network);
     if (!llmsByOrigin.has(final.origin)) {
       llmsByOrigin.set(final.origin, auditLlms(final.origin, UA, network));
     }
@@ -456,16 +382,36 @@ export async function run(target, { expectIndexable = false, network, llmsByOrig
     }
   } else {
     html = await readFile(target, "utf8");
-    const p = parseHtml(html);
-    checkPage(p, add, null, { expectIndexable });
-    hreflang = reportHreflang(p, add, null);
-    checkJsonLd(p.jsonLd, add);
+    parsed = parseHtml(html);
+    checked = checkPage(parsed, add, null, { expectIndexable, expectExcluded });
+    structuredData = checkJsonLd(parsed.jsonLd, add);
     add("INFO", t("공통", "General"), t("범위", "Scope"), t("로컬 파일: HTTP 헤더·robots.txt·리다이렉트·이미지 응답은 확인하지 않음", "Local file. HTTP headers, robots.txt, redirects and image responses were skipped"), "seo-orchestrator");
   }
-  return { target, checkedAt: new Date().toISOString(), results, status, hreflang, robots, llms };
+  const pageUrl = baseUrl && comparableUrl(baseUrl);
+  const indexing = indexingStatus({ rules: checked.rules, intent: checked.intent, headersObserved: Boolean(baseUrl), httpStatus: status ?? null });
+  const crawlBlocked = unreadableExclusions(indexing, [...(robots?.crawlers ?? []), ...(robots?.otherCrawlers ?? [])]);
+  if (crawlBlocked.length) {
+    indexing.crawlBlocked = crawlBlocked;
+    add("WARN", t("공통", "General"), t("색인 제외 의도", "Exclusion intent"), describeCrawlBlock(crawlBlocked, currentLocale()), "google-search");
+  }
+  const declarations = pageDeclarations({ html: parsed.alternates, linkHeader, page: pageUrl ?? target });
+  const result = {
+    target, finalUrl: baseUrl, checkedAt: new Date().toISOString(), results, status,
+    hreflang: { url: pageUrl, alternates: hreflangSummary(declarations), declarations },
+    robots, llms, structuredData,
+    indexing,
+    canonical: canonicalDeclarations(parsed, baseUrl, linkHeader),
+  };
+  if (!deferHreflang) {
+    const requested = baseUrl ? comparableUrl(target) : null;
+    const [findings] = analyzeHreflang([hreflangRecord(result, requested)], { singlePage: true });
+    addHreflangFindings(findings, add);
+    trimHreflang(result.hreflang);
+  }
+  return result;
 }
 
-function toMarkdown({ target, checkedAt, results }) {
+function toMarkdown({ target, checkedAt, results, indexing }) {
   const icon = { FAIL: "❌", WARN: "⚠️", INFO: "ℹ️" };
   const order = { FAIL: 0, WARN: 1, INFO: 2 };
   const grouped = new Map();
@@ -480,6 +426,12 @@ function toMarkdown({ target, checkedAt, results }) {
     `## seo-check: ${target}`,
     (currentLocale() === "en" ? `Checked at ${checkedAt} · ❌ ${count("FAIL")} · ⚠️ ${count("WARN")} · ℹ️ ${count("INFO")}` : `확인 시각 ${checkedAt} · ❌ ${count("FAIL")} · ⚠️ ${count("WARN")} · ℹ️ ${count("INFO")}`),
     "",
+    ...(indexing?.blocks.length || indexing?.intent === "exclude" ? [
+      `**${describeIndexing(indexing, currentLocale()).title}**`,
+      ...indexing.blocks.map(block => `- ${describeBlock(block, currentLocale())}`),
+      ...(indexing.omitted ? [`- … +${indexing.omitted}`] : []),
+      "",
+    ] : []),
     t("| 상태 | 채널 | 항목 | 내용 | Skill |", "| Status | Channel | Check | Details | Skill |"),
     "| --- | --- | --- | --- | --- |",
     ...rows.map((r) => `| ${icon[r.level]} | ${r.channel} | ${r.item}${r.n > 1 ? ` ×${r.n}` : ""} | ${String(r.detail).replace(/\|/g, "\\|")} | ${r.skill} |`),
@@ -497,19 +449,20 @@ async function main() {
       crawl: { type: "boolean" },
       "max-pages": { type: "string" },
       "expect-indexable": { type: "boolean" },
+      "expect-excluded": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   return withLocale(values.lang ?? "ko", async () => {
     const help = t(
-      "사용법: node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable] [--crawl [--max-pages n]] [--lang en|ko]",
-      "Usage: node scripts/seo-check.mjs <URL | HTML file> [--json] [--expect-indexable] [--crawl [--max-pages n]] [--lang en|ko]",
+      "사용법: node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable | --expect-excluded] [--crawl [--max-pages n]] [--lang en|ko]",
+      "Usage: node scripts/seo-check.mjs <URL | HTML file> [--json] [--expect-indexable | --expect-excluded] [--crawl [--max-pages n]] [--lang en|ko]",
     );
     if (values.help) {
       console.log(help);
       return 0;
     }
-    if (positionals.length !== 1) throw new Error(help);
+    if (positionals.length !== 1 || (values["expect-indexable"] && values["expect-excluded"])) throw new Error(help);
     try {
       const { crawlLimit, crawlSite, crawlLines } = await import("./internal-crawl.mjs");
       const maxPages = crawlLimit(values.crawl, values["max-pages"]);
@@ -518,7 +471,7 @@ async function main() {
       const report = scope && !scope.seedPage
         ? { target, checkedAt: new Date().toISOString(), results: [] }
         : await run(target, {
-          expectIndexable: values["expect-indexable"], fetchedPage: scope?.seedPage,
+          expectIndexable: values["expect-indexable"], expectExcluded: values["expect-excluded"], fetchedPage: scope?.seedPage,
           network: scope ? { allowedOrigin: scope.origin, allowRequest: scope.allowRequest, maxBytes: 2 * 1024 * 1024, signal: AbortSignal.timeout(5000) } : undefined,
         });
       if (scope) report.crawl = scope.report;

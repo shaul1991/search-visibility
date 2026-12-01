@@ -36,6 +36,7 @@
     "visibility": "node skills/seo-orchestrator/scripts/visibility.mjs",
     "demo": "node skills/seo-orchestrator/scripts/visibility.mjs examples/demo/config.json",
     "check": "node skills/seo-orchestrator/scripts/seo-check.mjs",
+    "sync:extension": "node scripts/sync-extension.mjs",
     "test": "node --test tests/*.test.mjs"
   }
 }

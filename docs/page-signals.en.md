@@ -1,0 +1,51 @@
+# How robots.txt, indexing directives and JSON-LD are judged
+
+[한국어 안내](page-signals.ko.md)
+
+The CLI, web checklist and Chrome extension share the same judgement modules. Results interpret the responses read during the audit; they do not confirm actual index status.
+
+## robots.txt
+
+Rules apply to the final URL's **path and query** (without the fragment). The report keeps the fetch result, inspected path, bot, selected group and matching rule.
+
+| Fetch result | Bot decision |
+| --- | --- |
+| 2xx | Allowed or blocked by the rules read (longest rule wins; Allow on a tie) |
+| 4xx other than 429 | Allowed. Google and Naver documentation of "no restriction rules" is cited; other bots cite RFC 9309 |
+| 429, 5xx, timeout, network error | **Unverified**. Documented engine handling is shown for reference. Cached copies and actual bot access are not observed |
+
+Unverified results appear in JSON as `"decision": "unknown"` and `"allowed": null`. In the web API, `crawlerMatrix` holds only judged bots (boolean `allowed`) and unverified bots are listed in `crawlerUnverified`. CLI reports keep AI crawlers in `robots.crawlers` and search and sharing-preview crawlers in `robots.otherCrawlers`; when unverified, both show `decision: "unknown"` and `allowed: null`. The web checklist and extension offer no toggle for unverified bots, and the AI prompt does not ask for robots.txt changes.
+
+## Indexing directives
+
+`noindex`, `none` and an `unavailable_after` date that has passed (unparseable values are not judged), from robots meta and `X-Robots-Tag`, are shown above the score or summary with their **target bot, source and value**.
+
+| State | Meaning |
+| --- | --- |
+| Indexing blocked | A page meant for search has an exclusion (all robots or a specific bot) |
+| Confirm | An exclusion was found without a declared indexing goal |
+| Intended exclusion | Marked as excluded, and the directive applies to all robots |
+| Intent mismatch | Marked as excluded, but no directive or only a bot-specific one exists |
+| Scope unverified | The web audit only sees merged `X-Robots-Tag` values and cannot tell a bot-specific directive from a general one |
+| Unverified | HTTP headers were not seen (local files, the extension's current tab) or the response was not 2xx |
+
+Declare intent with `intentionallyExcluded` in a config, `--expect-excluded` for URL audits and `seo-check`, `expectExcluded` in MCP, or the checkbox in the web checklist and extension. The web audit can only read repeated `X-Robots-Tag` headers joined by commas, so it shows the raw value too. A `noindex` that follows a bot prefix without its own prefix is never narrowed to that bot. The CLI reads header lines separately. Beyond 50 sources, the first one for each search bot is kept and the omitted count is shown; the verdict still uses every directive.
+
+## JSON-LD
+
+Beyond 200 blocks, details are kept for syntax errors, then failures, then warnings, and the omitted count is shown.
+
+Each block reports syntax, identified `@type` values (including `@graph`) and required or recommended property results for supported checks: syntax error / no type (`{}`) / required property missing / recommendation or format finding / checked properties present / type identified, detailed check unsupported. A pass covers **only the properties checked**, not rich result eligibility.
+
+| Check | Required (source) | Recommended or guidance |
+| --- | --- | --- |
+| Event | name, startDate, location, location.address (Google) | location.name, eventStatus, image, date format |
+| BreadcrumbList | itemListElement (two or more), position, item except the last (Google), name (Naver) | Generic names |
+| WebSite (site name) | name, url (Google) | — |
+| Organization/Person sameAs (associated channels) | name, url (Naver) | — |
+
+## Comparing site finding counts
+
+`compare` calculates FAIL and WARN changes only when the same pages were audited with the same indexing intent and audit rule version (`site.ruleset`), without collection errors or truncation, with readable robots.txt and no 429 or 5xx responses. Otherwise both counts and the reasons are shown with `delta: null`.
+
+Sources and check dates are in [REFERENCES.md](../REFERENCES.md).

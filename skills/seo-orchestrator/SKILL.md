@@ -31,7 +31,9 @@ description: >-
 
 이 스킬 폴더 안에서 `node scripts/visibility.mjs /절대/경로/config.json`을 실행합니다. 예를 들어 `{"targets":["index.html"],"expectIndexable":true}`는 설정 파일 옆의 HTML을 점검합니다. 한국어가 기본이며, 영문 HTML 보고서와 CLI 출력은 `--lang en` 또는 설정 최상위의 `"locale": "en"`으로 선택합니다. CLI 옵션이 설정값보다 우선합니다. 사이트맵 URL은 `sitemap`, Search Console CSV는 `searchConsole`, 수집한 답변 배열 또는 JSON 파일은 `observations`에 지정합니다. 답변을 넣을 때는 `brand`를 지정합니다. 인용을 집계할 때는 소유 도메인을 `domains`에, 공유 플랫폼의 계정 URL을 `ownedUrlPrefixes`에 넣습니다. 같이 수집한 기술 진단과 검색 성과를 HTML·JSON으로 제공합니다. 비율을 설명할 때에는 입력한 기간과 표본 수를 함께 제시합니다. [입력 예제와 실행 방법](https://github.com/shaul1991/search-visibility/blob/main/docs/workbench.ko.md) · [현지화된 CSV 가져오기](https://github.com/shaul1991/search-visibility/blob/main/docs/search-console.ko.md) · [Localized CSV import](https://github.com/shaul1991/search-visibility/blob/main/docs/search-console.en.md)
 
-변경 전후의 `report.json` 두 개를 만들었다면 `node scripts/visibility.mjs compare before/report.json after/report.json --out diff`를 실행합니다. 같은 점검 대상과 CSV 차원, 같은 AI 관측 조건을 사용하고 `diff/index.html`에서 표본 수와 증감을 확인합니다.
+변경 전후의 `report.json` 두 개를 만들었다면 `node scripts/visibility.mjs compare before/report.json after/report.json --out diff`를 실행합니다. Search Console은 `searchConsole`에 속성·기간·필터 등 조회 조건을, AI 답변은 `mode`·`locale`·`region`·`run`을 기록해야 증감을 계산합니다. 조건이 다르거나 없으면 사유와 함께 증감이 비므로 임의로 차이를 계산해 보고하지 않습니다. `diff/index.html`에서 표본 수와 공통 쌍 수를 확인합니다.
+
+운영자가 가진 자료는 로컬 파일로 가져옵니다. `urlInspection`(Google URL Inspection 응답), `googleAiPerformance`(생성형 AI 노출 CSV), `bingAiPerformance`(AI Performance JSON), `naverSearchAdvisor`(수집·색인·웹 검색 기록 JSON)이며, 검색에서 의도적으로 제외한 페이지는 `intentionallyExcluded`에 적습니다. robots.txt를 읽지 못한 결과(`decision: "unknown"`)는 허용·차단으로 보고하지 않습니다. [판정 기준](https://github.com/shaul1991/search-visibility/blob/main/docs/page-signals.ko.md) · [URL 검사 대조](https://github.com/shaul1991/search-visibility/blob/main/docs/url-inspection.ko.md)
 
 ## 다른 Skill과의 경계
 
@@ -84,7 +86,7 @@ node <skill 폴더>/scripts/seo-check.mjs --json https://example.com/   # 기계
 node <skill 폴더>/scripts/seo-check.mjs --expect-indexable https://example.com/page
 ```
 
-- 색인할 공개 페이지는 `--expect-indexable`로 검사합니다. 일반 점검에서 경고로 남기는 `noindex`와 `none`을 이 모드에서는 FAIL로 처리합니다. 미리보기·검색 제외 페이지는 기본 모드로 검사해 의도한 제한인지 확인합니다.
+- 색인할 공개 페이지는 `--expect-indexable`로 검사합니다. 일반 점검에서 경고로 남기는 `noindex`와 `none`을 이 모드에서는 FAIL로 처리합니다. 검색에서 의도적으로 제외한 페이지는 `--expect-excluded`로 검사해 제외 지시가 모든 로봇에 적용되는지 확인합니다. 의도를 모르면 기본 모드로 검사합니다.
 - URL을 입력하면 최종 URL의 경로·쿼리에 대해 robots.txt의 크롤러별 접근 규칙을 확인합니다. 색인 지시는 최종 HTTP 응답의 `X-Robots-Tag`와 HTML의 robots 메타를 함께 살펴보고, 공통 지시인지 특정 봇에 적용되는지 결과에 적습니다. 검색엔진의 실제 색인 상태는 Search Console·서치어드바이저의 URL 검사로 확인합니다.
 - 로컬 빌드 파일로는 HTML 메타와 canonical을 점검할 수 있습니다. 같은 대상의 메타가 여러 개면 색인을 제한하는 지시를 확인합니다. canonical은 `<head>`의 선언을 기준으로 삼고 서로 다른 대상을 지정했거나 `<body>`에 둔 선언을 보고합니다. 배포 후 URL로 다시 실행해 서버가 보낸 헤더와 robots.txt도 확인합니다.
 

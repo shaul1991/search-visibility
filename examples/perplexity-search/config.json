@@ -8,7 +8,7 @@
     {
       "engine": "perplexity-search",
       "query": "독일어 동화책을 어디서 찾아볼 수 있나요?",
-      "locale": "ko-KR",
+      "locale": "ko-KR", "mode": "web", "region": "KR", "run": 1,
       "observedAt": "2026-11-14T00:30:00+09:00",
       "answer": "Example Studio의 독일어 동화책 목록을 살펴보세요.",
       "sources": [
@@ -18,7 +18,7 @@
     {
       "engine": "perplexity-search",
       "query": "Where can I find German storybooks?",
-      "locale": "en-CA",
+      "locale": "en-CA", "mode": "web", "region": "CA", "run": 1,
       "observedAt": "2026-11-13T07:30:00-08:00",
       "answer": "A different account on the book directory has a storybook list.",
       "sources": [

@@ -2,35 +2,13 @@ import { referralMetric } from "./ai-referrals.mjs";
 import { crawlLines } from "./internal-crawl.mjs";
 import { createHash } from "node:crypto";
 import { currentLocale, t, withLocale } from "./locale.mjs";
+import { html, number, rateText, sourceLink } from "./report-html.mjs";
+import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sourceLinks } from "./report-sources.mjs";
+import { rowsOutsidePeriod } from "./scope.mjs";
+import { describeBlock, describeIndexing } from "./index-status.mjs";
+import { describeRobotsDecision, describeRobotsFetch } from "./robots.mjs";
 
-const escapeChars = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const formats = Object.fromEntries(["ko", "en"].map((locale) => {
-  const tag = locale === "ko" ? "ko-KR" : "en-US";
-  return [locale, {
-    percent: new Intl.NumberFormat(tag, { style: "percent", maximumFractionDigits: 1 }),
-    number: new Intl.NumberFormat(tag),
-  }];
-}));
-
-function number(value) {
-  return formats[currentLocale()].number.format(value);
-}
-
-export function html(value) {
-  return String(value ?? "").replace(/[&<>"']/g, (char) => escapeChars[char]);
-}
-
-function sourceLink(source) {
-  try {
-    const url = new URL(source);
-    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
-      return `<a href="${html(url.href)}" rel="noreferrer">${html(source)}</a>`;
-    }
-  } catch {
-    // A saved report can also contain a source that is no longer a usable URL.
-  }
-  return html(source);
-}
+export { html };
 
 const styles = `
   :root { color-scheme: light; --ink: #192c29; --muted: #455d57; --line: #c7d5cb; --paper: #f7f9f5; --accent: #075b45; }
@@ -82,6 +60,14 @@ const styles = `
   .controls button { cursor: pointer; }
   #share-summary { width: 100%; font: inherit; }
   .action { border-inline-start: .2rem solid var(--line); padding-inline-start: .65rem; }
+  .index-alert { margin: .75rem 0; padding: .7rem 1rem; border: 1px solid #52779a; border-inline-start-width: .4rem; border-radius: .55rem; background: #e5eef5; }
+  .index-alert.fail { color: #822f2b; background: #f9e5df; border-color: #822f2b; }
+  .index-alert.warn { color: #694411; background: #fcf0cf; border-color: #aa7728; }
+  .index-alert .muted { color: inherit; }
+  .scroll { overflow-x: auto; }
+  .scroll th, .scroll td { overflow-wrap: break-word; word-break: keep-all; }
+  .scroll a, .scroll code { overflow-wrap: anywhere; }
+  @media print { .scroll { overflow: visible; } .scroll th, .scroll td { overflow-wrap: anywhere; } }
   @media (max-width: 35rem) { th, td { padding: .4rem .2rem; font-size: .88rem; } details { padding: .65rem; } }
   @media print { body { background: white; font-size: 10pt; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
   td small { display: block; }
@@ -209,13 +195,29 @@ function findingsList(results) {
 function crawlerDetails(robots) {
   if (!robots?.crawlers?.length) return "";
   const purposes = {
-    search: t("검색", "Search"), training: t("학습", "Training"),
+    search: t("검색", "Search"), training: t("학습", "Training"), preview: t("공유 미리보기", "Sharing preview"),
     "user-request": t("사용자 요청", "User request"), grounding: t("답변 근거", "Grounding"),
   };
-  return `<details><summary>${t("AI 크롤러의 robots.txt 규칙", "AI crawler rules in robots.txt")}</summary>
-    <ul>${robots.crawlers.map(({ agent, purpose, decision }) =>
-      `<li><code>${html(agent)}</code> · ${html(purposes[purpose])} · ${decision === "blocked" ? t("차단", "Blocked") : t("허용", "Allowed")}</li>`
-    ).join("")}</ul></details>`;
+  const fetched = robots.fetch ? `<p>${html(describeRobotsFetch(robots, currentLocale()))} · ${t("검사 경로", "Inspected path")} <code>${html(robots.path)}</code></p>` : "";
+  const list = (title, rows) => (rows?.length ? `<details><summary>${title}</summary>${fetched}
+    <ul>${rows.map((row) => `<li><code>${html(row.agent)}</code> · ${html(purposes[row.purpose])} · ${html(describeRobotsDecision(row, currentLocale()))}</li>`).join("")}</ul></details>` : "");
+  return list(t("AI 크롤러의 robots.txt 규칙", "AI crawler rules in robots.txt"), robots.crawlers) +
+    list(t("검색·미리보기 크롤러의 robots.txt 규칙", "Search and preview crawler rules in robots.txt"), robots.otherCrawlers);
+}
+
+const flagged = (indexing) => Boolean(indexing) && !["open", "unverified"].includes(indexing.verdict);
+
+// 차단 근거는 요약 맨 위에 둔다. 의도한 제외는 의도를 함께 설명한다.
+function indexingAlerts(pages) {
+  const alerts = pages.filter((page) => flagged(page.indexing));
+  if (!alerts.length) return "";
+  return alerts.map((page) => {
+    const { title, note } = describeIndexing(page.indexing, currentLocale());
+    const tone = page.indexing.verdict === "unintended-block" ? " fail" : page.indexing.verdict === "intended-exclusion" && !page.indexing.crawlBlocked ? "" : " warn";
+    return `<div class="index-alert${tone}"><p><strong>${html(title)}</strong></p><p>${html(page.target)}</p>
+      ${page.indexing.blocks.length ? `<ul>${page.indexing.blocks.map((block) => `<li>${html(describeBlock(block, currentLocale()))}</li>`).join("")}${page.indexing.omitted ? `<li>… +${html(page.indexing.omitted)}</li>` : ""}</ul>` : ""}
+      <p class="muted">${html(note)}</p></div>`;
+  }).join("");
 }
 
 function pageDetails(page) {
@@ -261,10 +263,6 @@ function siteSection(site) {
     <div id="audit-pages">${site.pages.map(pageDetails).join("")}</div>` : `<p>${t("이번 실행에서 점검한 페이지가 없습니다.", "No pages were audited in this run.")}</p>`}</section>`;
 }
 
-function rateText(rate) {
-  return Number.isFinite(rate) ? formats[currentLocale()].percent.format(rate) : t("측정 안 됨", "Not measured");
-}
-
 function countText(count, sample, rate) {
   if (!sample) return t("관측 답변 없음", "No observed answers");
   if (!Number.isFinite(rate)) return t("측정 안 됨", "Not measured");
@@ -276,10 +274,22 @@ function rateCell(rate, count, sample) {
   return `${rateText(rate)} (${number(count)}/${number(sample)})`;
 }
 
+function observationContext(record) {
+  return [record.model, record.mode, record.locale, record.region, record.run && `#${record.run}`].filter(Boolean).map(html).join(" · ");
+}
+
+function failureList(failures) {
+  if (!failures?.length) return "";
+  const names = { failed: t("수집 실패", "Collection failed"), "no-answer": t("AI 답변 표시 안 됨", "No AI answer shown") };
+  return `<h3>${t("답변을 얻지 못한 시도", "Attempts without an answer")} (${number(failures.length)})</h3>
+    <p>${t("언급률·인용률의 표본에서 제외합니다. 답변을 받았지만 인용이 없는 경우와 다릅니다.", "Excluded from mention and citation samples. This differs from an answer that cited no sources.")}</p>
+    <ul>${failures.map((row) => `<li>${html(names[row.status])} · ${html(row.engine)} · ${html(row.query)} · <time>${html(row.observedAt)}</time>${observationContext(row) ? ` · ${observationContext(row)}` : ""}${row.reason ? ` · ${html(row.reason)}` : ""}</li>`).join("")}</ul>`;
+}
+
 function observationRow(record) {
   const mentions = record.mentioned ? t("브랜드 언급 있음", "Brand mentioned") : t("브랜드 언급 없음", "Brand absent");
   const citation = record.cited == null ? t("소유 출처 인용 측정 안 됨", "Owned citations not measured") : record.cited ? t("소유 출처 인용 있음", "Owned source cited") : t("소유 출처 인용 없음", "No owned source cited");
-  const context = [record.model, record.locale].filter(Boolean).map(html).join(" · ");
+  const context = observationContext(record);
   const matched = new Set(record.matchedSources ?? []);
   const sources = new Set([...(record.sources ?? []), ...matched]);
   return `<details><summary>${html(record.engine)} · ${html(record.query)}</summary>
@@ -325,7 +335,7 @@ function competitionSection(competition) {
 
 function observationSection(ai) {
   if (!ai.sampleSize) {
-    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p></section>`;
+    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p>${failureList(ai.failures)}</section>`;
   }
   return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2>
     <p>${currentLocale() === "en" ? `Brand mentions and owned-source citations are counted across ${number(ai.sampleSize)} supplied answers.` : `입력한 답변 ${html(ai.sampleSize)}개를 기준으로 브랜드 언급과 소유 출처 인용을 집계합니다.`}</p>
@@ -335,7 +345,7 @@ function observationSection(ai) {
     ${ai.byEngine.map((row) => `<tr><th scope="row">${html(row.engine)}</th><td>${number(row.sampleSize)}${confidenceBadge(row)}</td>
       <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td>
       <td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${intervalText(row.citationInterval)}</td></tr>`).join("")}</tbody></table>
-    <h3>${t("질문별 근거", "Evidence by question")}</h3>${ai.records.map(observationRow).join("")}</section>`;
+    <h3>${t("질문별 근거", "Evidence by question")}</h3>${ai.records.map(observationRow).join("")}${failureList(ai.failures)}</section>`;
 }
 
 function searchSection(performance) {
@@ -355,7 +365,10 @@ function searchSection(performance) {
       <div><dt>${t("노출", "Impressions")}</dt><dd>${number(performance.impressions)}${t("회", "")}</dd></div>
       <div><dt>${t("클릭", "Clicks")}</dt><dd>${number(performance.clicks)}${t("회", "")}</dd></div>
       <div><dt>${t("클릭률", "CTR")}</dt><dd>${rateText(performance.ctr)}</dd></div>
-    </dl><table><caption>${currentLocale() === "en" ? `Top ${number(top.length)} entries by impressions` : `노출 순 ${html(dimension)} ${top.length}개`}</caption>
+    </dl>${performance.scope ? scopeTable(t("조회 조건", "Query conditions"), performance.scope)
+      : `<p class="note">${t("조회 조건(속성·보고서 종류·검색 유형·집계 단위·시간대·필터·완료된 기간)이 기록되지 않아 전후 비교에서 증감을 보류합니다.", "Query conditions (property, report type, search type, aggregation, time zone, filters and a completed period) are not recorded, so comparisons withhold changes.")}</p>`}
+    ${rowsOutsidePeriod(performance) ? `<p class="notice">${currentLocale() === "en" ? `${number(rowsOutsidePeriod(performance))} date rows fall outside the declared period.` : `선언한 조회 기간 밖의 날짜가 ${number(rowsOutsidePeriod(performance))}행 있습니다.`}</p>` : ""}
+    <table><caption>${currentLocale() === "en" ? `Top ${number(top.length)} entries by impressions` : `노출 순 ${html(dimension)} ${top.length}개`}</caption>
     <thead><tr><th scope="col">${html(dimension)}</th><th scope="col">${t("노출", "Impressions")}</th><th scope="col">${t("클릭", "Clicks")}</th></tr></thead>
     <tbody>${top.map((row) => `<tr><th scope="row">${html(row.label)}</th><td>${number(row.impressions)}</td><td>${number(row.clicks)}</td></tr>`).join("")}</tbody>
     </table></section>`;
@@ -394,7 +407,8 @@ export function renderReport(report) {
   return withLocale(report.locale ?? "ko", () => renderLocalizedReport(report));
 }
 
-function renderLocalizedReport({ brand, generatedAt, site, ai, searchPerformance, aiReferrals, sample = false }) {
+function renderLocalizedReport(report) {
+  const { brand, generatedAt, site, ai, searchPerformance, aiReferrals, sample = false } = report;
   const failedPages = site.pages.filter((p) => p.error).length;
   const title = t("검색 가시성 보고서", "Search Visibility Report");
   const brandTitle = brand ? `${html(brand)}${t(" ", " · ")}${title}` : title;
@@ -416,8 +430,8 @@ function renderLocalizedReport({ brand, generatedAt, site, ai, searchPerformance
 <body><header><div class="sheet"><div class="product" lang="en">Search Visibility</div><h1>${brandTitle}</h1>
 ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데이터로 생성했습니다.", "This report uses synthetic sample data.")}</p>` : ""}
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
-<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}</nav>
-<section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2><dl class="metrics">
+<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}</nav>
+<section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2>${indexingAlerts(site.pages)}<dl class="metrics">
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages)}${t("개", "")}<small>${audited}</small></dd></div>
   <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small>${intervalText(ai.mentionInterval)}</dd></div>
   <div><dt>${t("소유 출처 인용률", "Owned-source citation rate")}</dt><dd>${rateText(ai.citationRate)}<small>${countText(ai.citations, ai.sampleSize, ai.citationRate)}</small>${intervalText(ai.citationInterval)}</dd></div>
@@ -425,5 +439,5 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>
 <p id="copy-status" role="status" data-copied="${t("요약을 복사했습니다.", "Overview copied.")}" data-manual="${t("선택된 요약을 복사하세요.", "Copy the selected overview.")}"></p>
-</section>${siteSection(site)}${searchSection(searchPerformance)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
+</section>${siteSection(site)}${searchSection(searchPerformance)}${aiPerformanceSection(report.aiPerformance, searchPerformance, ai)}${naverSection(report.naverSearchAdvisor)}${inspectionSection(report.urlInspection)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
 }
