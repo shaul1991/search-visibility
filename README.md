@@ -13,30 +13,30 @@ Audit your website for search and AI visibility. Review technical checks, `llms.
 Requires Node.js 18 or later. This command fetches the CLI from the public GitHub repository. Replace the example URL with the page you want to audit.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang en
+npx search-visibility https://example.org/ --lang en
 ```
 
 Open `index.html` from the printed output directory and review the highest-priority FAIL and WARN findings. For repeatable runs, create a starter in a fresh working directory and edit `targets`.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang en
+npx search-visibility init --lang en
 ```
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang en
+npx search-visibility ./visibility.config.json --out before --lang en
 ```
 
 Deploy your changes, repeat the measurement under the same conditions, and compare the results. Use new directories for `--out`.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang en
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang en
+npx search-visibility ./visibility.config.json --out after --lang en
+npx search-visibility compare before/report.json after/report.json --out comparison --lang en
 ```
 
 For a single-page technical audit in JSON, run the following command. Use `--expect-indexable` on pages intended for indexing. A FAIL produces exit code 1.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.org/ --expect-indexable --json --lang en
+npx --package=search-visibility seo-check https://example.org/ --expect-indexable --json --lang en
 ```
 
 To see the output without auditing your site, download and open the [sample HTML report with synthetic data](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html).
@@ -110,7 +110,7 @@ Give me a concise summary of what improved after deployment and what still needs
 ### 5. Add a CI gate for pull requests
 ```text
 Add a GitHub Actions job to this repo that builds the site, serves it locally, and runs
-`npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings`
+`npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings`
 so broken links or indexing regressions fail the PR.
 ```
 
@@ -247,8 +247,8 @@ Run `search-visibility visibility.config.json --lang en --out before` and repeat
 ## Audit `llms.txt` and `llms-full.txt`
 
 ```bash
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com/docs --lang en --out docs-audit
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.com/docs --lang en --json
+npx search-visibility https://example.com/docs --lang en --out docs-audit
+npx --package=search-visibility seo-check https://example.com/docs --lang en --json
 ```
 
 Auditing a URL automatically checks both files at the root of its final origin. **llms.txt diagnostics** in HTML and the `llms` array in JSON show HTTP status, media type, download size, Markdown title and summary checks, and sampled internal links. Site reports audit each origin once. HTTP diagnostics are skipped for local HTML files.

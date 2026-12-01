@@ -13,30 +13,30 @@
 Node.js 18 이상이 필요합니다. 아래 명령은 공개 GitHub 저장소에서 CLI를 가져옵니다. 예시 URL을 점검할 페이지로 바꿔 실행하세요.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.org/ --lang ko
+npx search-visibility https://example.org/ --lang ko
 ```
 
 출력 경로의 `index.html`을 열고 우선순위가 높은 FAIL·WARN부터 확인하세요. 같은 설정으로 반복 점검하려면 새 작업 폴더에서 스타터를 만들고 `targets`를 편집합니다.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility init --lang ko
+npx search-visibility init --lang ko
 ```
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out before --lang ko
+npx search-visibility ./visibility.config.json --out before --lang ko
 ```
 
 수정 사항을 배포하고 동일한 조건으로 다시 측정한 뒤 비교합니다. `--out`에는 아직 없는 폴더를 지정하세요.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility search-visibility ./visibility.config.json --out after --lang ko
-npx --yes --package=github:shaul1991/search-visibility search-visibility compare before/report.json after/report.json --out comparison --lang ko
+npx search-visibility ./visibility.config.json --out after --lang ko
+npx search-visibility compare before/report.json after/report.json --out comparison --lang ko
 ```
 
 한 페이지의 검색 기술 진단을 JSON으로 받으려면 다음을 실행하세요. `--expect-indexable`은 공개 전 색인 대상 페이지에 적용합니다. FAIL이 있으면 종료 코드는 1입니다.
 
 ```sh
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.org/ --expect-indexable --json --lang ko
+npx --package=search-visibility seo-check https://example.org/ --expect-indexable --json --lang ko
 ```
 
 사이트 없이 결과를 살펴보려면 [합성 샘플 HTML 보고서](https://github.com/shaul1991/search-visibility/releases/download/v0.5.0/search-visibility-demo.html)를 다운로드해 여세요.
@@ -112,7 +112,7 @@ ga4.csv의 AI 엔진 유입(ChatGPT, Perplexity, Gemini, Claude)과 함께
 ### 5. PR마다 깨진 SEO/링크를 막는 CI 게이트 추가
 ```text
 이 저장소의 GitHub Actions 워크플로에 빌드 후 로컬 서버를 띄워
-npx --yes --package=github:shaul1991/search-visibility search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실행하는 검색 가시성 게이트를 추가해 줘.
+npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실행하는 검색 가시성 게이트를 추가해 줘.
 ```
 
 > **팁**: AI에게 **목표 URL(또는 로컬 빌드 경로)**, **대상 채널(Google·네이버·카카오·ChatGPT/Perplexity 등)**, **코드 수정까지 할지 / 진단 보고서만 볼지** 세 가지를 함께 알려주면 가장 정확한 결과를 얻을 수 있습니다.
@@ -248,8 +248,8 @@ HTML과 JSON은 전체·엔진별·브랜드별 언급률과 인용률에 Wilson
 ## `llms.txt` 및 `llms-full.txt` 진단
 
 ```bash
-npx --yes --package=github:shaul1991/search-visibility search-visibility https://example.com/docs --lang ko --out docs-audit
-npx --yes --package=github:shaul1991/search-visibility seo-check https://example.com/docs --lang ko --json
+npx search-visibility https://example.com/docs --lang ko --out docs-audit
+npx --package=search-visibility seo-check https://example.com/docs --lang ko --json
 ```
 
 URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
