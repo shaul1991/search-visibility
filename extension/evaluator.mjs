@@ -126,6 +126,18 @@ export function isPublicHttpUrl(rawUrl) {
   }
 }
 
+export function isNewerVersion(latest, current) {
+  const parse = (v) => String(v || "").replace(/^v/i, "").split("-")[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const a = parse(latest);
+  const b = parse(current);
+  for (let i = 0; i < Math.max(a.length, b.length, 3); i += 1) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff > 0) return true;
+    if (diff < 0) return false;
+  }
+  return false;
+}
+
 export function extractUrlFromSelection(rawText) {
   const text = String(rawText || "").trim();
   if (!text || text.length > 2048) return null;

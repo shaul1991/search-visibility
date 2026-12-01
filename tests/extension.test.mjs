@@ -5,6 +5,7 @@ import {
   buildExtensionPrompt,
   evaluatePageSnapshot,
   extractUrlFromSelection,
+  isNewerVersion,
   isPublicHttpUrl,
   SUPPORTED_LANGS,
 } from "../extension/evaluator.mjs";
@@ -23,6 +24,13 @@ test("extractUrlFromSelection parses explicit URLs and bare domains safely", () 
   assert.equal(extractUrlFromSelection("ai-team.shaul.kr/en/"), "https://ai-team.shaul.kr/en/");
   assert.equal(extractUrlFromSelection("just plain text without a url"), null);
   assert.equal(extractUrlFromSelection(""), null);
+});
+
+test("isNewerVersion compares semver tags accurately", () => {
+  assert.equal(isNewerVersion("v1.3.0", "1.2.1"), true);
+  assert.equal(isNewerVersion("v1.2.2", "1.2.1"), true);
+  assert.equal(isNewerVersion("v1.2.1", "1.2.1"), false);
+  assert.equal(isNewerVersion("v1.2.0", "1.2.1"), false);
 });
 
 test("evaluatePageSnapshot supports localhost dev URLs and scores 16 crawlers", () => {

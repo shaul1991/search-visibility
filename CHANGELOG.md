@@ -1,5 +1,10 @@
 # 변경 이력
 
+## 1.2.1 (2026-12-01)
+
+- CLI `seo-check.mjs`에 `google-site-verification`, `msvalidate.01`, `theme-color`, `apple-mobile-web-app-title` 및 SNS·메신저 공유 크롤러(`TelegramBot`, `Discordbot`, `facebookexternalhit`, `Twitterbot`, `Slackbot-LinkExpanding`, `LinkedInBot`) 점검을 추가했습니다.
+- Manifest V3 크롬 익스텐션(`extension/`)을 추가했습니다: 현재 탭(`localhost` 포함) 및 드래그 선택한 URL·우클릭 링크 즉시 점검, 16개 크롤러 On/Off 토글 → AI 수정 프롬프트 복사, 헤더 버전 배지(`v1.2.1`) 및 최신 릴리즈 업데이트 안내 버튼 지원.
+
 ## 1.2.0 (2026-12-01)
 
 - npm 공식 패키지(`npx search-visibility`) 배포를 지원합니다.

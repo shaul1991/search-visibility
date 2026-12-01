@@ -1,6 +1,6 @@
 {
   "name": "search-visibility",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Free, zero-dependency SEO & AI search visibility (GEO) CLI, internal link crawler, local stdio MCP server, and webhook notifier.",
   "type": "module",
   "license": "MIT",

@@ -258,6 +258,10 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], expectIndexable
   else if (!p.icons.every(abs)) add("WARN", t("네이버", "Naver"), t("파비콘", "Favicon"), (currentLocale() === "en" ? `Relative path: ${p.icons.filter((u) => !abs(u)).join(", ")} (Naver requires absolute paths)` : `절대 경로 아님: ${p.icons.filter((u) => !abs(u)).join(", ")} (네이버는 절대 경로 요구)`), "naver-search");
   if (p.verificationInBody) add("FAIL", t("네이버", "Naver"), t("소유 확인", "Ownership verification"), t("naver-site-verification이 <head> 밖에 있음", "naver-site-verification is outside <head>"), "naver-search");
   else if (p.meta["naver-site-verification"]) add("INFO", t("네이버", "Naver"), t("소유 확인", "Ownership verification"), t("meta 있음", "Verification meta tag found"), "naver-search");
+  if (p.meta["google-site-verification"]) add("INFO", "Google", t("소유 확인", "Ownership verification"), t("google-site-verification meta 있음", "google-site-verification meta found"), "google-search");
+  if (p.meta["msvalidate.01"]) add("INFO", "Bing", t("소유 확인", "Ownership verification"), t("msvalidate.01 meta 있음", "msvalidate.01 meta found"), "other-search-engines");
+  if (p.meta["theme-color"]) add("INFO", t("브라우저", "Browser"), "theme-color", p.meta["theme-color"], "browser-compat");
+  if (p.meta["apple-mobile-web-app-title"]) add("INFO", "Apple", "apple-mobile-web-app-title", p.meta["apple-mobile-web-app-title"], "browser-compat");
   // 본문·링크
   if (p.bodyTextLength < 200) add("WARN", t("공통", "General"), t("서버 HTML 본문", "Server-rendered HTML body"), (currentLocale() === "en" ? `${p.bodyTextLength} characters of text. Search crawlers may miss content rendered on the client` : `텍스트 ${p.bodyTextLength}자 — 클라이언트 렌더링이면 검색로봇이 본문을 못 볼 수 있음`), "google-search");
   const hashLinks = p.anchors.filter((h) => /^#\/|^#!/.test(h));
@@ -332,6 +336,12 @@ export const ROBOT_AGENTS = [
   ["meta-externalagent", "INFO", "ai-crawlers", "Meta 학습 제외"],
   ["MistralAI-Training", "INFO", "ai-crawlers", "Mistral 학습 제외"],
   ["__usage_ai-training", "INFO", "ai-crawlers", "Microsoft AI 학습 제외(2027-02-01부터 반영)"],
+  ["TelegramBot", "WARN", "social-preview", "Telegram 링크 미리보기"],
+  ["Discordbot", "WARN", "social-preview", "Discord 임베드 미리보기"],
+  ["facebookexternalhit", "WARN", "social-preview", "Threads · Meta 공유 미리보기"],
+  ["Twitterbot", "WARN", "social-preview", "X(Twitter) 카드 미리보기"],
+  ["Slackbot-LinkExpanding", "WARN", "social-preview", "Slack 링크 미리보기"],
+  ["LinkedInBot", "WARN", "social-preview", "LinkedIn 공유 미리보기"],
 ];
 
 function reportHreflang(page, add, baseUrl) {
