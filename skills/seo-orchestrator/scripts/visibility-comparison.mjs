@@ -9,6 +9,22 @@ const count = value => Number.isSafeInteger(value) && value >= 0;
 const rate = value => value === null || (Number.isFinite(value) && value >= 0 && value <= 1);
 const engineKey = name => name.normalize("NFKC").toLowerCase();
 
+// 보고서에는 담기지만 전후 비교를 계산하지 않는 자료. 키는 report.json의 위치이며 notCompared의 code로 쓴다.
+const NOT_COMPARED = {
+  aiPerformance: () => t("Google 생성형 AI 실적·Bing AI Performance", "Google generative AI performance and Bing AI Performance"),
+  naverSearchAdvisor: () => t("네이버 서치어드바이저", "Naver Search Advisor"),
+  urlInspection: () => t("Google URL 검사", "Google URL Inspection"),
+  aiReferrals: () => t("AI 유입", "AI referrals"),
+  "site.crawl": () => t("내부 링크 크롤링", "Internal link crawl"),
+};
+
+function describeNotCompared({ code, sides }) {
+  const name = NOT_COMPARED[code]?.() ?? code;
+  const where = sides.map(side => (side === "before" ? t("변경 전", "before") : t("변경 후", "after"))).join(", ");
+  return t(`${name}: 전후 비교하지 않았습니다(자료가 있는 보고서: ${where}). 각 보고서에서 확인하세요.`,
+    `${name}: not compared (present in: ${where}). Review it in each report.`);
+}
+
 function snapshot(report, label) {
   const invalid = () => new Error(t(
     `${label} 입력은 유효한 v1 검색 가시성 report.json이어야 합니다.`,
@@ -80,7 +96,12 @@ function snapshot(report, label) {
     }
   }
   const metadata = { generatedAt: report.generatedAt, brand: report.brand ?? "", sample: report.sample === true };
-  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition };
+  // 이전 버전의 보고서에는 없는 자료이므로 있는지만 확인한다.
+  const inputs = Object.keys(NOT_COMPARED).filter(path => {
+    const value = path.split(".").reduce((parent, key) => parent?.[key], report);
+    return Array.isArray(value) ? value.length > 0 : Boolean(value);
+  });
+  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition, inputs };
 }
 
 function change(before, after, comparable = true) {
@@ -243,6 +264,10 @@ export function compareReports(beforeReport, afterReport) {
   const answered = keys.map((key, index) => ({ key, engine: byEngine[index] }))
     .filter(({ key }) => before.engines.has(key) || after.engines.has(key));
   const completeSample = answered.length > 0 && answered.every(({ engine }) => engine.complete);
+  const notCompared = Object.keys(NOT_COMPARED).flatMap(code => {
+    const sides = [["before", before], ["after", after]].filter(([, side]) => side.inputs.includes(code)).map(([name]) => name);
+    return sides.length ? [{ code, sides, message: describeNotCompared({ code, sides }) }] : [];
+  });
   return {
     schemaVersion: 1, kind: "comparison", locale: currentLocale(), generatedAt: new Date().toISOString(),
     before: before.metadata, after: after.metadata,
@@ -253,10 +278,11 @@ export function compareReports(beforeReport, afterReport) {
     },
     searchPerformance: compareSearch(before.search, after.search),
     ai: { competition: compareCompetition(before.competition, after.competition, completeSample), byEngine },
+    notCompared,
   };
 }
 
-export function renderComparison({ before, after, site, searchPerformance: search, ai }) {
+export function renderComparison({ before, after, site, searchPerformance: search, ai, notCompared = [] }) {
   const title = t("검색 가시성 전후 비교", "Search Visibility comparison");
   const beforeLabel = t("변경 전", "Before");
   const afterLabel = t("변경 후", "After");
@@ -303,6 +329,8 @@ export function renderComparison({ before, after, site, searchPerformance: searc
         `<li><strong>${html(pair.query)}</strong> · ${html(pair.mode)} · ${html(pair.locale)} · ${html(pair.region)} · #${html(pair.run)}${pair.model ? ` · ${html(pair.model)}` : ""}<br>
         ${[["before", beforeLabel], ["after", afterLabel]].map(([side, label]) => `${label} <time>${html(pair[side].observedAt)}</time> · ${t("언급", "Mention")} ${answered(pair[side].mentioned)} · ${t("인용", "Citation")} ${answered(pair[side].cited)}`).join("<br>")}</li>`).join("")}</ul></details>` : ""}</section>`;
   };
+  const excludedSection = notCompared.length ? `<section><h2>${t("비교하지 않은 자료", "Inputs not compared")}</h2>
+    <ul>${notCompared.map(entry => `<li>${html(describeNotCompared(entry))}</li>`).join("")}</ul></section>` : "";
   const competition = ai.competition;
   const competitionSection = competition ? `<section><h2>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</h2>
     <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같고 모든 답변이 같은 조건으로 짝지어질 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides, with every answer paired under matching conditions.")}</p>
@@ -326,7 +354,7 @@ caption,th:first-child{text-align:left}caption{font-weight:bold;background:#dce8
 @media print{body{background:white}table{break-inside:avoid}}
 </style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>
 <p>${t("—는 측정값 또는 비교값이 없음을 뜻합니다. 비율 증감은 퍼센트포인트입니다.", "A dash marks an unavailable value or change. Rate changes use percentage points.")}</p>
-<section><h2>${t("사이트 진단", "Site audit")}</h2>
+${excludedSection}<section><h2>${t("사이트 진단", "Site audit")}</h2>
 <p>${t("동일한 페이지를 같은 색인 목표와 점검 규칙으로, 오류·잘림 없이 robots.txt까지 읽었을 때 증감을 표시합니다.", "Changes require the same pages, indexing intent and audit rules, with complete audits and readable robots.txt.")}</p>
 ${site.reasons?.length ? `<ul>${site.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}
 ${table(t("발견 항목", "Findings"), row("FAIL", site.fail) + row("WARN", site.warn) +

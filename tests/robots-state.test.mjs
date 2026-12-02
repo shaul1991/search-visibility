@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
 import vm from "node:vm";
-import { robotsPathFor, evaluateRobots, readRobots } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { CRAWLERS, robotsPathFor, evaluateRobots, readRobots } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { buildExtensionPrompt, evaluatePageSnapshot } from "../extension/evaluator.mjs";
@@ -77,8 +77,8 @@ test("200, 404, 429, 503 and timeouts stay distinct in the web API and the exten
     for (const [surface, result] of [["web", report], ["extension", snapshot]]) {
       assert.equal(result.robots.fetch.state, scenario.state, `${surface} ${scenario.name}`);
       assert.equal(result.robots.path, "/docs");
-      assert.equal(allBots(result).length, 16);
-      assert.equal(result.crawlerMatrix.length, scenario.allowed ? 16 : 0, `${surface} ${scenario.name}`);
+      assert.equal(allBots(result).length, CRAWLERS.length);
+      assert.equal(result.crawlerMatrix.length, scenario.allowed ? CRAWLERS.length : 0, `${surface} ${scenario.name}`);
       assert.ok(allBots(result).every((entry) => entry.allowed === scenario.allowed), `${surface} ${scenario.name}`);
       assert.ok(allBots(result).every((entry) => entry.decision === (scenario.allowed ? "allowed" : "unknown")));
     }

@@ -39,6 +39,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
 | Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
 | Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`), **URLs seleccionadas al arrastrar** o clic derecho en enlaces con interruptores y prompt IA en [`extension/`](extension/) |
+| Importar y comparar en el navegador y MCP | Las entradas de datos medidos y `compare` de la CLI en la [página web de importación](https://search-visibility.js.org/import/), en la página de importación de la extensión y en la herramienta MCP `build_report`. Los archivos del navegador no se suben |
 
 ```sh
 # Enviar alertas de auditoría a Discord, Telegram o Slack
@@ -68,6 +69,7 @@ cadenas de redirección, páginas huérfanas del sitemap y problemas en llms.txt
 - **JSON-LD** se evalúa por bloque: error de sintaxis, sin `@type`, falta una propiedad obligatoria, propiedades comprobadas presentes o comprobación detallada no admitida. Aprobar solo cubre las propiedades indicadas.
 - **hreflang** admite declaraciones en HTML, en la cabecera HTTP `Link` o en sitemaps XML; revisa códigos, autorreferencia, enlaces de retorno y conflictos, y marca como sin verificar los destinos fuera de la muestra. La falta de `x-default` es una indicación opcional.
 - **`compare`** etiqueta los resultados de Search Console y de IA como comparables, distintos o sin verificar y deja `delta: null` con los motivos cuando las condiciones difieren o faltan. Search Console requiere propiedad, informe, tipo de búsqueda, agregación, zona horaria, filtros y periodos completos, sin solaparse y de igual duración. Las respuestas de IA se emparejan por pregunta exacta, motor, `mode`, `locale`, `region` y `run`. Los cambios de FAIL/WARN del sitio requieren las mismas páginas, intención y versión de reglas, con robots.txt legible.
+- **El mismo criterio en todos los canales.** La CLI, MCP, la lista web y la extensión comprueban la misma lista de rastreadores con los mismos niveles (por ejemplo, bloquear Googlebot es FAIL), leen los primeros 500 KiB de robots.txt (límite documentado por Google) y entrecomillan la URL en los comandos de verificación copiados. Cuando un canal no puede observar algo, lo indica ([paridad entre canales y límites](docs/channel-parity.md), en inglés). Las entradas que `compare` no compara aparecen en `notCompared`.
 
 Detalles (en inglés): [criterios](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [comparación de IA](docs/ai-comparison.en.md) · [URL multilingües](docs/localized-pages.en.md)
 
@@ -92,9 +94,11 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano.
 
+**Sin línea de comandos:** abre la [página web de importación](https://search-visibility.js.org/import/) o la página de importación desde la ventana de la extensión. Añade un archivo de configuración con los archivos que nombra, o elige el tipo de cada archivo, para obtener el mismo informe; añade dos `report.json` para compararlos. Los archivos se leen en tu navegador y no se suben. Allí no se auditan las páginas de `targets` ni `sitemap`: ejecuta las auditorías de páginas y la comparación con las URL actuales en la CLI o MCP. Los asistentes de IA pueden pasar la misma configuración y el contenido de los archivos a la herramienta MCP `build_report`.
+
 ## Servidor MCP local
 
-Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`).
+Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`).
 
 ```json
 {

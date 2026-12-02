@@ -69,6 +69,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
 | Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
 | Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 크롤러 On/Off 토글 · AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
+| 브라우저·MCP 자료 가져오기와 비교 | CLI의 실측 자료 입력과 `compare`를 [웹 가져오기 화면](https://search-visibility.js.org/import/), 확장의 가져오기 화면, MCP `build_report` 도구에서도 사용. 브라우저에서 고른 파일은 업로드하지 않음 |
 
 ### Discord · Telegram · Slack 알림 전송
 
@@ -156,6 +157,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 - **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
 - **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.
 - **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.
+- **모든 채널이 같은 판정**을 사용합니다. CLI, MCP, 웹 체크리스트, 확장은 같은 크롤러 목록을 같은 수준으로 점검하고(예: Googlebot 차단은 FAIL), robots.txt는 앞 500KiB(Google 문서의 상한)까지 읽으며, 복사하는 확인 명령의 URL은 따옴표로 감쌉니다. 채널이 관측할 수 없는 항목은 화면에 알립니다([채널 일치 범위와 플랫폼 제한](docs/channel-parity.md)). `compare`가 비교하지 않는 입력은 `notCompared`에 나열합니다.
 
 [판정 기준 문서](docs/page-signals.ko.md) · [Search Console 조건](docs/search-console.ko.md) · [AI 전후 비교](docs/ai-comparison.ko.md) · [다국어 URL](docs/localized-pages.ko.md)
 
@@ -177,6 +179,8 @@ npm run visibility -- examples/google-ai/performance.config.json
 npm run visibility -- examples/bing-ai/performance.config.json
 npm run visibility -- examples/korea-search/advisor-blocked.config.json
 ```
+
+**명령줄 없이:** [웹 가져오기 화면](https://search-visibility.js.org/import/)이나 확장 팝업의 가져오기 화면을 엽니다. 설정 파일과 설정이 가리키는 파일을 함께 넣거나 파일마다 종류를 고르면 같은 보고서를 만들고, `report.json` 두 개를 넣으면 전후를 비교합니다. 파일은 브라우저에서만 읽고 업로드하지 않습니다. 이 화면은 `targets`·`sitemap`의 페이지를 점검하지 않으므로 페이지 점검과 현재 URL 대조는 CLI나 MCP에서 실행하세요. AI 도구에서는 같은 설정과 파일 내용을 MCP `build_report`에 전달합니다.
 
 ## 플랫폼별 가이드
 
@@ -309,6 +313,7 @@ Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. �
 | --- | --- |
 | `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` 또는 `expectExcluded` |
 | `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25), `expectIndexable`, `intentionallyExcluded`(URL 배열) |
+| `build_report` | `config`(CLI 설정과 같은 항목)와 `files`(설정이 가리키는 파일의 내용 문자열). 같은 `report.json`을 반환하며 `targets`·`sitemap`은 HTTP(S) URL만 허용 |
 | `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
 | `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |
 

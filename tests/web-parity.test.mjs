@@ -1,0 +1,333 @@
+// 웹 체크리스트가 CLI·공용 모듈과 같은 판정을 내는지 확인한다. 외부 네트워크는 쓰지 않는다.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { test } from "node:test";
+import vm from "node:vm";
+import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
+import { describeIndexing, indexingStatus } from "../skills/seo-orchestrator/scripts/index-status.mjs";
+import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
+import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
+import { runWebAudit } from "../web/audit.mjs";
+import worker from "../web/worker.mjs";
+import { startHttpFixture } from "./loopback.mjs";
+
+const url = "https://demo.example/";
+const LOCALES = ["en", "ko", "ja", "es", "zh"];
+const PAGE_LIMIT = 2 * 1024 * 1024;
+
+const audit = (html, { robots = () => new Response("User-agent: *\nAllow: /\nSitemap: https://demo.example/s.xml\n"), page, lang = "en", intent } = {}) => runWebAudit(url, {
+  lang, intent,
+  fetchImpl: async (requested) => {
+    if (requested === url) return page ? page() : new Response(html, { headers: { "content-type": "text/html" } });
+    if (requested.endsWith("/robots.txt")) return robots();
+    return new Response("", { status: 404 });
+  },
+});
+const disallow = (...agents) => () => new Response(agents.map((agent) => `User-agent: ${agent}\nDisallow: /\n`).join(""));
+const item = (report, label) => report.items.find((entry) => entry.label === label);
+const searchItem = (report) => item(report, "Search & AI search crawlers");
+const socialItem = (report) => item(report, "Social & messenger crawlers");
+
+const home = async () => (await worker.fetch(new Request("https://visibility.example/"), {}, {})).text();
+const inlineScript = (html) => html.match(/<script>\n([\s\S]*?)\n {2}<\/script>/)[1];
+
+// 페이지의 인라인 스크립트를 최소한의 DOM 대역에서 실행한다.
+async function openPage({ language = "en" } = {}) {
+  const elements = new Map();
+  const element = (id) => {
+    if (!elements.has(id)) {
+      const listeners = {};
+      elements.set(id, {
+        value: "", textContent: "", innerHTML: "", href: "", checked: false, listeners,
+        classList: { add() {}, remove() {} },
+        addEventListener(type, handler) { listeners[type] = handler; },
+      });
+    }
+    return elements.get(id);
+  };
+  const context = vm.createContext({
+    URLSearchParams,
+    location: { search: "", origin: "https://visibility.example" },
+    localStorage: { getItem: () => null, setItem() {} },
+    navigator: { languages: [language] },
+    history: { replaceState() {} },
+    document: { documentElement: {}, getElementById: element, querySelectorAll: () => [] },
+  });
+  vm.runInContext(inlineScript(await home()), context);
+  return { context, element };
+}
+// API 응답처럼 JSON을 거친 값을 화면에 넘긴다.
+const served = (report) => JSON.parse(JSON.stringify(report));
+
+test("the web judges the shared crawler table and keeps each bot's severity", async () => {
+  const report = await audit("<title>x</title>");
+  assert.deepEqual(report.crawlerMatrix.map(({ agent, role, level }) => [agent, role, level]), CRAWLERS.map(({ agent, role, level }) => [agent, role, level]));
+  for (const field of ["agent", "role", "level", "label", "decision", "allowed", "basis", "rule"]) assert.ok(field in report.crawlerMatrix[0], field);
+  const unread = await audit("<title>x</title>", { robots: () => new Response("", { status: 503 }) });
+  assert.equal(unread.crawlerUnverified.length, CRAWLERS.length);
+  assert.ok(unread.crawlerUnverified.every((bot) => bot.level && bot.allowed === null));
+  assert.deepEqual([searchItem(unread).level, socialItem(unread).level], ["INFO", "INFO"]);
+});
+
+test("blocked bots get the shared level: FAIL for Googlebot and Twitterbot, WARN for user requests and grounding, none for training", async () => {
+  const major = await audit("<title>x</title>", { robots: disallow("Googlebot", "Twitterbot") });
+  assert.equal(searchItem(major).level, "FAIL");
+  assert.match(searchItem(major).detail, /Blocked bots: Googlebot, Applebot \(/);
+  assert.equal(socialItem(major).level, "FAIL");
+  assert.match(socialItem(major).detail, /Blocked bots: Twitterbot/);
+  for (const agent of ["ChatGPT-User", "Google-Extended", "DuckDuckBot", "MistralAI-Index"]) {
+    const report = await audit("<title>x</title>", { robots: disallow(agent) });
+    assert.deepEqual([searchItem(report).level, socialItem(report).level], ["WARN", "PASS"], agent);
+    assert.ok(searchItem(report).detail.includes(agent), agent);
+  }
+  const training = await audit("<title>x</title>", { robots: disallow("GPTBot", "meta-externalagent") });
+  assert.deepEqual([searchItem(training).level, socialItem(training).level], ["PASS", "PASS"]);
+});
+
+test("the AI prompt lists blocked search, AI search and user-request bots only", async () => {
+  const report = await audit("<title>x</title>", { robots: disallow("ChatGPT-User", "OAI-SearchBot", "Google-Extended", "Twitterbot", "GPTBot") });
+  const { context } = await openPage();
+  for (const [lang, start] of [["en", "- Review robots.txt"], ["ko", "- robots.txt 확인"], ["ja", "- robots.txt を確認"], ["es", "- Revisa robots.txt"], ["zh", "- 检查 robots.txt"]]) {
+    const line = context.buildAiPrompt(served(report), lang).split("\n").find((entry) => entry.startsWith(start));
+    assert.ok(line.endsWith("OAI-SearchBot, ChatGPT-User"), `${lang}: ${line}`);
+  }
+});
+
+test("a robots.txt 3xx without Location is a redirect state, as in the CLI", async (t) => {
+  const report = await audit("<title>x</title>", { robots: () => new Response(null, { status: 302 }) });
+  assert.deepEqual([report.robots.fetch.state, report.robots.fetch.status], ["redirect", 302]);
+  assert.equal(item(report, "robots.txt").level, "WARN");
+  assert.match(item(report, "robots.txt").detail, /HTTP 302 · Redirect not resolved/);
+  assert.match(item(report, "robots.txt").detail, /no verified documentation specific to HTTP 302/);
+  const fixture = await startHttpFixture(t, (requested) => (requested.pathname === "/robots.txt"
+    ? { status: 302 } : { status: requested.pathname === "/" ? 200 : 404, headers: { "content-type": "text/html" }, body: "<title>x</title>" }));
+  assert.equal((await run(`${fixture.origin}/`)).robots.fetch.state, "redirect");
+});
+
+test("a page 3xx without Location is reported instead of failing the audit", async () => {
+  const report = await audit("", { page: () => new Response(null, { status: 302 }) });
+  assert.equal(report.status, 302);
+  assert.equal(item(report, "HTTP status").level, "WARN");
+  assert.equal(item(report, "Redirects").level, "INFO");
+  assert.match(item(report, "Redirects").detail, /no Location header/);
+  assert.equal(report.indexing.verdict, "unverified");
+  assert.match(report.indexing.title, /HTTP 302/);
+});
+
+test("redirects with a Location are still validated on every hop", async () => {
+  await assert.rejects(audit("", { page: () => new Response(null, { status: 302, headers: { location: "http://127.0.0.1/admin" } }) }), /blocked/);
+  await assert.rejects(audit("", { page: () => new Response(null, { status: 302, headers: { location: url } }) }), /Too many redirects/);
+});
+
+test("robots.txt beyond 500 KiB is not read and the result says so", async () => {
+  const filler = (bytes) => "# padding line\n".repeat(Math.ceil(bytes / 15));
+  const rules = (bytes) => () => new Response(`User-agent: *\nAllow: /\n${filler(bytes)}User-agent: Googlebot\nDisallow: /\n`);
+  // 500~512 KiB 사이와 그보다 큰 파일 모두 같은 상한을 적용한다.
+  for (const size of [ROBOTS_BYTES + 100, 900 * 1024]) {
+    const report = await audit("<title>x</title>", { robots: rules(size) });
+    assert.equal(report.robots.fetch.truncated, true, String(size));
+    assert.equal(report.crawlerMatrix.find((bot) => bot.agent === "Googlebot").allowed, true);
+    assert.match(item(report, "robots.txt").detail, /Content beyond 500 KiB was not read/);
+  }
+  const small = await audit("<title>x</title>", { robots: rules(1000) });
+  assert.equal(small.robots.fetch.truncated, undefined);
+  assert.equal(small.crawlerMatrix.find((bot) => bot.agent === "Googlebot").allowed, false);
+});
+
+const oversized = "x".repeat(PAGE_LIMIT);
+const absentLabels = [
+  "Page title (<title>)", "Meta description", "<h1>", "Canonical", "hreflang", "og:title", "og:description", "og:image", "og:url",
+  "twitter:card", "twitter:title", "twitter:image", "theme-color", "JSON-LD", "viewport", "favicon", "apple-touch-icon", "Web Manifest", "Site Verification Meta",
+];
+
+test("a truncated page reports everything it did not find as unverified", async () => {
+  const hidden = `<title>Hidden after the limit</title><meta name="description" content="d"><meta name="robots" content="noindex"><link rel="canonical" href="${url}"></head><body><h1>H</h1>`;
+  const report = await audit(`<html><head><!--${oversized}-->${hidden}`);
+  assert.equal(report.truncated, true);
+  const size = item(report, "Page size limit");
+  assert.deepEqual([size.category, size.level], ["access", "WARN"]);
+  assert.match(size.detail, /2 MiB audit limit, so only the first part was read/);
+  for (const label of absentLabels) {
+    const found = report.items.filter((entry) => entry.label === label);
+    assert.equal(found.length, 1, label);
+    assert.equal(found[0].level, "INFO", label);
+    assert.match(found[0].detail, /Unverified, page truncated/, label);
+  }
+  assert.deepEqual([report.indexing.state, report.indexing.verdict, report.indexing.bodyComplete], ["unverified", "unverified", false]);
+  assert.match(report.indexing.title, /page was truncated/);
+  assert.match(report.indexing.note, /Only the first part of the page was read/);
+  assert.equal(item(report, "Indexing directive").level, "INFO");
+  assert.equal(item(report, "Indexability (robots / X-Robots-Tag)"), undefined);
+  assert.equal(report.counts.FAIL, 0);
+  const ko = await audit(`<html><head><!--${oversized}-->`, { lang: "ko" });
+  assert.match(item(ko, "<h1>").detail, /미확인\(페이지 잘림\)/);
+  assert.match(ko.indexing.title, /페이지가 잘려/);
+});
+
+test("what a truncated page did show is still judged, and the cut JSON-LD block is not a syntax error", async () => {
+  const head = '<title>Truncated fixture page title</title><meta name="robots" content="noindex"><meta property="og:image" content="http://demo.example/a.png">'
+    + '<link rel="canonical" href="/relative"><script type="application/ld+json">{"@type":"WebSite","name":"n","url":"https://demo.example/"}</script>';
+  const report = await audit(`<head>${head}</head><body><h1>Heading</h1><script type="application/ld+json">{"@type":"Event","name":"${oversized}"}</script>`);
+  assert.equal(report.truncated, true);
+  assert.equal(item(report, "Page title (<title>)").level, "PASS");
+  assert.equal(item(report, "<h1>").level, "PASS");
+  assert.equal(item(report, "og:image").level, "WARN");
+  assert.equal(item(report, "Canonical").level, "WARN");
+  assert.equal(report.indexing.verdict, "unintended-block");
+  assert.equal(item(report, "Indexing directive").level, "FAIL");
+  assert.deepEqual(report.structuredData.blocks.map((block) => block.state), ["checked"]);
+  assert.equal(item(report, "JSON-LD #2"), undefined);
+  assert.match(item(report, "JSON-LD").detail, /cut off at the audit limit and was not judged/);
+  assert.ok(!report.items.some((entry) => /Invalid JSON/.test(entry.detail)));
+});
+
+test("a title, heading or only JSON-LD block cut by the limit is unverified and leaves no marker", async () => {
+  for (const [html, label] of [
+    [`<head><title>Partial ${oversized}`, "Page title (<title>)"],
+    [`<body><h1>Partial ${oversized}`, "<h1>"],
+    [`<head><script type="application/ld+json">{"name":"${oversized}`, "JSON-LD"],
+  ]) {
+    const report = await audit(html);
+    const found = report.items.filter((entry) => entry.label === label);
+    assert.ok(found.length && found.every((entry) => entry.level === "INFO"), label);
+    assert.ok(found.some((entry) => /Unverified, page truncated/.test(entry.detail)), label);
+    assert.ok(!JSON.stringify(report).includes("sv-cut"), label);
+    assert.deepEqual(report.structuredData.blocks, []);
+  }
+});
+
+test("truncation withholds hreflang self-reference and exclusion-intent verdicts", async () => {
+  const report = await audit(`<head><link rel="alternate" hreflang="ko" href="${url}ko"></head><body>${oversized}`, { intent: "exclude" });
+  assert.equal(item(report, "hreflang").level, "INFO");
+  assert.equal(item(report, "hreflang self").level, "INFO");
+  assert.match(item(report, "hreflang self").detail, /Unverified, page truncated/);
+  assert.equal(item(report, "hreflang x-default"), undefined);
+  assert.ok(!report.hreflang.findings.some((finding) => ["missing-self", "x-default"].includes(finding.code)));
+  assert.equal(report.indexing.verdict, "unverified");
+  assert.equal(item(report, "Exclusion intent"), undefined);
+});
+
+test("a page exactly at the limit is complete and keeps the normal verdicts", async () => {
+  const frame = "<head></head><body><!---->";
+  const report = await audit(`<head></head><body><!--${"x".repeat(PAGE_LIMIT - frame.length)}-->`);
+  assert.equal(report.truncated, false);
+  assert.equal(item(report, "Page size limit"), undefined);
+  assert.equal(item(report, "Page title (<title>)").level, "FAIL");
+  assert.equal(item(report, "<h1>").level, "WARN");
+  assert.equal(report.indexing.verdict, "open");
+  assert.equal("bodyComplete" in report.indexing, false);
+});
+
+test("indexing status needs a complete body before it says no exclusion exists", () => {
+  const cut = indexingStatus({ rules: [], intent: "index", httpStatus: 200, bodyComplete: false });
+  assert.deepEqual([cut.state, cut.verdict], ["unverified", "unverified"]);
+  assert.match(describeIndexing(cut, "ko").title, /페이지가 잘려/);
+  assert.match(describeIndexing(cut, "ko").note, /앞부분만 읽어/);
+  assert.match(describeIndexing(cut, "en").title, /truncated/);
+  const failed = indexingStatus({ rules: [], httpStatus: 503, bodyComplete: false });
+  assert.match(describeIndexing(failed, "en").title, /HTTP 503/);
+  const found = indexingStatus({ rules: [{ scope: "robots", value: "noindex", source: "meta" }], intent: "exclude", bodyComplete: false });
+  assert.equal(found.verdict, "intended-exclusion");
+  assert.equal(indexingStatus({ rules: [] }).verdict, "open");
+});
+
+test("page-level JSON-LD findings come from the shared module", async () => {
+  const none = await audit("<title>x</title>");
+  assert.deepEqual(none.items.filter((entry) => entry.category === "structuredData").map(({ level, label, detail }) => ({ level, item: label, detail })),
+    pageFindings(analyzeJsonLd([]), 0, "en"));
+  assert.equal(item(none, "JSON-LD").level, "INFO");
+  const event = '{"@type":"Event","name":"Show","startDate":"2027-01-01","image":"i","eventStatus":"s","location":{"name":"Hall","address":"Road"}}';
+  const two = await audit(`<script type="application/ld+json">${event}</script>`.repeat(2), { lang: "ko" });
+  assert.equal(item(two, "Event 개수").level, "WARN");
+  assert.equal(item(two, "Event 지역").level, "INFO");
+});
+
+test("missing hreflang declarations are reported as not found, not as fine", async () => {
+  const en = item(await audit("<title>x</title>"), "hreflang");
+  assert.equal(en.level, "INFO");
+  assert.match(en.detail, /No declarations found in this response's HTML <head> or HTTP Link header · Scope: .*Sitemaps and counterpart pages were not checked/);
+  assert.doesNotMatch(en.detail, /fine/);
+  const ko = item(await audit("<title>x</title>", { lang: "ko" }), "hreflang");
+  assert.match(ko.detail, /HTML <head>와 HTTP Link 헤더에서 선언을 찾지 못했습니다 · 확인 범위/);
+  assert.doesNotMatch(ko.detail, /정상/);
+});
+
+const hostile = "https://demo.example/a&true;true|true$(echo pwned)`echo pwned`?q=1&r=$HOME \"x\" \\y !z";
+
+test("the served page parses and builds the verification command with the shared function", async () => {
+  const script = inlineScript(await home());
+  assert.doesNotThrow(() => new vm.Script(script));
+  assert.equal(script.split("npx search-visibility").length - 1, 1, "one command implementation");
+  // 바깥 값 없이 단독으로 실행되어야 한다.
+  const source = script.slice(script.indexOf("const verifyCommand = "), script.indexOf("const COPY = {"));
+  const isolated = vm.runInNewContext(`${source}\nverifyCommand`);
+  for (const target of [url, `${url}p?a=1&b=2`, hostile]) {
+    for (const lang of LOCALES) {
+      for (const excluded of [false, true]) assert.equal(isolated(target, lang, excluded), verifyCommand(target, lang, excluded));
+    }
+  }
+  const report = served(await audit("<title>x</title>", { intent: "exclude" }));
+  const { context } = await openPage();
+  for (const lang of LOCALES) {
+    const prompt = context.buildAiPrompt({ ...report, finalUrl: hostile }, lang);
+    assert.equal(prompt.split("\n").at(-1), verifyCommand(hostile, lang, true), lang);
+  }
+});
+
+test("a POSIX shell reads the verification URL as exactly one argument", { skip: process.platform === "win32" }, () => {
+  const command = verifyCommand(hostile, "en", true);
+  const prefix = "npx search-visibility ";
+  assert.ok(command.startsWith(prefix));
+  // npx는 실행하지 않고 인수만 출력한다.
+  const output = execFileSync("sh", ["-c", `printf '%s\\n' ${command.slice(prefix.length)}`], { encoding: "utf8" });
+  const [target, ...flags] = output.split("\n").slice(0, -1);
+  assert.deepEqual(flags, ["--crawl", "--max-pages", "40", "--fail-on-findings", "--expect-excluded", "--lang", "en"]);
+  assert.equal(`${prefix}"${target}"`, command.slice(0, prefix.length + target.length + 2));
+  assert.equal(decodeURIComponent(target), hostile);
+});
+
+test("the checklist links to import and compare in the selected language", async () => {
+  const html = await home();
+  assert.match(html, /<a class="btn-outline" id="import-link" href="\/import\/\?lang=en">/);
+  const { context, element } = await openPage({ language: "ko-KR" });
+  assert.equal(element("import-link").href, "/import/?lang=ko");
+  for (const lang of LOCALES) {
+    element("lang-select").listeners.change({ target: { value: lang } });
+    assert.equal(element("import-link").href, `/import/?lang=${lang}`);
+    for (const id of ["import-title", "import-sub", "import-link"]) assert.ok(element(id).textContent, `${lang} ${id}`);
+    const sentence = element("import-sub").textContent;
+    for (const name of ["Search Console", "Google", "Bing", "report.json"]) assert.ok(sentence.includes(name), `${lang} ${name}`);
+    assert.equal(sentence, vm.runInContext(`COPY.${lang}.importSub`, context));
+  }
+});
+
+test("the page explains truncation in every language", async () => {
+  const report = served(await audit(`<head><!--${oversized}`));
+  const complete = served(await audit("<title>x</title>"));
+  const { context, element } = await openPage();
+  for (const lang of LOCALES) {
+    element("lang-select").listeners.change({ target: { value: lang } });
+    const copy = (key) => context.esc(vm.runInContext(`COPY.${lang}.${key}`, context));
+    context.renderReport(report);
+    assert.ok(element("results").innerHTML.includes(copy("truncatedNote")), lang);
+    assert.ok(element("results").innerHTML.includes(`<h2>${copy("indexTitles.truncated")}</h2>`), lang);
+    context.renderReport(complete);
+    assert.ok(!element("results").innerHTML.includes(copy("truncatedNote")), lang);
+  }
+});
+
+test("the Worker redirects the import screen to the static site and lists it in llms.txt", async () => {
+  const get = (path) => worker.fetch(new Request(`https://visibility.example${path}`), {}, {});
+  for (const [path, location] of [
+    ["/import", "https://search-visibility.js.org/import/"],
+    ["/import/", "https://search-visibility.js.org/import/"],
+    ["/import?lang=ja", "https://search-visibility.js.org/import/?lang=ja"],
+    ["/import/?lang=zh", "https://search-visibility.js.org/import/?lang=zh"],
+    ["/import/?lang=%0d%0aX:1", "https://search-visibility.js.org/import/?lang=%0D%0AX%3A1"],
+  ]) {
+    const response = await get(path);
+    assert.deepEqual([response.status, response.headers.get("location")], [302, location], path);
+  }
+  assert.match(await (await get("/llms.txt")).text(), /\[Import & Compare\]\(https:\/\/visibility\.example\/import\/\)/);
+});

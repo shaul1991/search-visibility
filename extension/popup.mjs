@@ -1,4 +1,4 @@
-import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 
 const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 const RELEASE_API = "https://api.github.com/repos/shaul1991/search-visibility/releases/latest";
@@ -15,6 +15,7 @@ const UPDATE_LABELS = {
 
 const UI = {
   en: {
+    truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
     unknown: "Unverified",
     excludeIntent: "This page should stay out of search",
     tabScope: "Current tab: DOM only. HTTP status and headers are not observed.",
@@ -25,17 +26,6 @@ const UI = {
     all: "all robots",
     orAll: "or all robots (cannot tell)",
     crawlBlocked: "robots.txt blocks these bots, so they may never read the noindex:",
-    indexTitles: {
-      "scope-unverified": "Exclusion scope unverified: merged headers do not show whether it applies to one bot or to all",
-      "partial-block": "Indexing blocked for some bots: those bots exclude this page",
-      "unintended-block": "Indexing blocked: a page meant for search is excluded",
-      "confirm-block": "Exclusion directive found: confirm it is intended",
-      "intended-exclusion": "Intentionally excluded from search",
-      "intended-partial": "Only some bots are excluded; other engines may index this page",
-      "intended-but-open": "Intended exclusion is missing: no noindex found",
-      "open": "No exclusion directive found",
-      "unverified": "Indexing directives partly unverified",
-    },
     loading: "Auditing current tab...",
     loadingSelected: "Auditing selected URL...",
     unsupported: "Open an http:// or https:// page (including localhost) to run an audit.",
@@ -51,8 +41,10 @@ const UI = {
     blocked: "Blocked",
     changed: "Changed",
     checksTitle: "Checklist Details",
+    importLink: "Import data & compare reports ↗",
   },
   ko: {
+    truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
     unknown: "미확인",
     excludeIntent: "검색에서 제외하려는 페이지입니다",
     tabScope: "현재 탭: DOM만 확인합니다. HTTP 상태 코드와 헤더는 미관측입니다.",
@@ -63,17 +55,6 @@ const UI = {
     all: "모든 로봇",
     orAll: "또는 모든 로봇(구분 불가)",
     crawlBlocked: "robots.txt가 다음 봇의 크롤링을 막아 noindex를 읽지 못할 수 있습니다:",
-    indexTitles: {
-      "scope-unverified": "색인 제외 지시의 대상 범위 미확인: 합쳐진 헤더라 특정 봇 전용인지 모든 로봇 대상인지 구분할 수 없습니다",
-      "partial-block": "일부 봇 색인 차단: 대상 봇은 이 페이지를 색인에서 제외합니다",
-      "unintended-block": "색인 차단: 색인 대상 페이지가 검색에서 제외됩니다",
-      "confirm-block": "색인 제외 지시 감지: 의도한 제외인지 확인하세요",
-      "intended-exclusion": "의도한 색인 제외",
-      "intended-partial": "일부 봇만 제외됨: 다른 엔진은 색인할 수 있습니다",
-      "intended-but-open": "의도한 제외가 적용되지 않음: noindex 없음",
-      "open": "색인 제외 지시 없음",
-      "unverified": "색인 지시 일부 미확인",
-    },
     loading: "현재 탭을 점검하고 있습니다...",
     loadingSelected: "드래그 선택한 URL을 점검하고 있습니다...",
     unsupported: "http:// 또는 https:// 페이지(localhost 포함)에서 실행해 주세요.",
@@ -89,8 +70,10 @@ const UI = {
     blocked: "차단",
     changed: "변경",
     checksTitle: "상세 체크리스트",
+    importLink: "자료 가져오기·보고서 비교 ↗",
   },
   ja: {
+    truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
     unknown: "未確認",
     excludeIntent: "このページは検索から除外する意図です",
     tabScope: "現在のタブ: DOMのみ確認します。HTTPステータスとヘッダーは未観測です。",
@@ -101,17 +84,6 @@ const UI = {
     all: "すべてのロボット",
     orAll: "またはすべてのロボット（判別不可）",
     crawlBlocked: "robots.txt が次のボットをブロックしているため、noindex を読み取れない可能性があります:",
-    indexTitles: {
-      "scope-unverified": "除外指示の対象範囲が未確認: ヘッダーが結合されており、特定のボット向けか全ロボット向けか判別できません",
-      "partial-block": "一部のボットでインデックス拒否: 対象ボットはこのページを除外します",
-      "unintended-block": "インデックス拒否: 検索対象のページが除外されています",
-      "confirm-block": "除外指示を検出: 意図した除外か確認してください",
-      "intended-exclusion": "意図どおり検索から除外",
-      "intended-partial": "一部のボットのみ除外: 他のエンジンはインデックスできます",
-      "intended-but-open": "除外が適用されていません: noindex がありません",
-      "open": "除外指示なし",
-      "unverified": "インデックス指示は一部未確認",
-    },
     loading: "現在のタブを診断中...",
     loadingSelected: "選択したURLを診断中...",
     unsupported: "http:// または https:// ページ（localhost含む）で実行してください。",
@@ -127,8 +99,10 @@ const UI = {
     blocked: "ブロック",
     changed: "変更",
     checksTitle: "詳細チェックリスト",
+    importLink: "データ取り込み・レポート比較 ↗",
   },
   es: {
+    truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
     unknown: "Sin verificar",
     excludeIntent: "Esta página debe quedar fuera de la búsqueda",
     tabScope: "Pestaña actual: solo DOM. No se observan el estado HTTP ni las cabeceras.",
@@ -139,17 +113,6 @@ const UI = {
     all: "todos los robots",
     orAll: "o todos los robots (no se puede saber)",
     crawlBlocked: "robots.txt bloquea estos bots, por lo que quizá nunca lean el noindex:",
-    indexTitles: {
-      "scope-unverified": "Alcance de la exclusión sin verificar: las cabeceras combinadas no indican si afecta a un bot o a todos",
-      "partial-block": "Indexación bloqueada para algunos bots: esos bots excluyen esta página",
-      "unintended-block": "Indexación bloqueada: una página que debe aparecer está excluida",
-      "confirm-block": "Directiva de exclusión detectada: confirma que es intencionada",
-      "intended-exclusion": "Excluida de la búsqueda a propósito",
-      "intended-partial": "Solo se excluyen algunos bots; otros motores pueden indexarla",
-      "intended-but-open": "Falta la exclusión prevista: no hay noindex",
-      "open": "Sin directivas de exclusión",
-      "unverified": "Directivas de indexación parcialmente sin verificar",
-    },
     loading: "Auditando la pestaña actual...",
     loadingSelected: "Auditando URL seleccionada...",
     unsupported: "Abre una página http:// o https:// (incluido localhost) para auditar.",
@@ -165,8 +128,10 @@ const UI = {
     blocked: "Bloqueado",
     changed: "Editado",
     checksTitle: "Lista de verificación",
+    importLink: "Importar datos y comparar informes ↗",
   },
   zh: {
+    truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
     unknown: "未确认",
     excludeIntent: "此页面应从搜索中排除",
     tabScope: "当前标签页：仅检查 DOM，未观测 HTTP 状态码和响应头。",
@@ -177,17 +142,6 @@ const UI = {
     all: "所有爬虫",
     orAll: "或所有爬虫（无法区分）",
     crawlBlocked: "robots.txt 阻止了以下爬虫，它们可能无法读取 noindex：",
-    indexTitles: {
-      "scope-unverified": "排除指令的适用范围未确认：响应头已合并，无法区分仅针对某个爬虫还是所有爬虫",
-      "partial-block": "部分爬虫被阻止索引：这些爬虫会排除此页面",
-      "unintended-block": "索引被阻止：应被收录的页面已被排除",
-      "confirm-block": "检测到排除指令：请确认是否有意为之",
-      "intended-exclusion": "已按意图从搜索中排除",
-      "intended-partial": "仅排除了部分爬虫，其他引擎仍可能收录",
-      "intended-but-open": "预期的排除未生效：未发现 noindex",
-      "open": "未发现排除指令",
-      "unverified": "索引指令部分未确认",
-    },
     loading: "正在检测当前标签页...",
     loadingSelected: "正在检测选中的 URL...",
     unsupported: "请在 http:// 或 https:// 页面（支持 localhost）上使用。",
@@ -203,6 +157,7 @@ const UI = {
     blocked: "禁止",
     changed: "已改",
     checksTitle: "详细检查项",
+    importLink: "导入数据与对比报告 ↗",
   },
 };
 
@@ -227,7 +182,7 @@ function esc(s) {
 async function collectInPage() {
   const meta = {};
   for (const el of document.querySelectorAll("meta")) {
-    const key = (el.getAttribute("name") || el.getAttribute("property") || "").trim().toLowerCase();
+    const key = (el.getAttribute("property") || el.getAttribute("name") || "").trim().toLowerCase();
     const content = el.getAttribute("content");
     if (key && content !== null && !(key in meta)) meta[key] = content;
   }
@@ -242,11 +197,12 @@ async function collectInPage() {
   const appleTouchIcon = document.querySelector('link[rel*="apple-touch-icon"]')?.getAttribute("href") || "";
   const manifest = document.querySelector('link[rel="manifest"]')?.getAttribute("href") || "";
   const h1s = [...document.querySelectorAll("h1")];
-  const jsonLd = [...document.querySelectorAll('script[type="application/ld+json"]')].map((s) => s.textContent?.trim() || "");
+  const jsonLd = [...document.querySelectorAll("script[type]")].filter((s) => s.getAttribute("type").trim().toLowerCase() === "application/ld+json" && !s.closest("svg, math")).map((s) => s.textContent?.trim() || "");
 
+  // <base href>가 다른 출처를 가리켜도 항상 페이지 출처의 파일을 읽는다.
   async function safeText(path, limit = 200000) {
     try {
-      const res = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const res = await fetch(new URL(path, location.origin).href, { cache: "no-store", signal: AbortSignal.timeout(8000) });
       const body = (await res.text()).slice(0, limit);
       return { status: res.status, contentType: res.headers.get("content-type") || "", body };
     } catch (error) {
@@ -255,7 +211,8 @@ async function collectInPage() {
   }
 
   const [robots, llmsTxt, llmsFullTxt] = await Promise.all([
-    safeText("/robots.txt", 512 * 1024),
+    // 500KiB 상한과 잘림 안내는 공용 robots 모듈이 적용하므로 본문을 넉넉히 넘긴다.
+    safeText("/robots.txt", 2 * 1024 * 1024),
     safeText("/llms.txt"),
     safeText("/llms-full.txt"),
   ]);
@@ -310,18 +267,20 @@ async function fetchRemoteAudit(targetUrl) {
     canonical: data.canonical,
     hreflang: data.hreflang,
     structuredData: data.structuredData,
+    truncated: data.truncated,
   };
 }
 
-function indexingBanner(indexing, t) {
+function indexingBanner(indexing, t, truncated = false) {
   if (!indexing || indexing.verdict === "open") return "";
   const tone = { "unintended-block": "FAIL", "confirm-block": "WARN", "intended-partial": "WARN", "intended-but-open": "WARN", "scope-unverified": "WARN" }[indexing.verdict] || "INFO";
   const lines = (indexing.blocks || []).map((b) =>
     `<li>${esc(t.source)} ${esc(b.source)} · ${esc(t.target)} ${esc(b.scope === "robots" ? t.all : b.ambiguous ? `${b.scope} ${t.orAll}` : b.scope)} · ${esc(t.directive)} <code>${esc(b.directive)}</code></li>`).join("");
   const more = indexing.omitted ? `<li>… +${esc(String(indexing.omitted))}</li>` : "";
   const partial = indexing.state === "partial" && (indexing.verdict === "unintended-block" || indexing.verdict === "confirm-block");
-  const title = partial ? `${t.indexTitles["partial-block"]} (${[...new Set(indexing.blocks.map((b) => b.scope))].join(", ")}${indexing.omitted ? ", …" : ""})`
-    : t.indexTitles[indexing.verdict] || indexing.verdict;
+  const titles = INDEX_TITLES[lang] || INDEX_TITLES.en;
+  const title = partial ? `${titles["partial-block"]} (${[...new Set(indexing.blocks.map((b) => b.scope))].join(", ")}${indexing.omitted ? ", …" : ""})`
+    : titles[truncated && indexing.verdict === "unverified" ? "truncated" : indexing.verdict] || indexing.verdict;
   const unreadable = indexing.crawlBlocked?.join(", ");
   return `<section class="card banner banner-${unreadable ? "WARN" : tone}"><strong>${esc(title)}</strong>${lines ? `<ul>${lines}${more}</ul>` : ""}${unreadable ? `<p>${esc(t.crawlBlocked)} ${esc(unreadable)}</p>` : ""}</section>`;
 }
@@ -354,7 +313,7 @@ function render() {
       <div class="bot-pill${isChanged ? " changed" : ""}">
         <div class="bot-top">
           <span class="bot-agent">${esc(b.agent)}</span>
-          <label class="sw"><input type="checkbox" data-bot="${esc(b.agent)}"${desired ? " checked" : ""} /><span class="sl"></span></label>
+          <label class="sw"><input type="checkbox" data-bot="${esc(b.agent)}" aria-label="${esc(b.agent)}"${desired ? " checked" : ""} /><span class="sl"></span></label>
         </div>
         <div class="bot-sub">
           <span>${esc(b.label)}</span>
@@ -383,9 +342,13 @@ function render() {
       </div>`
     : "";
 
+  // 토글할 때 화면을 다시 그려도 크롤러 목록의 스크롤 위치와 초점을 유지한다.
+  const gridTop = document.querySelector(".bot-grid")?.scrollTop ?? 0;
+  const focusedBot = document.activeElement?.getAttribute?.("data-bot");
+
   app.innerHTML = `
     ${modeBanner}
-    ${indexingBanner(report.indexing, t)}
+    ${indexingBanner(report.indexing, t, report.truncated)}${report.truncated ? `<p class="card banner banner-WARN">${esc(t.truncatedNote)}</p>` : ""}
     <section class="card">
       <div class="score-row">
         <div>
@@ -459,7 +422,11 @@ function render() {
     setTimeout(() => { e.target.textContent = t.copyPrompt; }, 1400);
   });
 
+  const grid = document.querySelector(".bot-grid");
+  if (grid) grid.scrollTop = gridTop;
+
   document.querySelectorAll("[data-bot]").forEach((input) => {
+    if (input.getAttribute("data-bot") === focusedBot) input.focus({ preventScroll: true });
     input.addEventListener("change", () => {
       const agent = input.getAttribute("data-bot");
       const orig = report.crawlerMatrix.find((b) => b.agent === agent);
@@ -473,6 +440,14 @@ function render() {
     overrides = {};
     render();
   });
+}
+
+// 가져오기·비교 화면은 현재 탭과 무관하므로 점검 결과가 없어도 열 수 있게 한다.
+function renderImportLink() {
+  const link = document.getElementById("import-link");
+  if (!link) return;
+  link.textContent = (UI[lang] || UI.en).importLink;
+  link.href = `import.html?lang=${lang}`;
 }
 
 let latestRelease = null;
@@ -522,6 +497,7 @@ document.getElementById("lang-select").addEventListener("change", async (e) => {
     lang = e.target.value;
     try { localStorage.setItem("sv_ext_lang", lang); } catch {}
     renderUpdateBadge();
+    renderImportLink();
     if (mode === "selected" && selectedUrl) {
       try { remoteReport = await fetchRemoteAudit(selectedUrl); } catch {}
     }
@@ -531,6 +507,7 @@ document.getElementById("lang-select").addEventListener("change", async (e) => {
 
 async function init() {
   renderUpdateBadge();
+  renderImportLink();
   checkLatestRelease();
   const t = UI[lang] || UI.en;
   document.getElementById("lang-select").value = lang;

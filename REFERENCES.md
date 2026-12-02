@@ -80,6 +80,7 @@ ego-lite 브라우저로 원문을 열어 확인했습니다. 로그인 후 화�
 | 문서 | 상태 | 판정에 쓴 내용과 한계 |
 | --- | --- | --- |
 | [Google robots.txt 사양](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec) (2026-10-23 갱신) · [HTTP 상태 코드](https://developers.google.com/crawling/docs/troubleshooting/http-status-codes) | verified | 429를 제외한 4xx는 파일 없음. 5xx·네트워크 오류·타임아웃은 서버 오류(첫 12시간 중단, 이후 30일까지 마지막 정상 사본, 사본이 없으면 제한 없음). 429는 HTTP 상태 코드 문서에서 서버 오류. `/`로 시작하는 경로, 가장 긴 규칙, 동률이면 덜 제한적인 규칙 |
+| [Google robots.txt 사양 — 파일 크기](https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec) | verified | 500KiB까지 읽고 이후 내용은 무시. 모든 채널에 같은 범위를 적용하며 다른 엔진의 상한은 확인하지 않음 |
 | [네이버 robots.txt 설정](https://searchadvisor.naver.com/guide/seo-basic-robots) | verified | 4xx 모두 허용, 5xx 모두 허용하지 않음(이전 규칙 일시 사용). 429·타임아웃은 따로 설명하지 않음 |
 | [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) §2.3.1 | verified | 4xx는 접근 가능(MAY), 서버·네트워크 오류는 전체 차단 간주(MUST). 개별 문서를 확인하지 못한 봇의 근거 |
 | [Google robots 메타·X-Robots-Tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) (2026-03-24) | verified | `noindex`·`none`, 충돌 시 더 제한적인 규칙 |

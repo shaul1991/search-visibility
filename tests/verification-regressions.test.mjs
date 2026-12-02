@@ -51,7 +51,7 @@ test("the extension judges canonical declarations like the CLI and web", () => {
 
 test("the extension reports blocked preview bots and empty JSON-LD blocks", () => {
   const report = extension({ robots: { status: 200, body: "User-agent: Twitterbot\nDisallow: /\n" }, jsonLd: ["", '{"@type":"WebSite","name":"n","url":"https://site.example/"}'] });
-  assert.ok(labelled(report, "Social & messenger crawlers").some((item) => item.level === "WARN" && item.detail.includes("Twitterbot")));
+  assert.ok(labelled(report, "Social & messenger crawlers").some((item) => item.level === "FAIL" && item.detail.includes("Twitterbot")));
   assert.deepEqual(report.structuredData.blocks.map((block) => block.state), ["syntax-error", "checked"]);
   // 팝업이 빈 블록을 버리지 않고 전달한다.
   const popup = readFileSync(new URL("../extension/popup.mjs", import.meta.url), "utf8");

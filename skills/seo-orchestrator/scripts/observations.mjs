@@ -1,5 +1,4 @@
 import { t, currentLocale } from "./locale.mjs";
-import { domainToASCII } from "node:url";
 
 function requiredText(value, field) {
   if (typeof value !== "string" || !value.trim()) throw new Error((currentLocale() === "en" ? `${field} must be a nonempty string.` : `${field}에는 문자열을 입력하세요.`));
@@ -21,11 +20,16 @@ function parseSource(value, field) {
   return url;
 }
 
+// node:url의 domainToASCII와 같은 WHATWG 호스트 해석. 브라우저에서도 동작한다.
+function asciiDomain(input) {
+  try { return new URL(`http://${input}`).hostname; } catch { return ""; }
+}
+
 function canonicalDomain(value) {
   const input = requiredText(value, "domains");
-  // domainToASCII also accepts some URL delimiters and strips the suffix.
+  // The URL parser also accepts some delimiters and strips the suffix.
   if (/[\s:/@?#%\\]/u.test(input)) throw new Error((currentLocale() === "en" ? `Use hostnames in domains: ${input}` : `domains에는 URL 대신 호스트명을 입력하세요: ${input}`));
-  const domain = domainToASCII(input).replace(/\.$/, "");
+  const domain = asciiDomain(input).replace(/\.$/, "");
   const labels = domain.split(".");
   if (domain.length > 253 || labels.length < 2 ||
       !labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) {

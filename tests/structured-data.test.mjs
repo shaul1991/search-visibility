@@ -59,7 +59,7 @@ test("CLI, web and extension report each block and limit pass wording to checked
   for (const report of [web, extension]) {
     const items = report.items.filter((item) => item.category === "structuredData");
     assert.deepEqual(items.map((item) => [item.label, item.level]),
-      [["JSON-LD #1", "FAIL"], ["JSON-LD #2", "WARN"], ["JSON-LD #3", "PASS"], ["JSON-LD #4", "FAIL"], ["JSON-LD #5", "INFO"]]);
+      [["JSON-LD #1", "FAIL"], ["JSON-LD #2", "WARN"], ["JSON-LD #3", "PASS"], ["JSON-LD #4", "FAIL"], ["JSON-LD #5", "INFO"], ["Event regions", "INFO"]]);
     assert.match(items[1].detail, /no @type was identified/);
     assert.doesNotMatch(items.map((item) => item.detail).join(" "), /valid block/);
     assert.deepEqual(report.structuredData.blocks.map((block) => block.state), ["syntax-error", "no-type", "checked", "missing-required", "unsupported"]);

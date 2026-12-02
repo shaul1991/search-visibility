@@ -39,6 +39,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
 | Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持爬虫开关与 AI 修复提示词复制（加载 [`extension/`](extension/) 目录） |
+| 浏览器与 MCP 导入和对比 | CLI 的实测数据输入与 `compare` 也可在[网页导入页面](https://search-visibility.js.org/import/)、扩展的导入页面和 MCP 工具 `build_report` 中使用。浏览器中选择的文件不会上传 |
 
 ```sh
 # 将审计结果自动推送到 Discord、Telegram 或 Slack
@@ -68,6 +69,7 @@ search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_UR
 - **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
 - **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
 - **`compare`** 为 Search Console 和 AI 结果标注可比较、条件不同或条件未确认；条件不同或缺失时给出原因并返回 `delta: null`。Search Console 需要资源、报告、搜索类型、汇总单位、时区、过滤条件以及长度相同、互不重叠且完整的时间段。AI 回答按原始问题、引擎、`mode`、`locale`、`region` 和 `run` 配对。站点 FAIL/WARN 的增减仅在页面、索引目标和规则版本相同且可读取 robots.txt 时计算。
+- **所有渠道使用同一套判定。** CLI、MCP、网页清单和扩展以相同级别检查同一份爬虫列表（例如屏蔽 Googlebot 为 FAIL），robots.txt 读取前 500 KiB（Google 文档记载的上限），复制的验证命令会为 URL 加引号。某个渠道无法观测的项目会在界面中说明（[渠道一致范围与平台限制](docs/channel-parity.md)，英文）。`compare` 不对比的输入会列在 `notCompared` 中。
 
 详情（英文）：[判定规则](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI 对比](docs/ai-comparison.en.md) · [多语言 URL](docs/localized-pages.en.md)
 
@@ -92,9 +94,11 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
 
+**无需命令行：**打开[网页导入页面](https://search-visibility.js.org/import/)，或从扩展弹窗打开导入页面。添加配置文件及其引用的文件，或为每个文件选择类型，即可生成相同的报告；添加两个 `report.json` 即可对比。文件只在浏览器中读取，不会上传。该页面不会检测 `targets` 和 `sitemap` 中的页面，页面检测和与当前 URL 的对照请在 CLI 或 MCP 中运行。AI 助手可将相同的配置和文件内容传给 MCP 工具 `build_report`。
+
 ## 本地 MCP 服务器
 
-使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`compare_reports`、`analyze_observations`）。
+使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`build_report`、`compare_reports`、`analyze_observations`）。
 
 ```json
 {

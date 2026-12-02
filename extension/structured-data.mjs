@@ -281,6 +281,15 @@ export function describeCheck({ code, value }, locale) {
   return pick(locale, ko, en);
 }
 
+// 블록별 판정과 별도인 페이지 전체 지적. 모든 채널이 같은 수준과 문구를 쓴다.
+export function pageFindings(analysis, blockCount, locale) {
+  const findings = [];
+  if (!blockCount) findings.push({ level: "INFO", item: "JSON-LD", detail: pick(locale, "없음", "Missing") });
+  if (analysis.events > 1) findings.push({ level: "WARN", item: pick(locale, "Event 개수", "Event count"), detail: pick(locale, `${analysis.events}개 — Google 이벤트 환경은 한 이벤트에 집중한 상세(리프) 페이지만 지원. 목록 페이지는 ItemList 권장`, `${analysis.events} events. Google's event experience supports pages dedicated to one event. Use ItemList on listing pages`) });
+  if (analysis.events) findings.push({ level: "INFO", item: pick(locale, "Event 지역", "Event regions"), detail: pick(locale, "Google 이벤트 검색 환경 제공 지역에 한국 없음(2026-11-04 확인). 네이버 Event 가이드 없음", "Google's event experience excludes South Korea (checked 2026-11-04). Naver has no Event guide") });
+  return findings;
+}
+
 export function describeOmittedBlocks(count, locale) {
   return pick(locale, `블록이 많아 ${count}개의 상세 결과는 생략했습니다(실패·주의 블록을 먼저 표시)`, `Detailed results for ${count} more blocks are not listed (failing and warning blocks come first)`);
 }

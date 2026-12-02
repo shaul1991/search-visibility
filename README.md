@@ -69,6 +69,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
 | Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
 | Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with crawler On/Off toggles & AI fix prompt |
+| Import & compare in the browser and MCP | The CLI's measured-data inputs and `compare` on the [web import page](https://search-visibility.js.org/import/), the extension's import page and the MCP `build_report` tool. Browser files are not uploaded |
 
 ### Send audit alerts to Discord, Telegram, or Slack
 
@@ -155,6 +156,7 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 - **JSON-LD** is judged per block: syntax error, no `@type`, missing required property, checked properties present, or detailed check unsupported. A pass covers only the listed properties.
 - **hreflang** accepts declarations in HTML, the HTTP `Link` header or XML sitemaps, checks codes, self and return references and conflicts, and marks targets outside the sample as unverified. A missing `x-default` is optional information.
 - **`compare`** labels Search Console and AI results comparable, different or unverified, and leaves `delta: null` with reasons when conditions differ or are missing. Search Console needs the property, report, search type, aggregation, time zone, filters and completed, non-overlapping periods of equal length. AI answers are paired by exact prompt, engine, `mode`, `locale`, `region` and `run`. Site FAIL/WARN changes require the same pages, intent and rule version with readable robots.txt.
+- **One judgement in every channel.** The CLI, MCP, web checklist and extension check the same crawler list at the same levels (for example, blocking Googlebot is a FAIL), read the first 500 KiB of robots.txt (Google's documented limit) and quote the URL in copied verification commands. Where a channel cannot observe something, it says so ([channel parity and platform limits](docs/channel-parity.md)). Inputs that `compare` does not compare are listed in `notCompared`.
 
 [Judgement rules](docs/page-signals.en.md) · [Search Console conditions](docs/search-console.en.md) · [AI comparison](docs/ai-comparison.en.md) · [Localized URLs](docs/localized-pages.en.md)
 
@@ -176,6 +178,8 @@ npm run visibility -- examples/google-ai/performance.config.json --lang en
 npm run visibility -- examples/bing-ai/performance.config.json --lang en
 npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
 ```
+
+**Without the command line:** open the [web import page](https://search-visibility.js.org/import/) or the import page from the extension popup. Add a config file together with the files it names, or choose a type for each file, to get the same report; add two `report.json` files to compare them. Files are read in your browser and are not uploaded. Pages in `targets` and `sitemap` are not audited there, so run page audits and current-URL comparisons in the CLI or MCP. AI assistants can pass the same config and file contents to the MCP `build_report` tool.
 
 ## Platform and workflow guides
 
@@ -308,6 +312,7 @@ Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newli
 | --- | --- |
 | `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` or `expectExcluded` |
 | `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25), `expectIndexable` and `intentionallyExcluded` (URL array) |
+| `build_report` | `config` (the CLI config settings) and `files` (each file named in the config, as text). Returns the same `report.json`; `targets` and `sitemap` must be HTTP(S) URLs |
 | `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
 | `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |
 
