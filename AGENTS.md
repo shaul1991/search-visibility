@@ -51,7 +51,7 @@ Only these limits are accepted. Details and the open gaps that still need work a
 ### Release sync
 
 - Release every channel together: npm (CLI and MCP) → Cloudflare Worker → GitHub Pages → extension version and package. Publish npm first when a web or extension prompt depends on a new CLI option.
-- Merging to `main` only redeploys GitHub Pages while `CLOUDFLARE_API_TOKEN` is not set: the `deploy-worker` job is skipped but reports success. Deploy the Worker explicitly and check the live API response.
+- Merging to `main` redeploys GitHub Pages only. Pushing a `v*.*.*` tag publishes npm and then deploys the Worker (`release.yml`, `deploy-worker`). Without the `CLOUDFLARE_API_TOKEN` secret (and `CLOUDFLARE_ACCOUNT_ID` when the token reaches several accounts) that job only warns, so deploy the Worker with `npx wrangler deploy --config web/wrangler.jsonc` and check the live API response. To redeploy only the Worker, run the Release workflow manually with `publish_npm` off.
 - Do not report a feature as released until each channel was verified, and name every channel that still runs the previous version.
 
 ## 3. Core Technical Standards
@@ -64,4 +64,4 @@ Only these limits are accepted. Details and the open gaps that still need work a
   - Add or update deterministic tests under `tests/` (using local fixtures or loopback `127.0.0.1` servers, never flaky live internet assertions).
   - Run `npm test` and confirm all tests pass before opening or merging a PR.
 - **Web deployment sync**:
-  - When `web/**` changes, redeploy Cloudflare Workers (`npx wrangler deploy --config web/wrangler.jsonc`) or verify `.github/workflows/deploy-web.yml` updates `gh-pages` (`search-visibility.js.org`).
+  - When `web/**` changes, `.github/workflows/deploy-web.yml` updates `gh-pages` (`search-visibility.js.org`) on merge; the Cloudflare Worker is redeployed by the release workflow or with `npx wrangler deploy --config web/wrangler.jsonc`. Verify both the page and the live API before reporting.

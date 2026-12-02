@@ -10,6 +10,10 @@ on:
         description: "Publish package to npm via OIDC Trusted Publishing"
         type: boolean
         default: true
+      deploy_worker:
+        description: "Deploy the Cloudflare Worker (needs the CLOUDFLARE_API_TOKEN secret)"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -68,3 +72,52 @@ jobs:
               --title "Search Visibility $GITHUB_REF_NAME" \
               --generate-notes
           fi
+
+  # npm에 게시한 뒤 Worker를 배포한다. 웹·확장의 프롬프트가 새 CLI 옵션을 안내하므로 순서를 지킨다.
+  # 토큰이 없으면 배포하지 않고 경고를 남긴다. 그때는 `npx wrangler deploy --config web/wrangler.jsonc`로 직접 배포한다.
+  deploy-worker:
+    needs: publish
+    if: github.event_name == 'push' || inputs.deploy_worker
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Warn that the Worker was not deployed
+        if: env.CLOUDFLARE_API_TOKEN == ''
+        run: |
+          echo "::warning title=Worker not deployed::CLOUDFLARE_API_TOKEN is not set. Run: npx wrangler deploy --config web/wrangler.jsonc"
+          {
+            echo "### Worker was NOT deployed"
+            echo "The \`CLOUDFLARE_API_TOKEN\` secret is not set. Deploy it yourself with \`npx wrangler deploy --config web/wrangler.jsonc\` and check the live API."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wait for the npm package
+        if: env.CLOUDFLARE_API_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm)
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          for attempt in $(seq 1 30); do
+            if npm view "search-visibility@$VERSION" version --prefer-online >/dev/null 2>&1; then
+              echo "search-visibility@$VERSION is available on npm."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::search-visibility@$VERSION is not visible on npm after 5 minutes, so the Worker was not deployed."
+          exit 1
+      - name: Deploy Cloudflare Worker
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          # 계정이 여러 개일 때만 계정 ID가 필요하다. 비어 있으면 wrangler가 토큰의 계정을 사용한다.
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
+          npx --yes wrangler deploy --config web/wrangler.jsonc
+      - name: Check the deployed Worker
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 3 --retry-delay 5 \
+            https://search-visibility-web.shaul1991.workers.dev/llms.txt | grep -q "Search Visibility"

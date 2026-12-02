@@ -1,5 +1,9 @@
 # 변경 이력
 
+## 미출시
+
+- 릴리스 워크플로가 npm 게시 뒤 Cloudflare Worker를 배포합니다(`CLOUDFLARE_API_TOKEN` 시크릿이 있을 때). 토큰이 없으면 경고만 남깁니다. 일반 머지는 GitHub Pages만 배포합니다.
+
 ## 1.3.0 (2026-12-02)
 
 ### 채널 일치(CLI·MCP·웹·확장)
