@@ -6,6 +6,7 @@ import { checkCanonical, parseHtml } from "../skills/seo-orchestrator/scripts/ht
 import { parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { parseNaverAdvisor } from "../skills/seo-orchestrator/scripts/naver-advisor.mjs";
+import { CRAWLERS } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { parseScope } from "../skills/seo-orchestrator/scripts/scope.mjs";
 import { parseSearchPerformance } from "../skills/seo-orchestrator/scripts/search-performance.mjs";
 import { checkJsonLd } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
@@ -46,7 +47,7 @@ const sitePage = ({ state = "read", intent = "index", status = 200, fails = 2 } 
   target: "https://example.org/", finalUrl: "https://example.org/", status, robots: { fetch: { state } }, indexing: { intent },
   results: Array.from({ length: fails }, () => ({ level: "FAIL" })),
 });
-const site = (page, ruleset = 2) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
+const site = (page, ruleset = 3) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
 
 test("site finding changes are withheld when observation, intent or rules differ", () => {
   const same = compareReports(site(sitePage({ fails: 3 })), site(sitePage())).site;
@@ -69,7 +70,7 @@ test("site finding changes are withheld when observation, intent or rules differ
 
 test("audits record the ruleset used for site comparisons", async () => {
   const result = await auditSite({ targets: ["good.html"], baseDir: new URL("./fixtures/", import.meta.url).pathname });
-  assert.equal(result.ruleset, 2);
+  assert.equal(result.ruleset, 3);
 });
 
 test("two Naver records for the same period are ordered by update date and not treated as two periods", () => {
@@ -124,7 +125,7 @@ test("unverified crawlers are listed apart from the boolean matrix that older cl
   const snapshot = evaluatePageSnapshot({ url: "https://demo.example/", meta: {}, robots: { status: 503 } });
   for (const result of [web, snapshot]) {
     assert.deepEqual(result.crawlerMatrix, []);
-    assert.equal(result.crawlerUnverified.length, 16);
+    assert.equal(result.crawlerUnverified.length, CRAWLERS.length);
     assert.ok(result.crawlerUnverified.every((bot) => bot.allowed === null && bot.decision === "unknown"));
   }
 });

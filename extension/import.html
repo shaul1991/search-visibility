@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <!-- 선택한 파일을 밖으로 보낼 수 없게 모든 연결을 막는다. 웹 가져오기 화면(scripts/build-pages.mjs)과 같은 정책이다. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Import &amp; compare · Search Visibility</title>
+</head>
+<body>
+  <main id="app"></main>
+  <script type="module" src="import.mjs"></script>
+</body>
+</html>

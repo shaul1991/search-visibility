@@ -4,9 +4,9 @@ import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, ind
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
 import { t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import {
-  describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor,
+  blockedCrawlers, CRAWLERS, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
-import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
+import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
 
 const MAX_REDIRECTS = 5;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
@@ -14,24 +14,10 @@ const MAX_TEXT_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const USER_AGENT = "SearchVisibilityBot/1.1 (+https://github.com/shaul1991/search-visibility)";
 
-const TRACKED_BOTS = [
-  { agent: "Googlebot", role: "search", ko: "Google 검색", en: "Google Search" },
-  { agent: "Yeti", role: "search", ko: "네이버 검색", en: "Naver Search" },
-  { agent: "Daum", role: "search", ko: "다음 검색", en: "Daum Search" },
-  { agent: "Bingbot", role: "search", ko: "Bing 검색", en: "Bing Search" },
-  { agent: "OAI-SearchBot", role: "ai-search", ko: "ChatGPT 검색", en: "ChatGPT Search" },
-  { agent: "PerplexityBot", role: "ai-search", ko: "Perplexity 검색", en: "Perplexity Search" },
-  { agent: "Claude-SearchBot", role: "ai-search", ko: "Claude 검색", en: "Claude Search" },
-  { agent: "Google-Extended", role: "ai-grounding", ko: "Gemini 그라운딩·학습", en: "Gemini Grounding/Training" },
-  { agent: "GPTBot", role: "ai-training", ko: "OpenAI 학습", en: "OpenAI Training" },
-  { agent: "ClaudeBot", role: "ai-training", ko: "Anthropic 학습", en: "Anthropic Training" },
-  { agent: "TelegramBot", role: "social", ko: "텔레그램 미리보기", en: "Telegram Preview" },
-  { agent: "Discordbot", role: "social", ko: "디스코드 임베드", en: "Discord Embed" },
-  { agent: "facebookexternalhit", role: "social", ko: "Threads · Meta 공유", en: "Threads / Meta Share" },
-  { agent: "Twitterbot", role: "social", ko: "X (Twitter) 카드", en: "X / Twitter Card" },
-  { agent: "Slackbot-LinkExpanding", role: "social", ko: "Slack 링크 미리보기", en: "Slack Unfurl" },
-  { agent: "LinkedInBot", role: "social", ko: "LinkedIn 공유", en: "LinkedIn Share" },
-];
+// 상한에서 잘린 본문 끝에 붙이는 표식. 표식이 섞인 요소는 닫히기 전에 잘린 것이다.
+const CUT_MARK = "\uE000sv-cut\uE000";
+// 선언이 없다는 이유로 만든 hreflang 지적. 일부만 읽은 페이지에서는 확정할 수 없다.
+const HREFLANG_ABSENCE = new Set(["missing-self", "x-default"]);
 
 function isPrivateIpv4(host) {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -77,7 +63,8 @@ export function validatePublicUrl(input) {
   if (parsed.username || parsed.password) {
     throw new Error("Credentials in URL are not allowed");
   }
-  const host = parsed.hostname.toLowerCase();
+  // "localhost."처럼 끝에 점을 붙인 이름도 같은 호스트다.
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   if (
     !host ||
     host === "localhost" ||
@@ -147,9 +134,9 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
         },
       });
       chain.push({ url: current.href, status: res.status });
-      if (res.status >= 300 && res.status < 400) {
-        const location = res.headers.get("location");
-        if (!location) break;
+      // Location이 없는 3xx는 CLI처럼 그 응답을 결과로 돌려준다.
+      const location = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (location) {
         if (hop === MAX_REDIRECTS) {
           throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
         }
@@ -179,8 +166,9 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
 async function fetchRobots(origin, fetchImpl) {
   const url = `${origin}/robots.txt`;
   try {
-    const res = await fetchSafe(url, { maxBytes: MAX_TEXT_BYTES, fetchImpl });
-    return readRobots({ url, status: res.status, body: res.body, contentType: res.headers["content-type"] || "" });
+    // 공용 상한보다 조금 더 읽어, 잘린 마지막 줄을 버리는 처리를 공용 모듈에 맡긴다.
+    const res = await fetchSafe(url, { maxBytes: ROBOTS_BYTES + 1024, fetchImpl });
+    return readRobots({ url, status: res.status, body: res.body, contentType: res.headers["content-type"] || "", truncated: res.truncated });
   } catch (error) {
     const timeout = error?.name === "AbortError" || error?.name === "TimeoutError";
     return readRobots({ url, error: String(error?.message || error).slice(0, 120), errorKind: timeout ? "timeout" : "network" });
@@ -243,6 +231,18 @@ function inspectLlms(path, response) {
   };
 }
 
+// 잘린 본문에서는 닫히지 않은 채 끝난 제목·<h1>·JSON-LD를 읽지 않은 것으로 본다.
+function parsePage(body, truncated) {
+  if (!truncated) return { page: parseHtml(body), cutJsonLd: false };
+  const page = parseHtml(body + CUT_MARK);
+  const whole = (text) => !text?.includes(CUT_MARK);
+  const jsonLd = page.jsonLd.filter(whole);
+  return {
+    page: { ...page, title: whole(page.title) ? page.title : null, h1: page.h1.filter(whole), jsonLd },
+    cutJsonLd: jsonLd.length < page.jsonLd.length,
+  };
+}
+
 export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fetchImpl = fetch } = {}) {
   const locale = lang === "en" ? "en" : "ko";
   const goal = intent === "exclude" ? "exclude" : "index";
@@ -263,11 +263,19 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       items.push({ category, level, label, detail });
     };
 
+    const truncated = pageRes.truncated;
+    const cutDetail = t("미확인(페이지 잘림): 읽은 범위에서는 찾지 못했습니다", "Unverified, page truncated: not found in the part that was read");
+    // 없다는 것이 근거인 결과. 잘린 페이지에서는 읽지 않은 부분에 있을 수 있어 판정하지 않는다.
+    const pushAbsent = (category, level, label, detail) => pushItem(category, truncated ? "INFO" : level, label, truncated ? cutDetail : detail);
+    // 값이 있으면 PASS, 없으면 지정한 수준으로 보고한다.
+    const pushTag = (category, label, value, level, detail) => (value ? pushItem(category, "PASS", label, value) : pushAbsent(category, level, label, detail));
+
     // 1. Access & Redirects
     if (pageRes.status >= 200 && pageRes.status < 300) {
       pushItem("access", "PASS", t("HTTP 상태 코드", "HTTP status"), `HTTP ${pageRes.status}`);
     } else {
-      pushItem("access", "FAIL", t("HTTP 상태 코드", "HTTP status"), t(`HTTP ${pageRes.status} (200 OK 필요)`, `HTTP ${pageRes.status} (expected 200 OK)`));
+      const level = pageRes.status >= 300 && pageRes.status < 400 ? "WARN" : "FAIL";
+      pushItem("access", level, t("HTTP 상태 코드", "HTTP status"), t(`HTTP ${pageRes.status} (200 OK 필요)`, `HTTP ${pageRes.status} (expected 200 OK)`));
     }
 
     if (finalUrl.protocol === "https:") {
@@ -277,7 +285,9 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
     }
 
     const hops = Math.max(0, pageRes.chain.length - 1);
-    if (hops === 0) {
+    if (hops === 0 && pageRes.status >= 300 && pageRes.status < 400) {
+      pushItem("access", "INFO", t("리다이렉트", "Redirects"), t(`HTTP ${pageRes.status} 응답에 Location 헤더가 없어 이동할 주소를 확인하지 못했습니다`, `HTTP ${pageRes.status} has no Location header, so no redirect target was found`));
+    } else if (hops === 0) {
       pushItem("access", "PASS", t("리다이렉트", "Redirects"), t("리다이렉트 없음", "No redirects"));
     } else if (hops === 1) {
       pushItem("access", "INFO", t("리다이렉트", "Redirects"), t(`1회 리다이렉트 → ${finalUrl.href}`, `1 redirect → ${finalUrl.href}`));
@@ -285,8 +295,15 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       pushItem("access", "WARN", t("리다이렉트", "Redirects"), t(`${hops}홉 리다이렉트 체인 감지 → ${finalUrl.href}`, `${hops}-hop redirect chain → ${finalUrl.href}`));
     }
 
+    if (truncated) {
+      const limit = MAX_HTML_BYTES / 1024 / 1024;
+      pushItem("access", "WARN", t("페이지 크기 한도", "Page size limit"), t(
+        `HTML이 점검 한도 ${limit} MiB를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인으로 표시합니다`,
+        `The HTML exceeds the ${limit} MiB audit limit, so only the first part was read. Items not found in that part are reported as unverified`));
+    }
+
     // Parse HTML
-    const page = parseHtml(pageRes.body || "");
+    const { page, cutJsonLd } = parsePage(pageRes.body || "", truncated);
 
     // 2. Indexing & Core SEO
     if (page.title && page.title.trim()) {
@@ -294,35 +311,36 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       const lvl = len >= 10 && len <= 70 ? "PASS" : "WARN";
       pushItem("indexing", lvl, t("페이지 제목 (<title>)", "Page title (<title>)"), `${page.title.trim()} (${len}${t("자", " chars")})`);
     } else {
-      pushItem("indexing", "FAIL", t("페이지 제목 (<title>)", "Page title (<title>)"), t("<title> 태그가 비어 있습니다", "Missing <title> tag"));
+      pushAbsent("indexing", "FAIL", t("페이지 제목 (<title>)", "Page title (<title>)"), t("<title> 태그가 비어 있습니다", "Missing <title> tag"));
     }
 
     const desc = page.meta.description?.trim();
     if (desc) {
       pushItem("indexing", "PASS", t("메타 설명 (description)", "Meta description"), `${desc.slice(0, 120)}${desc.length > 120 ? "…" : ""} (${desc.length}${t("자", " chars")})`);
     } else {
-      pushItem("indexing", "WARN", t("메타 설명 (description)", "Meta description"), t("meta description이 없습니다", "Missing meta description"));
+      pushAbsent("indexing", "WARN", t("메타 설명 (description)", "Meta description"), t("meta description이 없습니다", "Missing meta description"));
     }
 
     if (page.h1.length === 1 && page.h1[0]) {
       pushItem("indexing", "PASS", "<h1>", page.h1[0].slice(0, 100));
     } else if (page.h1.length === 0) {
-      pushItem("indexing", "WARN", "<h1>", t("<h1> 제목이 없습니다", "No <h1> heading found"));
+      pushAbsent("indexing", "WARN", "<h1>", t("<h1> 제목이 없습니다", "No <h1> heading found"));
     } else {
       pushItem("indexing", "INFO", "<h1>", t(`<h1>이 ${page.h1.length}개 있습니다`, `${page.h1.length} <h1> headings found`));
     }
 
     const robotsPath = robotsPathFor(finalUrl.href);
-    const evaluated = TRACKED_BOTS.map((bot) => ({
+    const evaluated = CRAWLERS.map((bot) => ({
       agent: bot.agent,
       role: bot.role,
+      level: bot.level,
       label: locale === "ko" ? bot.ko : bot.en,
       ...evaluateRobots(robots, bot.agent, robotsPath),
     }));
     // Fetch API는 반복된 헤더를 쉼표로 합친다. 판정 근거에 원문을 함께 남긴다.
     const xRobots = pageRes.headers["x-robots-tag"] ? [pageRes.headers["x-robots-tag"]] : [];
     const rules = indexingRules(page.metaTags, xRobots, { mergedHeaders: true });
-    const indexing = indexingStatus({ rules, intent: goal, headersObserved: true, httpStatus: pageRes.status });
+    const indexing = indexingStatus({ rules, intent: goal, headersObserved: true, httpStatus: pageRes.status, bodyComplete: !truncated });
     const crawlBlocked = unreadableExclusions(indexing, evaluated);
     if (crawlBlocked.length) indexing.crawlBlocked = crawlBlocked;
     const indexingText = describeIndexing(indexing, locale);
@@ -351,7 +369,9 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
     const canonFindings = [];
     checkCanonical(page, (level, _channel, _item, detail) => canonFindings.push({ level, detail }), finalUrl.href, linkHeader);
     const canonProblems = canonFindings.filter((f) => f.level === "FAIL" || f.level === "WARN");
-    if (canonProblems.length) {
+    if (truncated && !page.canonicalLinks.length && !canonical.header.length) {
+      pushItem("indexing", "INFO", "Canonical", cutDetail);
+    } else if (canonProblems.length) {
       pushItem("indexing", canonProblems.some((f) => f.level === "FAIL") ? "FAIL" : "WARN", "Canonical", canonProblems.map((f) => f.detail).join(" · "));
     } else {
       const sources = [...canonical.html.map((c) => [c.url, "HTML <head>"]), ...canonical.header.map((c) => [c.url, sourceName("http-header", locale)])];
@@ -367,12 +387,15 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
     }], { singlePage: true });
     const hreflangScope = t("확인 범위: 이 URL 응답의 HTML <head>와 HTTP Link 헤더. 사이트맵과 상대 페이지는 확인하지 않음",
       "Scope: the HTML <head> and HTTP Link header of this response. Sitemaps and counterpart pages were not checked");
+    const judgedHreflang = truncated ? hreflangFindings.filter((f) => !HREFLANG_ABSENCE.has(f.code)) : hreflangFindings;
     if (!declarations.length) {
-      pushItem("indexing", "INFO", "hreflang", `${t("선언 없음 (단일 언어 사이트면 정상)", "No declarations (fine for single-language sites)")} · ${hreflangScope}`);
+      const none = truncated ? cutDetail : t("이 응답의 HTML <head>와 HTTP Link 헤더에서 선언을 찾지 못했습니다", "No declarations found in this response's HTML <head> or HTTP Link header");
+      pushItem("indexing", "INFO", "hreflang", `${none} · ${hreflangScope}`);
     } else {
-      const clean = pageRes.status === 200 && !hreflangFindings.some((f) => f.level !== "INFO");
+      const clean = !truncated && pageRes.status === 200 && !judgedHreflang.some((f) => f.level !== "INFO");
       pushItem("indexing", clean ? "PASS" : "INFO", "hreflang", `${summarizeDeclarations(declarations, locale)} · ${hreflangScope}`);
-      for (const finding of hreflangFindings) pushItem("indexing", finding.level, finding.item, describeHreflang(finding, locale));
+      if (truncated && hreflangFindings.some((f) => f.code === "missing-self")) pushItem("indexing", "INFO", "hreflang self", cutDetail);
+      for (const finding of judgedHreflang) pushItem("indexing", finding.level, finding.item, describeHreflang(finding, locale));
     }
 
     // 3. robots.txt & AI Crawlers
@@ -395,19 +418,21 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
         `${describeRobotsFetch(robots, locale)} · ${inspected} · ${t("봇의 허용·차단 여부 미확인. 이전 캐시와 실제 봇의 접근은 미관측", "Bot access is unverified. Cached copies and actual bot access were not observed")} · ${handling}`);
     }
 
+    // CLI와 같이 색인 대상이 아닌 noindex 페이지의 * 차단은 공개 의도 확인으로 안내한다.
+    const privatePage = goal !== "index" && indexing.blocks.some((block) => block.scope === "robots");
     const botAccess = (roles, label, allowedText) => {
-      const bots = evaluated.filter((b) => roles.includes(b.role));
-      const blocked = bots.filter((b) => b.decision === "blocked");
-      if (blocked.length) {
-        return ["WARN", label, t(`차단된 봇: ${blocked.map((b) => b.agent).join(", ")} (${inspected})`, `Blocked bots: ${blocked.map((b) => b.agent).join(", ")} (${inspected})`)];
+      const blocked = blockedCrawlers(evaluated, roles, { privatePage });
+      if (blocked.level) {
+        return [blocked.level, label, t(`차단된 봇: ${blocked.agents.join(", ")} (${inspected})`, `Blocked bots: ${blocked.agents.join(", ")} (${inspected})`)];
       }
-      if (bots.some((b) => b.decision === "unknown")) {
+      if (blocked.privateAgents.length) return ["INFO", label, `${describePrivateAccess(blocked.privateAgents, locale)} (${inspected})`];
+      if (evaluated.some((b) => roles.includes(b.role) && b.decision === "unknown")) {
         return ["INFO", label, t("미확인 — robots.txt 규칙을 읽지 못해 허용 여부를 판정하지 않았습니다", "Unverified — robots.txt rules were not read, so access was not judged")];
       }
       return ["PASS", label, state === "no-file" ? `${allowedText} · ${t("robots.txt가 없어 제한 규칙 없음", "No restriction rules because robots.txt is missing")} (HTTP ${robots.fetch.status})` : allowedText];
     };
-    pushItem("crawlers", ...botAccess(["search", "ai-search"], t("검색·AI 검색 크롤러", "Search & AI search crawlers"),
-      t("주요 검색 및 AI 검색 봇이 모두 허용되어 있습니다", "Major search and AI search bots are allowed")));
+    pushItem("crawlers", ...botAccess(["search", "ai-search", "ai-user", "ai-grounding"], t("검색·AI 검색 크롤러", "Search & AI search crawlers"),
+      t("점검한 검색·AI 검색·AI 사용자 요청·AI 그라운딩 봇이 모두 허용되어 있습니다", "Checked search, AI search, AI user-request and AI grounding bots are allowed")));
 
     // 4. llms.txt & llms-full.txt
     const llms = [inspectLlms("/llms.txt", llmsRes), inspectLlms("/llms-full.txt", llmsFullRes)];
@@ -426,64 +451,66 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
     const twImage = page.meta["twitter:image"]?.trim();
     const themeColor = page.meta["theme-color"]?.trim();
 
-    pushItem("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || t("og:title 누락 (텔레그램·디스코드·Threads·카톡 공유 시 제목 깨짐 가능)", "Missing og:title (affects Telegram, Discord, Threads, Slack previews)"));
-    pushItem("social", ogDesc ? "PASS" : "WARN", "og:description", ogDesc ? ogDesc.slice(0, 120) : t("og:description 누락", "Missing og:description"));
+    pushTag("social", "og:title", ogTitle, "WARN", t("og:title 누락 (텔레그램·디스코드·Threads·카톡 공유 시 제목 깨짐 가능)", "Missing og:title (affects Telegram, Discord, Threads, Slack previews)"));
+    pushTag("social", "og:description", ogDesc?.slice(0, 120), "WARN", t("og:description 누락", "Missing og:description"));
     if (!ogImage) {
-      pushItem("social", "WARN", "og:image", t("og:image 누락 (텔레그램·디스코드·X·카톡 썸네일 미표시)", "Missing og:image (no thumbnail on Telegram, Discord, X, Slack)"));
+      pushAbsent("social", "WARN", "og:image", t("og:image 누락 (텔레그램·디스코드·X·카톡 썸네일 미표시)", "Missing og:image (no thumbnail on Telegram, Discord, X, Slack)"));
     } else if (!/^https:\/\//i.test(ogImage)) {
       pushItem("social", "WARN", "og:image", t(`절대 HTTPS URL 권장 (${ogImage}) — 텔레그램·디스코드·X는 상대 경로나 HTTP 이미지에서 깨질 수 있습니다`, `Use an absolute HTTPS URL (${ogImage}) — Telegram, Discord, and X may fail to render relative or HTTP images`));
     } else {
       pushItem("social", "PASS", "og:image", ogImage);
     }
-    pushItem("social", ogUrl ? "PASS" : "INFO", "og:url", ogUrl || t("og:url 미설정 (공유 시 canonical/최종 URL 사용)", "og:url not set (falls back to final URL)"));
-    pushItem("social", twCard ? "PASS" : "WARN", "twitter:card", twCard || t("twitter:card 미설정 (X·Discord 큰 이미지 카드는 summary_large_image 권장)", "twitter:card not set (use summary_large_image for large X/Discord cards)"));
-    pushItem("social", twTitle ? "PASS" : (ogTitle ? "INFO" : "WARN"), "twitter:title", twTitle || (ogTitle ? t("미설정 (og:title로 대체됨)", "Not set (falls back to og:title)") : t("twitter:title 및 og:title 모두 누락", "Missing both twitter:title and og:title")));
-    pushItem("social", twImage ? "PASS" : (ogImage ? "INFO" : "WARN"), "twitter:image", twImage || (ogImage ? t("미설정 (og:image로 대체됨)", "Not set (falls back to og:image)") : t("twitter:image 및 og:image 모두 누락", "Missing both twitter:image and og:image")));
+    pushTag("social", "og:url", ogUrl, "INFO", t("og:url 미설정 (공유 시 canonical/최종 URL 사용)", "og:url not set (falls back to final URL)"));
+    pushTag("social", "twitter:card", twCard, "WARN", t("twitter:card 미설정 (X·Discord 큰 이미지 카드는 summary_large_image 권장)", "twitter:card not set (use summary_large_image for large X/Discord cards)"));
+    pushTag("social", "twitter:title", twTitle, ogTitle ? "INFO" : "WARN", ogTitle ? t("미설정 (og:title로 대체됨)", "Not set (falls back to og:title)") : t("twitter:title 및 og:title 모두 누락", "Missing both twitter:title and og:title"));
+    pushTag("social", "twitter:image", twImage, ogImage ? "INFO" : "WARN", ogImage ? t("미설정 (og:image로 대체됨)", "Not set (falls back to og:image)") : t("twitter:image 및 og:image 모두 누락", "Missing both twitter:image and og:image"));
     if (twDesc) {
       pushItem("social", "PASS", "twitter:description", twDesc.slice(0, 120));
     }
-    pushItem("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || t("theme-color 미설정 (Discord 임베드 좌측 색상·모바일 브라우저 테마)", "theme-color not set (controls Discord embed accent color)"));
+    pushTag("social", "theme-color", themeColor, "INFO", t("theme-color 미설정 (Discord 임베드 좌측 색상·모바일 브라우저 테마)", "theme-color not set (controls Discord embed accent color)"));
     pushItem("social", ...botAccess(["social"], t("SNS·메신저 크롤러", "Social & messenger crawlers"),
       t("텔레그램·디스코드·Threads·X·Slack·LinkedIn 미리보기 봇 허용", "Telegram, Discord, Threads, X, Slack, and LinkedIn preview bots allowed")));
 
     // 6. Structured Data (JSON-LD)
     const structuredData = analyzeJsonLd(page.jsonLd);
-    if (page.jsonLd.length === 0) {
-      pushItem("structuredData", "WARN", "JSON-LD", t("Schema.org JSON-LD 구조화 데이터가 없습니다", "No Schema.org JSON-LD found"));
-    }
     for (const block of structuredData.blocks) {
       pushItem("structuredData", block.level, `JSON-LD #${block.index}`, describeBlockResult(block, locale));
     }
     if (structuredData.omittedBlocks) pushItem("structuredData", "INFO", "JSON-LD", describeOmittedBlocks(structuredData.omittedBlocks, locale));
+    if (cutJsonLd) pushItem("structuredData", "INFO", "JSON-LD", t("점검 한도에서 잘린 마지막 JSON-LD 블록은 판정하지 않았습니다", "The last JSON-LD block was cut off at the audit limit and was not judged"));
+    // 블록이 하나도 없을 때의 지적은 "없음"이므로 잘린 페이지에서는 미확인이다.
+    const pushPageFinding = page.jsonLd.length ? pushItem : pushAbsent;
+    for (const finding of pageFindings(structuredData, page.jsonLd.length, locale)) {
+      pushPageFinding("structuredData", finding.level, finding.item, finding.detail);
+    }
 
     // 7. Browser, Apple & Search Verification (<head>)
     const htmlSource = pageRes.body || "";
     const viewport = page.meta.viewport?.trim();
-    pushItem("platform", viewport ? "PASS" : "WARN", "viewport", viewport || t("meta viewport 누락 (Google 모바일 친화성 필수)", "Missing meta viewport (required for Google mobile-friendliness)"));
+    pushTag("platform", "viewport", viewport, "WARN", t("meta viewport 누락 (Google 모바일 친화성 필수)", "Missing meta viewport (required for Google mobile-friendliness)"));
 
     const hasFavicon = page.icons.length > 0 || /<link[^>]+rel=["'][^"']*\bicon\b[^"']*["']/i.test(htmlSource);
-    pushItem("platform", hasFavicon ? "PASS" : "WARN", "favicon", hasFavicon ? (page.icons[0] || t("파비콘 선언 확인", "Favicon declared")) : t("link rel=\"icon\" 누락 (Google 검색 결과 및 브라우저 탭 아이콘)", "Missing link rel=\"icon\" (used in Google Search & browser tabs)"));
+    pushTag("platform", "favicon", hasFavicon && (page.icons[0] || t("파비콘 선언 확인", "Favicon declared")), "WARN", t("link rel=\"icon\" 누락 (Google 검색 결과 및 브라우저 탭 아이콘)", "Missing link rel=\"icon\" (used in Google Search & browser tabs)"));
 
     const appleIconMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*>/i);
     const appleHref = appleIconMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
-    pushItem("platform", appleIconMatch ? "PASS" : "INFO", "apple-touch-icon", appleHref || (appleIconMatch ? t("Apple 터치 아이콘 선언 확인", "Apple touch icon declared") : t("미설정 (Safari · iOS 홈 화면 아이콘 권장)", "Not set (recommended for Safari & iOS Home Screen)")));
+    pushTag("platform", "apple-touch-icon", appleIconMatch && (appleHref || t("Apple 터치 아이콘 선언 확인", "Apple touch icon declared")), "INFO", t("미설정 (Safari · iOS 홈 화면 아이콘 권장)", "Not set (recommended for Safari & iOS Home Screen)"));
 
     const manifestMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*\bmanifest\b[^"']*["'][^>]*>/i);
     const manifestHref = manifestMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
-    pushItem("platform", manifestMatch ? "PASS" : "INFO", "Web Manifest", manifestHref || (manifestMatch ? t("manifest 선언 확인", "Web app manifest declared") : t("link rel=\"manifest\" 미설정 (PWA 선택)", "No link rel=\"manifest\" (optional for PWA)")));
+    pushTag("platform", "Web Manifest", manifestMatch && (manifestHref || t("manifest 선언 확인", "Web app manifest declared")), "INFO", t("link rel=\"manifest\" 미설정 (PWA 선택)", "No link rel=\"manifest\" (optional for PWA)"));
 
     const verifications = [
       page.meta["google-site-verification"] ? "Google" : null,
       page.meta["naver-site-verification"] ? "Naver" : null,
       page.meta["msvalidate.01"] ? "Bing" : null,
     ].filter(Boolean);
-    pushItem(
+    pushTag(
       "platform",
-      verifications.length > 0 ? "PASS" : "INFO",
       t("검색엔진 소유 확인 메타", "Site Verification Meta"),
-      verifications.length > 0
-        ? t(`감지됨: ${verifications.join(", ")}`, `Detected: ${verifications.join(", ")}`)
-        : t("meta 소유 확인 태그 없음 (DNS TXT 또는 HTML 파일 인증 시 정상)", "No meta verification tags (fine if verified via DNS TXT or file)")
+      verifications.length > 0 && t(`감지됨: ${verifications.join(", ")}`, `Detected: ${verifications.join(", ")}`),
+      "INFO",
+      t("meta 소유 확인 태그 없음 (DNS TXT 또는 HTML 파일 인증 시 정상)", "No meta verification tags (fine if verified via DNS TXT or file)")
     );
 
     const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
@@ -501,6 +528,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       finalUrl: finalUrl.href,
       host: finalUrl.host,
       status: pageRes.status,
+      // true면 HTML의 앞부분만 읽었다. 없음을 근거로 한 결과는 INFO(미확인)이다.
+      truncated,
       counts,
       score,
       items,
@@ -512,7 +541,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       canonical,
       hreflang: {
         ...keptDeclarations(declarations),
-        findings: hreflangFindings.map((finding) => (finding.code === "unverified" ? { ...finding, targets: finding.targets.slice(0, 50), total: finding.targets.length } : finding)),
+        findings: judgedHreflang.map((finding) => (finding.code === "unverified" ? { ...finding, targets: finding.targets.slice(0, 50), total: finding.targets.length } : finding)),
         sourcesRead: ["html", "http-header"], sitemapRead: false,
       },
       structuredData,

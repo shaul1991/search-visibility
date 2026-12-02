@@ -9,6 +9,7 @@ import {
   isPublicHttpUrl,
   SUPPORTED_LANGS,
 } from "../extension/evaluator.mjs";
+import { CRAWLERS } from "../extension/robots.mjs";
 
 test("extension manifest.json is valid Manifest V3 with minimal permissions", () => {
   const manifest = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url), "utf8"));
@@ -33,7 +34,7 @@ test("isNewerVersion compares semver tags accurately", () => {
   assert.equal(isNewerVersion("v1.2.0", "1.2.1"), false);
 });
 
-test("evaluatePageSnapshot supports localhost dev URLs and scores 16 crawlers", () => {
+test("evaluatePageSnapshot supports localhost dev URLs and scores every shared crawler", () => {
   const report = evaluatePageSnapshot(
     {
       url: "http://localhost:3000/docs",
@@ -62,7 +63,7 @@ test("evaluatePageSnapshot supports localhost dev URLs and scores 16 crawlers", 
   assert.equal(isPublicHttpUrl("http://localhost:3000/docs"), false);
   assert.equal(isPublicHttpUrl("https://search-visibility.js.org/"), true);
   assert.equal(report.counts.FAIL, 0);
-  assert.equal(report.crawlerMatrix.length, 16);
+  assert.equal(report.crawlerMatrix.length, CRAWLERS.length);
   assert.equal(report.crawlerMatrix.find((b) => b.agent === "GPTBot").allowed, false);
   assert.equal(report.crawlerMatrix.find((b) => b.agent === "TelegramBot").allowed, true);
 });
@@ -88,6 +89,6 @@ test("buildExtensionPrompt includes robots.txt overrides across all 5 languages"
     const prompt = buildExtensionPrompt(report, { "Google-Extended": true, GPTBot: false }, lang);
     assert.match(prompt, /User-agent: Google-Extended\nAllow: \//);
     assert.match(prompt, /User-agent: GPTBot\nDisallow: \//);
-    assert.match(prompt, /npx search-visibility https:\/\/example\.org\//);
+    assert.match(prompt, /npx search-visibility "https:\/\/example\.org\/" --crawl/);
   }
 });

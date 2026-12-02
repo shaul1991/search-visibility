@@ -98,15 +98,21 @@ test("sitemap document budget includes the index itself", async (t) => {
   assert.ok(report.warnings.some(w => w.includes("10개 문서")));
 });
 
-test("sitemap-derived pages restrict auxiliary robots, social preview and llms.txt redirects to the site", async (t) => {
-  const { origin } = await startHttpFixture(t, (url) => {
+test("sitemap-derived pages restrict social preview and llms.txt redirects to the site but follow a robots.txt redirect", async (t) => {
+  let robotsLocation;
+  const { origin, tcp } = await startHttpFixture(t, (url) => {
     if (url.pathname === "/map") return { body: `<urlset>${loc("url", url.origin + "/page")}</urlset>` };
     if (url.pathname === "/page") return { body: `<html><head><meta property="og:image" content="${url.origin}/img"></head></html>` };
+    if (url.pathname === "/robots.txt") return { status: 302, headers: { location: robotsLocation } };
     return { status: 302, headers: { location: "https://example.invalid/resource" } };
   });
+  if (!tcp) return t.skip("A second origin requires the TCP transport");
+  const other = await startHttpFixture(t, () => ({ body: "User-agent: *\nDisallow: /page\n" }));
+  robotsLocation = other.origin + "/robots.txt";
   const report = await auditSite({ sitemap: origin + "/map" });
   const skipped = report.pages[0].results.filter(r => r.detail.includes("허용된 출처"));
-  assert.deepEqual(skipped.map(r => r.item), ["og:image 응답", "robots.txt", "/llms.txt", "/llms-full.txt"]);
+  assert.deepEqual(skipped.map(r => r.item), ["og:image 응답", "/llms.txt", "/llms-full.txt"]);
+  assert.equal(report.pages[0].robots.fetch.state, "read");
 });
 
 test("robots sitemap discovery stays on the final origin and checks audited language variants", async (t) => {

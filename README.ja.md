@@ -39,6 +39,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
 | Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・クローラーOn/Offトグル・AI修正プロンプトコピー（[`extension/`](extension/)） |
+| ブラウザ・MCPでの取り込みと比較 | CLI の実測データ入力と `compare` を、[Webの取り込み画面](https://search-visibility.js.org/import/)、拡張機能の取り込み画面、MCP の `build_report` でも利用可能。ブラウザで選んだファイルはアップロードしません |
 
 ```sh
 # Discord / Telegram / Slack へ診断サマリーを自動通知
@@ -68,6 +69,7 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 - **JSON-LD** はブロックごとに、構文エラー、`@type` なし、必須プロパティ不足、検査したプロパティの確認、詳細検査未対応を区別します。合格は列挙したプロパティの範囲のみを意味します。
 - **hreflang** は HTML、HTTP `Link` ヘッダー、XMLサイトマップの宣言を認め、コード・自己参照・戻りリンク・競合を検査します。収集範囲外の対象は未確認、`x-default` の欠如は任意の案内です。
 - **`compare`** は Search Console と AI の結果に比較可能・条件相違・条件未確認を表示し、条件が異なるか欠けていれば理由とともに `delta: null` を返します。Search Console はプロパティ・レポート・検索タイプ・集計単位・タイムゾーン・フィルタと、同じ長さで重ならない完了した期間が必要です。AI回答は質問原文・エンジン・`mode`・`locale`・`region`・`run` が同じものを対にします。サイトの FAIL・WARN の増減は、同じページ・インデックス目標・規則バージョンで robots.txt を読み取れた場合のみ計算します。
+- **すべての経路で同じ判定**を使います。CLI・MCP・Webチェックリスト・拡張機能は同じクローラー一覧を同じレベルで検査し（例: Googlebot のブロックは FAIL）、robots.txt は先頭 500 KiB（Google の文書化された上限）まで読み、コピーする確認コマンドの URL は引用符で囲みます。観測できない項目は画面に表示します（[経路ごとの対応範囲と制限](docs/channel-parity.md)、英語）。`compare` が比較しない入力は `notCompared` に一覧表示します。
 
 詳しくは（英語）: [判定ルール](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI比較](docs/ai-comparison.en.md) · [多言語URL](docs/localized-pages.en.md)
 
@@ -92,9 +94,11 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応しています。
 
+**コマンドラインを使わない場合:** [Webの取り込み画面](https://search-visibility.js.org/import/)または拡張機能のポップアップから取り込み画面を開きます。設定ファイルとそれが指すファイルをまとめて追加するか、ファイルごとに種類を選ぶと同じレポートを作成でき、`report.json` を2つ追加すると前後を比較します。ファイルはブラウザ内でのみ読み取り、アップロードしません。この画面は `targets`・`sitemap` のページを診断しないため、ページ診断と現在の URL との照合は CLI か MCP で実行してください。AI ツールからは同じ設定とファイル内容を MCP の `build_report` に渡します。
+
 ## ローカルMCPサーバー設定
 
-Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `compare_reports`, `analyze_observations`）。
+Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`）。
 
 ```json
 {

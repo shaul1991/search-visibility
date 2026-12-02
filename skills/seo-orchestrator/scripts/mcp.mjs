@@ -1,10 +1,11 @@
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
-import { t } from "./locale.mjs";
+import { currentLocale, t } from "./locale.mjs";
 import { analyzeObservations } from "./observations.mjs";
+import { buildReport } from "./report-input.mjs";
 import { run } from "./seo-check.mjs";
-import { auditSite } from "./site-audit.mjs";
+import { auditSite, PAGE_BYTES, TIMEOUT_MS } from "./site-audit.mjs";
 import { compareReports } from "./visibility-comparison.mjs";
 
 const versions = ["2025-11-25", "2025-06-18"];
@@ -25,11 +26,43 @@ function tool(name, description, required, properties, runTool, openWorldHint = 
   };
 }
 
+const MAX_FILE_BYTES = 16 * 1024 * 1024;
+const isWebAddress = (value) => typeof value === "string" && matches(value, url);
+
+// 명령행 설정과 같은 형식을 받고, 파일 내용은 files에서 읽는다. 서버의 파일은 읽지 않는다.
+function reportFromInline({ config, files = {} }) {
+  for (const [name, content] of Object.entries(files)) {
+    if (typeof content !== "string" || Buffer.byteLength(content) > MAX_FILE_BYTES) {
+      throw new Error(t(`files.${name}에는 16 MiB 이하의 문자열이 필요합니다.`, `files.${name} must be a string of at most 16 MiB.`));
+    }
+  }
+  const readText = async (name) => {
+    if (!Object.hasOwn(files, name)) throw new Error(t(`files에 ${name}의 내용이 필요합니다.`, `files must include the content of ${name}.`));
+    return files[name];
+  };
+  return buildReport(config, {
+    lang: config.locale === undefined ? currentLocale() : undefined,
+    readText,
+    readJson: async (name) => {
+      const content = await readText(name);
+      try { return JSON.parse(content.replace(/^\uFEFF/, "")); }
+      catch (error) { throw new Error(t(`JSON 형식 오류 (${name}): ${error.message}`, `Invalid JSON (${name}): ${error.message}`)); }
+    },
+    audit: () => {
+      const addresses = [config.targets ?? [], config.intentionallyExcluded ?? []];
+      if (!addresses.every((list) => Array.isArray(list) && list.every(isWebAddress)) || (config.sitemap !== undefined && !isWebAddress(config.sitemap))) {
+        throw new Error(t("targets, sitemap, intentionallyExcluded에는 HTTP(S) URL만 지정할 수 있습니다.", "targets, sitemap and intentionallyExcluded accept HTTP(S) URLs only."));
+      }
+      return auditSite({ targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, intentionallyExcluded: config.intentionallyExcluded });
+    },
+  });
+}
+
 const tools = new Map([
-  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing and llms.txt findings. Set expectExcluded for a page intentionally kept out of search.", ["url"],
+  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing and llms.txt findings. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps and counterpart pages are not checked (use audit_site).", ["url"],
     { url, expectIndexable: boolean, expectExcluded: boolean }, args => {
       if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
-      return run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: 2 * 1024 * 1024, signal: AbortSignal.timeout(10000) } });
+      return run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) } });
     }, true),
   tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL.", [],
     { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean, intentionallyExcluded: array(url, 100) },
@@ -37,7 +70,9 @@ const tools = new Map([
       if (!args.targets?.length && !args.sitemap) throw new Error(t("targets 또는 sitemap을 지정하세요.", "Provide targets or sitemap."));
       return auditSite(args);
     }, true),
-  tool("compare_reports", "Compare two inline Search Visibility report.json objects. Changes are null, with reasons, when collection conditions differ or are not recorded.", ["before", "after"],
+  tool("build_report", "Build a Search Visibility report.json from the CLI config settings, with each referenced file passed as text in files. Covers Search Console CSV, Google generative AI performance, Bing AI Performance, Naver Search Advisor, URL Inspection, AI answers and AI referrals, plus audits of HTTP(S) targets or a sitemap. Pass the result to compare_reports.", ["config"],
+    { config: object, files: object }, reportFromInline, true),
+  tool("compare_reports", "Compare two inline Search Visibility report.json objects (from build_report or the CLI). Changes are null, with reasons, when collection conditions differ or are not recorded. Inputs that are not compared are listed in notCompared.", ["before", "after"],
     { before: object, after: object }, ({ before, after }) => compareReports(before, after)),
   tool("analyze_observations", "Analyze recorded AI answers for brand mentions, citations and competitor gaps.", ["observations"],
     { brand: string, aliases: array(string, 100), domains: array(string, 100), ownedUrlPrefixes: array(string, 100),

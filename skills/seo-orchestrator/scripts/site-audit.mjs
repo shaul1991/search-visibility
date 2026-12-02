@@ -6,14 +6,14 @@ import { fetchResource } from "./fetch-page.mjs";
 import { addHreflangFindings, hreflangRecord, hreflangSummary, run, trimHreflang, UA } from "./seo-check.mjs";
 import { analyzeHreflang, declaration } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
+import { checkSiteSettings, RULESET } from "./report-input.mjs";
 
 const MAX_SITEMAPS = 10;
 const PAGE_CONCURRENCY = 4;
 const SITEMAP_BYTES = 2 * 1024 * 1024;
-const PAGE_BYTES = 4 * 1024 * 1024;
-const TIMEOUT_MS = 15_000;
-// 페이지 지적의 판정 규칙이 바뀌면 올린다. 버전이 다른 보고서의 지적 건수는 비교하지 않는다.
-const RULESET = 2;
+// 페이지 하나의 점검 한도. MCP의 audit_url도 같은 값을 쓴다.
+export const PAGE_BYTES = 4 * 1024 * 1024;
+export const TIMEOUT_MS = 15_000;
 const MAX_ALTERNATES = 500;
 
 function webUrl(raw) {
@@ -183,13 +183,8 @@ export async function discoverCrawlSitemaps(roots, options) {
 }
 
 export async function auditSite({ targets = [], sitemap, baseDir = process.cwd(), limit = 25, expectIndexable = false, intentionallyExcluded = [], crawlScope } = {}) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error(t("limit은 1~100 사이 정수여야 합니다.", "limit must be an integer from 1 to 100."));
-  if (!Array.isArray(targets)) throw new Error(t("targets는 URL 또는 로컬 HTML 경로의 배열이어야 합니다.", "targets must be an array of URLs or local HTML paths."));
+  checkSiteSettings({ targets, limit, expectIndexable, intentionallyExcluded });
   if (typeof baseDir !== "string" || !baseDir) throw new Error(t("baseDir에는 디렉터리 경로를 지정하세요.", "baseDir must be a directory path."));
-  if (typeof expectIndexable !== "boolean") throw new Error(t("expectIndexable은 true 또는 false여야 합니다.", "expectIndexable must be true or false."));
-  if (!Array.isArray(intentionallyExcluded) || !intentionallyExcluded.every(value => typeof value === "string" && value.trim())) {
-    throw new Error(t("intentionallyExcluded는 URL 또는 로컬 HTML 경로의 배열이어야 합니다.", "intentionallyExcluded must be an array of URLs or local HTML paths."));
-  }
   // targets와 같은 방식으로 해석해 경로·쿼리가 같은 페이지에만 적용한다.
   const sourceOf = target => (/^[a-z][a-z\d+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target) ? webUrl(target).href : resolve(baseDir, target));
   const excluded = new Map(intentionallyExcluded.map(value => [sourceOf(value.trim()), value.trim()]));

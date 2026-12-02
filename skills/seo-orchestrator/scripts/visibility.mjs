@@ -1,16 +1,12 @@
 #!/usr/bin/env node
-import { t, currentLocale, validateLocale, withLocale } from "./locale.mjs";
+import { t, currentLocale, withLocale } from "./locale.mjs";
 import { mkdir, mkdtemp, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, basename, join, resolve } from "node:path";
 import { isCliEntry } from "./cli-entry.mjs";
 import { parseArgs } from "node:util";
-import { parseAiReferrals, referralMetric } from "./ai-referrals.mjs";
-import { analyzeObservations } from "./observations.mjs";
-import { parseSearchPerformance } from "./search-performance.mjs";
-import { parseScope } from "./scope.mjs";
-import { parseBingAiPerformance, parseGoogleAiPerformance } from "./ai-performance.mjs";
-import { parseNaverAdvisor } from "./naver-advisor.mjs";
-import { analyzeUrlInspections, parseUrlInspections } from "./url-inspection.mjs";
+import { referralMetric } from "./ai-referrals.mjs";
+import { buildReport } from "./report-input.mjs";
+import { describeIndexing } from "./index-status.mjs";
 import { summaryLines } from "./report-sources.mjs";
 import { crawlLimit, crawlLines, crawlSite } from "./internal-crawl.mjs";
 import { auditSite } from "./site-audit.mjs";
@@ -60,80 +56,27 @@ async function readJson(file) {
 export async function collectReport(configFile, { lang, maxPages, aiReferralsFile } = {}) {
   return withLocale(lang ?? "ko", async () => {
     const config = await readJson(configFile);
-    if (config && Object.hasOwn(config, "locale")) validateLocale(config.locale);
-    const locale = lang ?? config?.locale ?? "ko";
-    return withLocale(locale, () => collectConfig(config, dirname(resolve(configFile)), locale, maxPages, aiReferralsFile));
+    return collectFrom(config, dirname(resolve(configFile)), { lang, maxPages, aiReferralsFile });
   });
 }
 
-async function collectConfig(config, baseDir, locale, maxPages, aiReferralsFile) {
-  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
-  const keys = new Set(["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale"]);
-  for (const key of Object.keys(config)) {
-    if (!keys.has(key)) throw new Error((currentLocale() === "en" ? `Unknown config setting: ${key}` : `알 수 없는 설정: ${key}`));
-  }
-  if (config.sample !== undefined && typeof config.sample !== "boolean") throw new Error(t("sample은 true 또는 false여야 합니다.", "sample must be true or false."));
-  const observations = typeof config.observations === "string"
-    ? await readJson(resolve(baseDir, config.observations)) : config.observations;
-  const ai = analyzeObservations({
-    brand: config.brand, aliases: config.aliases, domains: config.domains,
-    ownedUrlPrefixes: config.ownedUrlPrefixes, competitors: config.competitors, observations,
+// 설정의 파일 경로는 설정 파일 위치를 기준으로 읽는다.
+function collectFrom(config, baseDir, { lang, maxPages, aiReferralsFile }) {
+  return buildReport(config, {
+    lang,
+    readText: (file) => readText(resolve(baseDir, file)),
+    readJson: (file) => readJson(resolve(baseDir, file)),
+    referrals: aiReferralsFile,
+    audit: async () => {
+      if (maxPages !== undefined && (!Array.isArray(config.targets) || config.targets.length !== 1)) {
+        throw new Error(t("--crawl에는 targets에 시작 URL 하나가 필요합니다.", "--crawl requires one start URL in targets."));
+      }
+      const crawlScope = maxPages === undefined ? undefined : await crawlSite(config.targets[0], maxPages, { sitemap: config.sitemap });
+      const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, intentionallyExcluded: config.intentionallyExcluded, baseDir, crawlScope});
+      if (crawlScope) site.crawl = crawlScope.report;
+      return site;
+    },
   });
-  // CSV 입력은 경로 문자열 또는 { file, ...조회 조건 } 객체로 받는다.
-  async function csvInput(value, message) {
-    const { file, ...settings } = typeof value === "string" ? { file: value } : value && typeof value === "object" && !Array.isArray(value) ? value : {};
-    if (typeof file !== "string" || !file.trim()) throw new Error(message);
-    return { text: await readText(resolve(baseDir, file)), settings };
-  }
-  async function jsonInput(value, name) {
-    if (typeof value !== "string" || !value.trim()) throw new Error(t(`${name}에는 JSON 파일 경로가 필요합니다.`, `${name} must be a JSON file path.`));
-    return readJson(resolve(baseDir, value));
-  }
-  let searchPerformance = null;
-  if (config.searchConsole !== undefined) {
-    const { text, settings } = await csvInput(config.searchConsole, t("searchConsole에는 CSV 파일 경로가 필요합니다.", "searchConsole must be a CSV file path."));
-    searchPerformance = parseSearchPerformance(text);
-    if (Object.keys(settings).length) searchPerformance.scope = parseScope(settings, "searchConsole");
-  }
-  let google = null;
-  if (config.googleAiPerformance !== undefined) {
-    const { text, settings } = await csvInput(config.googleAiPerformance, t("googleAiPerformance에는 CSV 파일 경로가 필요합니다.", "googleAiPerformance must be a CSV file path."));
-    google = parseGoogleAiPerformance(text, settings);
-  }
-  const bing = config.bingAiPerformance === undefined ? null
-    : parseBingAiPerformance(await jsonInput(config.bingAiPerformance, "bingAiPerformance"));
-  const aiPerformance = google || bing ? { google, bing } : null;
-  const naver = config.naverSearchAdvisor === undefined ? null
-    : parseNaverAdvisor(await jsonInput(config.naverSearchAdvisor, "naverSearchAdvisor"));
-  let inspections = null;
-  if (config.urlInspection !== undefined) {
-    const files = [config.urlInspection].flat();
-    if (!files.length) throw new Error(t("urlInspection에는 JSON 파일 경로가 필요합니다.", "urlInspection must be a JSON file path."));
-    inspections = [];
-    for (const file of files) inspections.push(...parseUrlInspections(await jsonInput(file, "urlInspection"), file));
-  }
-  const referralFile = aiReferralsFile ?? config.aiReferrals;
-  let aiReferrals = null;
-  if (referralFile !== undefined) {
-    if (typeof referralFile !== "string" || !referralFile.trim()) {
-      throw new Error(t("AI 유입 자료의 파일 경로를 지정하세요.", "Specify a file path for AI referrals."));
-    }
-    aiReferrals = parseAiReferrals(await readText(resolve(baseDir, referralFile)));
-  }
-  if (maxPages !== undefined && (!Array.isArray(config.targets) || config.targets.length !== 1)) {
-    throw new Error(t("--crawl에는 targets에 시작 URL 하나가 필요합니다.", "--crawl requires one start URL in targets."));
-  }
-  const crawlScope = maxPages === undefined ? undefined : await crawlSite(config.targets[0], maxPages, { sitemap: config.sitemap });
-  const site = await auditSite({targets: config.targets, sitemap: config.sitemap, limit: config.limit, expectIndexable: config.expectIndexable, intentionallyExcluded: config.intentionallyExcluded, baseDir, crawlScope});
-  if (crawlScope) site.crawl = crawlScope.report;
-  if (!site.pages.length && !site.crawl && !config.sitemap && !ai.sampleSize && !ai.failures && !searchPerformance && !aiReferrals &&
-      !aiPerformance && !naver && !inspections?.length) {
-    throw new Error(t("targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor 또는 urlInspection 중 점검할 자료를 지정하세요.",
-      "Specify at least one input: targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor or urlInspection."));
-  }
-  return {schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai,
-    ...(aiReferrals && {aiReferrals}), ...(aiPerformance && {aiPerformance}), ...(naver && {naverSearchAdvisor: naver}),
-    ...(inspections && {urlInspection: analyzeUrlInspections(inspections, site.pages)})};
 }
 
 async function publishReport(report, requestedPath, render = renderReport) {
@@ -221,6 +164,7 @@ async function main() {
       const target = await publishReport(report, values.out, renderComparison);
       console.log(t("전후 비교 보고서를 생성했습니다.", "Created before-and-after comparison.") +
         `\nHTML ${join(target, "index.html")}\nJSON ${join(target, "report.json")}`);
+      for (const { message } of report.notCompared ?? []) console.log(message);
       return 0;
     }
     if (input === "init") {
@@ -239,12 +183,25 @@ async function main() {
     if (excluded && url === undefined) {
       throw new Error(t("--expect-excluded는 URL 점검에만 사용합니다. 설정 파일에는 intentionallyExcluded를 지정하세요.", "--expect-excluded applies to URL audits. In a config file, use intentionallyExcluded."));
     }
-    const urlConfig = url === undefined ? {} : excluded ? {targets: [url], intentionallyExcluded: [url]} : {targets: [url], expectIndexable: true};
+    // 의도적 제외는 지정한 URL에만 적용하고, 함께 발견한 다른 페이지는 색인 대상으로 점검한다.
+    const urlConfig = url === undefined ? {} : {targets: [url], expectIndexable: true, ...(excluded && {intentionallyExcluded: [url]})};
     const report = url === undefined && input !== undefined
       ? await collectReport(input, {lang: values.lang, maxPages, aiReferralsFile})
-      : await collectConfig(urlConfig, process.cwd(), currentLocale(), maxPages, aiReferralsFile);
+      : await collectFrom(urlConfig, process.cwd(), {lang: currentLocale(), maxPages, aiReferralsFile});
     return withLocale(report.locale, () => writeAndSummarize(report, values));
   });
+}
+
+// 색인 차단이나 의도와 다른 상태는 터미널에서도 건수보다 먼저 알 수 있게 한다.
+const INDEXING_ALERTS = new Set(["unintended-block", "confirm-block", "intended-partial", "intended-but-open", "scope-unverified"]);
+const MAX_ALERT_LINES = 10;
+function indexingLines(pages) {
+  // HTML 보고서처럼 HTTP 오류로 확인하지 못한 페이지도 알린다. 헤더가 없는 로컬 파일은 제외한다.
+  const alerts = pages.filter(({ indexing }) => INDEXING_ALERTS.has(indexing?.verdict) ||
+    (indexing?.verdict === "unverified" && indexing.httpStatus !== null && (indexing.httpStatus < 200 || indexing.httpStatus >= 300)));
+  const lines = alerts.slice(0, MAX_ALERT_LINES).map((page) => `${describeIndexing(page.indexing, currentLocale()).title} — ${page.target}`);
+  if (alerts.length > MAX_ALERT_LINES) lines.push(`… +${alerts.length - MAX_ALERT_LINES}`);
+  return lines;
 }
 
 async function writeAndSummarize(report, values) {
@@ -260,6 +217,7 @@ async function writeAndSummarize(report, values) {
 HTML ${join(target, "index.html")}
 JSON ${join(target, "report.json")}`);
   for (const line of summaryLines(report)) console.log(line);
+  for (const line of indexingLines(pages)) console.log(line);
   if (report.aiReferrals) {
     const { totals, byEngine } = report.aiReferrals;
     console.log(t(`AI 유입 엔진 ${byEngine.length}개`, `AI referral engines: ${byEngine.length}`) +

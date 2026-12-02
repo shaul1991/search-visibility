@@ -1,3 +1,4 @@
+import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
 const RATE_WINDOW_MS = 60_000;
@@ -214,6 +215,14 @@ function renderHtml(origin) {
       <ul class="check-list" id="guide-list"></ul>
     </section>
 
+    <section class="card" id="import-card">
+      <h2 style="margin:0 0 8px;font-size:18px" id="import-title">Import data & compare reports</h2>
+      <p class="bot-hint" id="import-sub">Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files are processed in your browser, and two report.json files can be compared.</p>
+      <div class="actions">
+        <a class="btn-outline" id="import-link" href="/import/?lang=en">Open import & compare</a>
+      </div>
+    </section>
+
     <section class="cta-box">
       <h3 id="cta-title">Need full-site crawling, competitor AI SoV, or an MCP server?</h3>
       <p id="cta-sub">This web checklist audits one public URL at a time. Run the free, zero-dependency open-source CLI for BFS internal link crawling (--crawl), competitor citation gaps, GA4 AI referrals, and a local MCP server for Claude Code / Cursor / Codex.</p>
@@ -226,6 +235,8 @@ function renderHtml(origin) {
   </main>
 
   <script>
+    // 확인 명령은 CLI·확장과 같은 함수의 소스를 그대로 쓴다.
+    const verifyCommand = ${verifyCommand.toString()};
     const COPY = {
       ko: {
         unverified: "미확인",
@@ -248,7 +259,8 @@ function renderHtml(origin) {
           "intended-exclusion": "의도한 색인 제외: 모든 로봇에 제외 지시가 있습니다",
           "intended-partial": "일부 봇만 제외됨: 다른 검색엔진은 색인할 수 있습니다",
           "intended-but-open": "의도한 제외가 적용되지 않음: noindex를 찾지 못했습니다",
-          "unverified": "색인 지시 미확인: 정상 응답의 지시자를 확인하지 못했습니다"
+          "unverified": "색인 지시 미확인: 정상 응답의 지시자를 확인하지 못했습니다",
+          "truncated": "색인 지시 미확인: 페이지가 잘려 읽은 범위에서는 제외 지시를 찾지 못했습니다"
         },
         title: "내 사이트 검색·AI 가시성 체크리스트",
         sub: "URL 하나만 입력하면 Google·네이버·ChatGPT·Perplexity 노출 준비 상태를 10초 만에 자동 채점합니다.",
@@ -260,7 +272,7 @@ function renderHtml(origin) {
         guides: [
           ["접근성", "HTTP 상태 코드, HTTPS 적용, 불필요한 리다이렉트 체인 확인"],
           ["색인·메타", "title, meta description, canonical, noindex 실수 여부, hreflang 확인"],
-          ["AI 크롤러", "robots.txt에서 Googlebot·Yeti·OAI-SearchBot·PerplexityBot·Claude-SearchBot 허용 여부"],
+          ["AI 크롤러", "robots.txt의 검색·AI 검색·AI 사용자 요청·그라운딩·학습·공유 미리보기 크롤러(Googlebot·Yeti·OAI-SearchBot·ChatGPT-User 등) 허용 여부"],
           ["llms.txt", "/llms.txt 및 /llms-full.txt 상태 코드, Markdown 형식, 내부 링크 확인"],
           ["공유·구조화", "카카오톡·슬랙·X 공유 카드(Open Graph/Twitter) 및 Schema.org JSON-LD 유효성"]
         ],
@@ -282,6 +294,10 @@ function renderHtml(origin) {
         copyPrompt: "프롬프트 복사",
         promptCopied: "프롬프트 복사됨!",
         toolsTitle: "공식 검증 도구로 이어서 확인",
+        truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
+        importTitle: "자료 가져오기 · 보고서 비교",
+        importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일은 브라우저 안에서 처리하며, report.json 두 개를 비교할 수 있습니다.",
+        importLink: "가져오기·비교 화면 열기",
         cats: {
           access: "1. 접근성 & 리다이렉트",
           indexing: "2. 검색엔진 색인 & 기본 메타",
@@ -313,7 +329,8 @@ function renderHtml(origin) {
           "intended-exclusion": "Intentionally excluded: a directive applies to all robots",
           "intended-partial": "Only some bots are excluded: other engines may index this page",
           "intended-but-open": "Intended exclusion is missing: no noindex was found",
-          "unverified": "Indexing directives unverified: a successful response could not be inspected"
+          "unverified": "Indexing directives unverified: a successful response could not be inspected",
+          "truncated": "Indexing directives unverified: the page was truncated and no exclusion directive was found in the part that was read"
         },
         title: "Search & AI Visibility Live Checklist",
         sub: "Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.",
@@ -325,7 +342,7 @@ function renderHtml(origin) {
         guides: [
           ["Access", "HTTP status, HTTPS, and redirect chains"],
           ["Indexing", "title, meta description, canonical, noindex directives, and hreflang"],
-          ["AI Crawlers", "robots.txt rules for Googlebot, Bingbot, OAI-SearchBot, PerplexityBot, and Claude-SearchBot"],
+          ["AI Crawlers", "robots.txt rules for search, AI search, AI user-request, grounding, training, and social preview crawlers (Googlebot, Bingbot, OAI-SearchBot, ChatGPT-User, and others)"],
           ["llms.txt", "/llms.txt and /llms-full.txt HTTP status, Markdown heading, and links"],
           ["Social & Schema", "Open Graph / Twitter sharing cards and Schema.org JSON-LD validation"]
         ],
@@ -347,6 +364,10 @@ function renderHtml(origin) {
         copyPrompt: "Copy AI Prompt",
         promptCopied: "Prompt Copied!",
         toolsTitle: "Verify further with official tools",
+        truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
+        importTitle: "Import data & compare reports",
+        importSub: "Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files are processed in your browser, and two report.json files can be compared.",
+        importLink: "Open import & compare",
         cats: {
           access: "1. Access & Redirects",
           indexing: "2. Indexing & Core Metadata",
@@ -378,7 +399,8 @@ function renderHtml(origin) {
           "intended-exclusion": "意図どおり除外: すべてのロボットに除外指示があります",
           "intended-partial": "一部のボットのみ除外: 他の検索エンジンはインデックスできます",
           "intended-but-open": "除外が適用されていません: noindex が見つかりません",
-          "unverified": "インデックス指示は未確認: 正常な応答を確認できませんでした"
+          "unverified": "インデックス指示は未確認: 正常な応答を確認できませんでした",
+          "truncated": "インデックス指示は未確認: ページが途中で切れ、読み取った範囲では除外指示が見つかりませんでした"
         },
         title: "検索・AI可視性 リアルタイムチェックリスト",
         sub: "公開URLを入力するだけで、Google・ChatGPT・Perplexityへの露出準備状況を10秒で自動診断します。",
@@ -390,7 +412,7 @@ function renderHtml(origin) {
         guides: [
           ["アクセス性", "HTTPステータス、HTTPS、不要なリダイレクトチェーンの確認"],
           ["インデックス", "title、meta description、canonical、noindex、hreflangの確認"],
-          ["AIクローラー", "robots.txtでのGooglebot・OAI-SearchBot・PerplexityBot・Claude-SearchBot許可状況"],
+          ["AIクローラー", "robots.txtでの検索・AI検索・AIユーザーリクエスト・グラウンディング・学習・共有プレビューのクローラー（Googlebot・OAI-SearchBot・ChatGPT-Userなど）の許可状況"],
           ["llms.txt", "/llms.txt・/llms-full.txtのステータス、Markdown形式、リンク検証"],
           ["SNS・構造化", "OGP / X共有カードおよびSchema.org JSON-LDの有効性"]
         ],
@@ -412,6 +434,10 @@ function renderHtml(origin) {
         copyPrompt: "プロンプトをコピー",
         promptCopied: "コピー完了!",
         toolsTitle: "公式検証ツールでさらに確認",
+        truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
+        importTitle: "データの取り込みとレポート比較",
+        importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルはブラウザ内で処理します。2 つの report.json を比較することもできます。",
+        importLink: "取り込み・比較画面を開く",
         cats: {
           access: "1. アクセス性 & リダイレクト",
           indexing: "2. インデックス & 基本メタデータ",
@@ -443,7 +469,8 @@ function renderHtml(origin) {
           "intended-exclusion": "Excluida a propósito: una directiva se aplica a todos los robots",
           "intended-partial": "Solo se excluyen algunos bots: otros motores pueden indexarla",
           "intended-but-open": "Falta la exclusión prevista: no se encontró noindex",
-          "unverified": "Directivas de indexación sin verificar: no se pudo revisar una respuesta correcta"
+          "unverified": "Directivas de indexación sin verificar: no se pudo revisar una respuesta correcta",
+          "truncated": "Directivas de indexación sin verificar: la página se truncó y no se encontró ninguna exclusión en la parte leída"
         },
         title: "Checklist en vivo de Visibilidad en Búsqueda e IA",
         sub: "Ingresa cualquier URL pública para auditar tu preparación para Google, ChatGPT y Perplexity en 10 segundos.",
@@ -455,7 +482,7 @@ function renderHtml(origin) {
         guides: [
           ["Acceso", "Estado HTTP, HTTPS y cadenas de redirección"],
           ["Indexación", "title, meta description, canonical, directivas noindex y hreflang"],
-          ["Rastreadores IA", "Reglas de robots.txt para Googlebot, OAI-SearchBot, PerplexityBot y Claude-SearchBot"],
+          ["Rastreadores IA", "Reglas de robots.txt para rastreadores de búsqueda, búsqueda con IA, solicitudes de usuarios, grounding, entrenamiento y vista previa social (Googlebot, OAI-SearchBot, ChatGPT-User y otros)"],
           ["llms.txt", "Estado HTTP, estructura Markdown y enlaces de /llms.txt y /llms-full.txt"],
           ["Social y Schema", "Tarjetas Open Graph / X y validación de Schema.org JSON-LD"]
         ],
@@ -477,6 +504,10 @@ function renderHtml(origin) {
         copyPrompt: "Copiar prompt",
         promptCopied: "¡Prompt copiado!",
         toolsTitle: "Verificar con herramientas oficiales",
+        truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
+        importTitle: "Importar datos y comparar informes",
+        importSub: "Los archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA se procesan en tu navegador, y puedes comparar dos archivos report.json.",
+        importLink: "Abrir importación y comparación",
         cats: {
           access: "1. Acceso y redirecciones",
           indexing: "2. Indexación y metadatos",
@@ -508,7 +539,8 @@ function renderHtml(origin) {
           "intended-exclusion": "已按意图排除：指令适用于所有爬虫",
           "intended-partial": "仅排除了部分爬虫：其他搜索引擎仍可能收录",
           "intended-but-open": "预期的排除未生效：未发现 noindex",
-          "unverified": "索引指令未确认：无法检查成功的响应"
+          "unverified": "索引指令未确认：无法检查成功的响应",
+          "truncated": "索引指令未确认：页面被截断，在已读取部分中未发现排除指令"
         },
         title: "搜索与 AI 可见性实时检查清单",
         sub: "输入任意公开网址，10 秒内自动检测 Google、ChatGPT、Perplexity 的收录与引用准备度。",
@@ -520,7 +552,7 @@ function renderHtml(origin) {
         guides: [
           ["可访问性", "HTTP 状态码、HTTPS 与重定向链检测"],
           ["索引与元数据", "title、meta description、canonical、noindex 指令与 hreflang"],
-          ["AI 爬虫权限", "robots.txt 中对 Googlebot、OAI-SearchBot、PerplexityBot、Claude-SearchBot 的放行规则"],
+          ["AI 爬虫权限", "robots.txt 中对搜索、AI 搜索、AI 用户请求、grounding、训练和分享预览爬虫（Googlebot、OAI-SearchBot、ChatGPT-User 等）的放行规则"],
           ["llms.txt", "/llms.txt 与 /llms-full.txt 的 HTTP 状态、Markdown 标题与链接"],
           ["社交与结构化", "Open Graph / X 分享卡片与 Schema.org JSON-LD 校验"]
         ],
@@ -542,6 +574,10 @@ function renderHtml(origin) {
         copyPrompt: "复制提示词",
         promptCopied: "已复制提示词!",
         toolsTitle: "使用官方工具进一步验证",
+        truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
+        importTitle: "导入数据并对比报告",
+        importSub: "Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件均在浏览器内处理，还可以对比两个 report.json 文件。",
+        importLink: "打开导入与对比页面",
         cats: {
           access: "1. 可访问性与重定向",
           indexing: "2. 索引与基础元数据",
@@ -595,6 +631,10 @@ function renderHtml(origin) {
       document.getElementById("guide-title").textContent = c.guideTitle;
       document.getElementById("cta-title").textContent = c.ctaTitle;
       document.getElementById("cta-sub").textContent = c.ctaSub;
+      document.getElementById("import-title").textContent = c.importTitle;
+      document.getElementById("import-sub").textContent = c.importSub;
+      document.getElementById("import-link").textContent = c.importLink;
+      document.getElementById("import-link").href = "/import/?lang=" + lang;
       document.getElementById("guide-list").innerHTML = c.guides
         .map(([k, v]) => '<li class="check-row"><span class="badge badge-INFO">CHECK</span><span class="check-label">' + esc(k) + '</span><span class="check-detail">' + esc(v) + '</span></li>')
         .join("");
@@ -617,13 +657,11 @@ function renderHtml(origin) {
 
     function buildAiPrompt(data, currentLang) {
       const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
-      const blockedSearch = (data.crawlerMatrix || []).filter((b) => (b.role === "search" || b.role === "ai-search") && b.allowed === false);
+      const blockedSearch = (data.crawlerMatrix || []).filter((b) => ["search", "ai-search", "ai-user"].includes(b.role) && b.allowed === false);
       const unreadBots = (data.crawlerUnverified || []).length > 0;
       const missingLlms = (data.llms || []).every((l) => !l.present);
       const changes = getBotChanges(data);
-      const cliLang = currentLang === "ko" ? "ko" : "en";
-      const excludeFlag = data.indexing && data.indexing.intent === "exclude" ? " --expect-excluded" : "";
-      const verifyCmd = "npx search-visibility " + data.finalUrl + " --crawl --max-pages 40 --fail-on-findings" + excludeFlag + " --lang " + cliLang;
+      const verifyCmd = verifyCommand(data.finalUrl, currentLang, Boolean(data.indexing && data.indexing.intent === "exclude"));
 
       const P = {
         en: {
@@ -639,7 +677,7 @@ function renderHtml(origin) {
           allowBots: "- Allow (Allow: /): ",
           blockBots: "- Block (Disallow: /): ",
           robotsSnippet: "Apply these rules to robots.txt:",
-          bots: "- Review robots.txt: these search/AI search bots are blocked: ",
+          bots: "- Review robots.txt: these search, AI search and AI user-request bots are blocked: ",
           llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
           after: "After making edits, verify the full site including internal links with:"
         },
@@ -656,7 +694,7 @@ function renderHtml(origin) {
           allowBots: "- 허용 (Allow: /): ",
           blockBots: "- 차단 (Disallow: /): ",
           robotsSnippet: "robots.txt에 아래 규칙을 반영해 줘:",
-          bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색 봇 허용 여부를 검토해 줘: ",
+          bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색·AI 사용자 요청 봇의 허용 여부를 검토해 줘: ",
           llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
           after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
         },
@@ -673,7 +711,7 @@ function renderHtml(origin) {
           allowBots: "- 許可 (Allow: /): ",
           blockBots: "- ブロック (Disallow: /): ",
           robotsSnippet: "robots.txt に以下のルールを反映してください:",
-          bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索ボット: ",
+          bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索・AIユーザーリクエストのボット: ",
           llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
           after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
         },
@@ -690,7 +728,7 @@ function renderHtml(origin) {
           allowBots: "- Permitir (Allow: /): ",
           blockBots: "- Bloquear (Disallow: /): ",
           robotsSnippet: "Aplica estas reglas en robots.txt:",
-          bots: "- Revisa robots.txt: estos bots de búsqueda/IA están bloqueados: ",
+          bots: "- Revisa robots.txt: estos bots de búsqueda, búsqueda con IA y solicitudes de usuarios están bloqueados: ",
           llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
           after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
         },
@@ -707,7 +745,7 @@ function renderHtml(origin) {
           allowBots: "- 允许 (Allow: /): ",
           blockBots: "- 禁止 (Disallow: /): ",
           robotsSnippet: "请在 robots.txt 中应用以下规则:",
-          bots: "- 检查 robots.txt：以下搜索/AI 爬虫当前被禁止: ",
+          bots: "- 检查 robots.txt：以下搜索、AI 搜索和 AI 用户请求爬虫当前被禁止: ",
           llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
           after: "修改完成后，请运行以下命令包含全站内链爬取在内的复检:"
         }
@@ -766,9 +804,11 @@ function renderHtml(origin) {
           esc(c.directiveLabel) + ' <code>' + esc(b.directive) + '</code> <span>(' + esc(c.rawLabel) + ': ' + esc(b.raw) + ')</span></li>';
       }).join("") + (indexing.omitted ? "<li>… +" + esc(String(indexing.omitted)) + "</li>" : "");
       const partial = indexing.state === "partial" && (indexing.verdict === "unintended-block" || indexing.verdict === "confirm-block");
+      // HTTP 오류가 아니라 본문이 잘려서 미확인인 경우는 제목을 구분한다.
+      const cut = indexing.verdict === "unverified" && indexing.bodyComplete === false && indexing.httpStatus >= 200 && indexing.httpStatus < 300;
       const title = partial
         ? c.indexTitles["partial-block"] + " (" + Array.from(new Set(indexing.blocks.map((b) => b.scope))).join(", ") + (indexing.omitted ? ", …" : "") + ")"
-        : c.indexTitles[indexing.verdict] || indexing.verdict;
+        : c.indexTitles[cut ? "truncated" : indexing.verdict] || indexing.verdict;
       const unreadable = indexing.crawlBlocked && indexing.crawlBlocked.length ? indexing.crawlBlocked.join(", ") : "";
       return '<section class="card index-banner tone-' + (unreadable ? "WARN" : tones[indexing.verdict] || "INFO") + '" role="status">' +
         '<h2>' + esc(title) + '</h2>' +
@@ -844,6 +884,7 @@ function renderHtml(origin) {
           '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + '</div>' +
             '<div style="font-size:16px;font-weight:700;word-break:break-all">' + esc(data.finalUrl) + '</div>' +
             '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.preview?.title || "") + '</div>' +
+            (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
               '<button type="button" class="btn-outline" id="download-json-btn">' + esc(c.downloadJson) + '</button>' +
@@ -1023,9 +1064,17 @@ export default {
 
     if (url.pathname === "/llms.txt") {
       return new Response(
-        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
+        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Import & Compare](${origin}/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare two report.json files.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
         { headers: { "Content-Type": "text/markdown; charset=utf-8" } }
       );
+    }
+
+    // 가져오기·비교 화면은 정적 사이트에만 있다.
+    if (url.pathname === "/import" || url.pathname === "/import/") {
+      const target = new URL("https://search-visibility.js.org/import/");
+      const lang = url.searchParams.get("lang");
+      if (lang !== null) target.searchParams.set("lang", lang);
+      return Response.redirect(target.href, 302);
     }
 
     if (url.pathname === "/api/audit") {

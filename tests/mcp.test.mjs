@@ -67,7 +67,7 @@ test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications 
   assert.equal(await rpc.initialize("unsupported"), "2025-11-25");
   assert.deepEqual((await rpc.request("ping")).result, {});
   const { tools } = (await rpc.request("tools/list")).result;
-  assert.deepEqual(tools.map(tool => tool.name), ["audit_url", "audit_site", "compare_reports", "analyze_observations"]);
+  assert.deepEqual(tools.map(tool => tool.name), ["audit_url", "audit_site", "build_report", "compare_reports", "analyze_observations"]);
   assert.equal((await rpc.request("unknown")).error.code, -32601);
   assert.equal((await rpc.call("unknown", {})).error.code, -32602);
   const invalid = await rpc.call("audit_url", { url: "file:///etc/hosts" });

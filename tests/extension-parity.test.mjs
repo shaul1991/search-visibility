@@ -1,0 +1,364 @@
+// 확장이 CLI·웹과 같은 공용 판정을 쓰는지 확인한다. 네트워크는 가짜 fetch와 127.0.0.1만 사용한다.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import vm from "node:vm";
+import * as evaluator from "../extension/evaluator.mjs";
+import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
+import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
+import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
+import { runWebAudit } from "../web/audit.mjs";
+import worker from "../web/worker.mjs";
+import { startHttpFixture } from "./loopback.mjs";
+
+const { buildExtensionPrompt, evaluatePageSnapshot, INDEX_TITLES, SUPPORTED_LANGS } = evaluator;
+const origin = "https://demo.example";
+const popupSource = readFileSync(new URL("../extension/popup.mjs", import.meta.url), "utf8");
+const popupHtml = readFileSync(new URL("../extension/popup.html", import.meta.url), "utf8");
+
+const SEARCH_LABEL = "Search & AI search crawlers";
+const SOCIAL_LABEL = "Social & messenger crawlers";
+const blocking = (...agents) => ({ status: 200, body: agents.map((agent) => `User-agent: ${agent}\nDisallow: /\n`).join("\n") });
+const audit = (extra = {}, lang = "en", options) => evaluatePageSnapshot({
+  url: `${origin}/docs`, title: "Extension parity fixture page", meta: {}, robots: { status: 404 }, ...extra,
+}, lang, options);
+const labelled = (report, label) => report.items.filter((item) => item.label === label);
+const group = (report, label) => {
+  const items = labelled(report, label);
+  assert.equal(items.length, 1, label);
+  return items[0];
+};
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("the extension judges every shared crawler with the shared role and level", () => {
+  const report = audit({ robots: { status: 200, body: "User-agent: *\nAllow: /\n" } });
+  assert.deepEqual(report.crawlerMatrix.map(({ agent, role, level }) => [agent, role, level]),
+    CRAWLERS.map(({ agent, role, level }) => [agent, role, level]));
+  assert.deepEqual(audit({}, "ko").crawlerMatrix.map((bot) => bot.label), CRAWLERS.map((bot) => bot.ko));
+  assert.deepEqual(audit({ robots: { status: 503 } }).crawlerUnverified.map((bot) => bot.agent), CRAWLERS.map((bot) => bot.agent));
+  assert.deepEqual([group(report, SEARCH_LABEL).level, group(report, SOCIAL_LABEL).level], ["PASS", "PASS"]);
+
+  for (const bot of CRAWLERS) {
+    const blocked = audit({ robots: blocking(bot.agent) });
+    const social = bot.role === "social";
+    const expected = bot.level === "INFO" ? "PASS" : bot.level;
+    const own = group(blocked, social ? SOCIAL_LABEL : SEARCH_LABEL);
+    assert.equal(own.level, expected, bot.agent);
+    assert.equal(own.category, social ? "social" : "crawlers", bot.agent);
+    if (expected !== "PASS") assert.match(own.detail, new RegExp(`Blocked bots: .*${bot.agent}.*Inspected path /docs`), bot.agent);
+    assert.equal(group(blocked, social ? SEARCH_LABEL : SOCIAL_LABEL).level, "PASS", bot.agent);
+  }
+});
+
+test("crawler groups report unread rules as unverified and a missing file as unrestricted", () => {
+  const unread = audit({ robots: { status: 503 } });
+  for (const label of [SEARCH_LABEL, SOCIAL_LABEL]) {
+    assert.equal(group(unread, label).level, "INFO");
+    assert.match(group(unread, label).detail, /^Unverified/);
+    assert.equal(group(audit(), label).level, "PASS");
+    assert.match(group(audit(), label).detail, /robots\.txt is missing \(HTTP 404\)/);
+  }
+});
+
+test("crawler group items match the web checklist for the same robots.txt", async () => {
+  const url = `${origin}/docs`;
+  const cases = [
+    blocking("Googlebot", "Twitterbot"), blocking("ChatGPT-User", "Discordbot"), blocking("Google-Extended", "GPTBot"),
+    { status: 200, body: "User-agent: *\nAllow: /\n" }, { status: 404, body: "" }, { status: 503, body: "" },
+  ];
+  for (const robots of cases) {
+    for (const lang of ["en", "ko"]) {
+      const web = await runWebAudit(url, {
+        lang,
+        fetchImpl: async (requested) => (requested === url ? new Response("<title>Parity</title>", { headers: { "content-type": "text/html" } })
+          : requested.endsWith("/robots.txt") ? new Response(robots.body, { status: robots.status }) : new Response("", { status: 404 })),
+      });
+      const labels = lang === "ko" ? ["검색·AI 검색 크롤러", "SNS·메신저 크롤러"] : [SEARCH_LABEL, SOCIAL_LABEL];
+      const extension = audit({ robots }, lang);
+      for (const label of labels) assert.deepEqual(group(extension, label), group(web, label), `${lang} ${robots.status} ${label}`);
+    }
+  }
+});
+
+test("crawler group levels match the CLI rows for the same robots.txt", async (t) => {
+  const agents = ["Googlebot", "ChatGPT-User", "Google-Extended", "GPTBot", "TelegramBot"];
+  const { body } = blocking(...agents);
+  const { origin: server } = await startHttpFixture(t, (requested) => (requested.pathname === "/robots.txt" ? { body }
+    : requested.pathname === "/" ? { headers: { "content-type": "text/html" }, body: "<title>Parity</title>" } : { status: 404 }));
+  const cli = await run(`${server}/`);
+  const report = audit({ url: `${server}/`, robots: { status: 200, body } });
+  const rank = { INFO: 0, WARN: 1, FAIL: 2 };
+  for (const [label, social] of [[SEARCH_LABEL, false], [SOCIAL_LABEL, true]]) {
+    const rows = agents.filter((agent) => (CRAWLERS.find((bot) => bot.agent === agent).role === "social") === social)
+      .map((agent) => cli.results.find((row) => row.item === `robots.txt ${agent}`));
+    const worst = rows.map((row) => row.level).sort((a, b) => rank[b] - rank[a])[0];
+    assert.equal(group(report, label).level, worst, label);
+  }
+});
+
+// 팝업의 수집 함수를 페이지 환경처럼 실행한다. 상대 URL은 브라우저처럼 base 기준으로 해석한다.
+async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n" } = {}) {
+  const from = popupSource.indexOf("async function collectInPage()");
+  const source = popupSource.slice(from, popupSource.indexOf("\nlet lang = detectLang();", from));
+  const page = new URL(`${origin}/docs/page`);
+  const requested = [];
+  const context = vm.createContext({
+    URL, AbortSignal,
+    location: { href: page.href, origin: page.origin },
+    window: {},
+    document: {
+      title: "Collected",
+      querySelectorAll: () => [],
+      querySelector: (selector) => (baseHref && selector === "head base[href]" ? { getAttribute: () => baseHref } : null),
+    },
+    fetch: async (input) => {
+      const url = new URL(input, baseHref ?? page.href);
+      requested.push(url.href);
+      const own = url.origin === page.origin;
+      const body = url.pathname === "/robots.txt" ? (own ? robots : "User-agent: *\nDisallow: /\n") : "# Docs\n";
+      return new Response(body, { headers: { "content-type": "text/plain" } });
+    },
+  });
+  const snapshot = plain(await vm.runInContext(`${source}\ncollectInPage()`, context));
+  return { snapshot, requested };
+}
+
+test("the popup reads robots.txt and llms files from the page origin despite a cross-origin base href", async () => {
+  const { snapshot, requested } = await collect({ baseHref: "https://cdn.example/assets/" });
+  assert.deepEqual([...requested].sort(), [`${origin}/llms-full.txt`, `${origin}/llms.txt`, `${origin}/robots.txt`]);
+  assert.equal(snapshot.baseHref, "https://cdn.example/assets/");
+  const report = evaluatePageSnapshot(snapshot, "en");
+  assert.equal(report.crawlerMatrix.find((bot) => bot.agent === "Googlebot").allowed, true);
+});
+
+test("the popup passes long robots.txt bodies so the shared 500 KiB limit and its note apply", async () => {
+  const filler = "# filler line\n".repeat(Math.ceil((ROBOTS_BYTES + 100 * 1024) / 14));
+  const robots = `User-agent: Yeti\nDisallow: /\n${filler}User-agent: Googlebot\nDisallow: /\n`;
+  const { snapshot } = await collect({ robots });
+  assert.equal(snapshot.robots.body, robots);
+  const report = evaluatePageSnapshot(snapshot, "en");
+  assert.equal(report.robots.fetch.truncated, true);
+  assert.match(group(report, "robots.txt").detail, /beyond 500 KiB was not read/);
+  assert.match(group(evaluatePageSnapshot(snapshot, "ko"), "robots.txt").detail, /500KiB를 넘는 부분은 읽지 않음/);
+  const allowed = (agent) => report.crawlerMatrix.find((bot) => bot.agent === agent).allowed;
+  assert.deepEqual([allowed("Yeti"), allowed("Googlebot")], [false, true]);
+
+  const huge = await collect({ robots: "# x\n".repeat(800 * 1024) });
+  assert.equal(huge.snapshot.robots.body.length, 2 * 1024 * 1024);
+  assert.equal(evaluatePageSnapshot(huge.snapshot, "en").robots.fetch.truncated, true);
+});
+
+test("conflicting canonicals that point to another language are flagged like the web audit", async () => {
+  const url = `${origin}/ko`;
+  const canonicals = [`${origin}/en`, url];
+  const alternates = [{ lang: "ko", href: url }, { lang: "en", href: `${origin}/en` }];
+  const html = `<head>${canonicals.map((href) => `<link rel="canonical" href="${href}">`).join("")}${alternates
+    .map(({ lang, href }) => `<link rel="alternate" hreflang="${lang}" href="${href}">`).join("")}</head>`;
+  const extension = audit({ url, canonicalLinks: canonicals.map((href) => ({ href, inHead: true })), alternates });
+  const web = await runWebAudit(url, {
+    lang: "en",
+    fetchImpl: async (requested) => (requested === url ? new Response(html, { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 })),
+  });
+  for (const report of [extension, web]) {
+    assert.ok(labelled(report, "canonical target").some((item) => item.level === "WARN" && /another language version \(en\)/.test(item.detail)));
+    assert.equal(group(report, "hreflang").level, "INFO");
+  }
+  assert.deepEqual(labelled(extension, "canonical target"), labelled(web, "canonical target"));
+  // head 밖의 canonical은 웹과 같이 대상에서 제외한다.
+  const ignored = audit({ url, canonicalLinks: [{ href: `${origin}/en`, inHead: false }], alternates });
+  assert.equal(labelled(ignored, "canonical target").length, 0);
+});
+
+test("missing hreflang declarations are reported as not found in the DOM without calling that fine", () => {
+  const english = group(audit(), "hreflang");
+  assert.equal(english.level, "INFO");
+  assert.match(english.detail, /No hreflang declarations found in the DOM/);
+  assert.doesNotMatch(english.detail, /\bok\b|fine|single-language/i);
+  const korean = group(audit({}, "ko"), "hreflang");
+  assert.match(korean.detail, /DOM <head>에서 hreflang 선언을 찾지 못함/);
+  assert.doesNotMatch(korean.detail, /정상|단일 언어/);
+});
+
+test("JSON-LD page-level findings come from the shared module", () => {
+  const event = JSON.stringify({ "@type": "Event", name: "Expo", startDate: "2027-01-01", location: { name: "Hall", address: "Road" } });
+  for (const blocks of [[], [event], [event, event], ['{"@type":"WebSite","name":"n","url":"https://demo.example/"}']]) {
+    for (const lang of ["en", "ko"]) {
+      const report = audit({ jsonLd: blocks }, lang);
+      const page = report.items.filter((item) => item.category === "structuredData" && !item.label.startsWith("JSON-LD #"));
+      assert.deepEqual(page.map(({ level, label: item, detail }) => ({ level, item, detail })), pageFindings(analyzeJsonLd(blocks), blocks.length, lang));
+    }
+  }
+  assert.deepEqual(audit().items.filter((item) => item.category === "structuredData").map((item) => [item.level, item.label]), [["INFO", "JSON-LD"]]);
+  assert.ok(audit({ jsonLd: [event, event] }).items.some((item) => item.level === "WARN" && item.label === "Event count"));
+});
+
+test("the extension prompt ends with the shared, shell-safe verification command", () => {
+  const url = `${origin}/p$(pwd)?a=1&b=\`id\``;
+  for (const intent of ["index", "exclude"]) {
+    const report = { ...audit({}, "en", { intent }), url };
+    for (const lang of SUPPORTED_LANGS) {
+      const last = buildExtensionPrompt(report, {}, lang).split("\n").at(-1);
+      assert.equal(last, verifyCommand(url, lang, intent === "exclude"), lang);
+      assert.doesNotMatch(last, /\$\(|`/, lang);
+    }
+  }
+});
+
+// 웹 페이지의 인라인 스크립트를 실행해 웹 프롬프트 함수를 얻는다.
+async function webScript() {
+  const html = await (await worker.fetch(new Request("https://visibility.example/"), {}, {})).text();
+  const element = () => ({
+    innerHTML: "", textContent: "", value: "", checked: false,
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, getAttribute: () => "", setAttribute() {},
+  });
+  const elements = new Map();
+  const context = vm.createContext({
+    URL, URLSearchParams,
+    location: { search: "", origin: "https://visibility.example" },
+    navigator: { languages: ["en"] },
+    localStorage: { getItem: () => null, setItem() {} },
+    history: { replaceState() {} },
+    document: {
+      documentElement: {},
+      getElementById: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
+      querySelectorAll: () => [],
+    },
+  });
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], context);
+  return context;
+}
+
+const noLlms = { llmsTxt: { status: 404 }, llmsFullTxt: { status: 404 } };
+const hasLlms = { llmsTxt: { status: 200, contentType: "text/markdown", body: "# Docs\n" }, llmsFullTxt: { status: 404 } };
+
+test("the extension prompt adds the same conditional lines as the web prompt in all five languages", async () => {
+  const web = await webScript();
+  for (const verdictMeta of [[{ name: "googlebot", content: "noindex" }], []]) {
+    // DOM만 보는 현재 탭은 지시가 없으면 미확인이므로, 선택 URL 결과처럼 판정값을 지정해 두 경우를 확인한다.
+    const base = audit({ ...noLlms, metaTags: verdictMeta, robots: blocking("Googlebot", "OAI-SearchBot", "ChatGPT-User", "GPTBot", "Twitterbot") }, "en", { intent: "exclude" });
+    const verdict = verdictMeta.length ? "intended-partial" : "intended-but-open";
+    const report = { ...base, indexing: { ...base.indexing, verdict } };
+    const quiet = { ...report, llms: [{ present: true }], crawlerMatrix: [], indexing: { ...report.indexing, verdict: "intended-exclusion" } };
+    for (const lang of SUPPORTED_LANGS) {
+      const without = buildExtensionPrompt(quiet, {}, lang).split("\n");
+      const added = buildExtensionPrompt(report, {}, lang).split("\n").filter((line) => !without.includes(line));
+      assert.equal(added.length, 3, `${lang} ${verdict}`);
+      assert.ok(added[0].endsWith(INDEX_TITLES[lang][verdict]), lang);
+      // Applebot은 전용 규칙이 없으면 Googlebot 규칙을 따른다.
+      assert.match(added[1], /Googlebot, Applebot, OAI-SearchBot, ChatGPT-User$/, lang);
+      assert.match(added[2], /\/llms\.txt/, lang);
+      const expected = web.buildAiPrompt(plain({ ...report, finalUrl: report.url }), lang).split("\n");
+      for (const line of added) assert.ok(expected.includes(line), `${lang}: ${line}`);
+    }
+  }
+});
+
+test("blocked bot review covers search, AI search and user-request bots, and yields to toggles", () => {
+  const report = audit({ ...hasLlms, robots: blocking("Yeti", "Claude-User", "MistralAI-Index", "Google-Extended", "GPTBot", "TelegramBot") });
+  const review = (overrides, source = report) => buildExtensionPrompt(source, overrides, "en").split("\n").filter((line) => line.startsWith("- Review robots.txt"));
+  assert.deepEqual(review({}), ["- Review robots.txt: these search, AI search and AI user-request bots are blocked: Yeti, Claude-User, MistralAI-Index"]);
+  assert.deepEqual(review({ GPTBot: true }), []);
+  // 원래 상태와 같은 값은 변경이 아니다.
+  assert.equal(review({ GPTBot: false }).length, 1);
+  assert.deepEqual(review({}, audit({ robots: blocking("GPTBot", "TelegramBot", "Google-Extended") })), []);
+  assert.deepEqual(review({}, audit({ robots: { status: 503 } })), []);
+  assert.doesNotMatch(buildExtensionPrompt(report, {}, "en"), /Optional: add \/llms\.txt|not fully applied/);
+  assert.match(buildExtensionPrompt(audit(noLlms), {}, "en"), /Optional: add \/llms\.txt/);
+});
+
+test("index titles exist for the same verdicts in all five languages", () => {
+  assert.deepEqual(Object.keys(INDEX_TITLES).sort(), [...SUPPORTED_LANGS].sort());
+  for (const lang of SUPPORTED_LANGS) {
+    assert.deepEqual(Object.keys(INDEX_TITLES[lang]).sort(), Object.keys(INDEX_TITLES.en).sort(), lang);
+    assert.ok(Object.values(INDEX_TITLES[lang]).every((title) => title.length > 0), lang);
+  }
+});
+
+// 팝업 스크립트를 최소한의 가짜 DOM과 chrome API로 실행한다.
+async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapshot = {} } = {}) {
+  const element = () => ({
+    innerHTML: "", textContent: "", value: "", href: "", listeners: {}, classList: { add() {}, remove() {} },
+    addEventListener(type, listener) { this.listeners[type] = listener; },
+  });
+  const elements = new Map();
+  const page = { grid: null, inputs: [], focused: null, activeElement: null };
+  const app = element();
+  let markup = "";
+  Object.defineProperty(app, "innerHTML", {
+    get: () => markup,
+    set(value) {
+      markup = value;
+      page.grid = value.includes('class="bot-grid"') ? { scrollTop: 0 } : null;
+      page.inputs = [...value.matchAll(/<input type="checkbox" data-bot="([^"]+)" aria-label="[^"]+"( checked)? \/>/g)].map(([, agent, checked]) => ({
+        ...element(), checked: Boolean(checked), getAttribute: () => agent, focus() { page.focused = this; },
+      }));
+    },
+  });
+  elements.set("app", app);
+  const context = vm.createContext({
+    ...evaluator, URL, AbortSignal, setTimeout,
+    navigator: { languages },
+    localStorage: { getItem: () => null, setItem() {} },
+    fetch: async () => ({ ok: false }),
+    chrome: {
+      runtime: { getManifest: () => ({ version: "1.0.0" }) },
+      tabs: { query: async () => [{ id: 1, url: tabUrl }] },
+      scripting: { executeScript: async () => [{ result: { url: tabUrl, selectedText: "", title: "Popup fixture page", meta: {}, robots: { status: 200, body: "User-agent: *\nAllow: /\n" }, ...snapshot } }] },
+    },
+    document: {
+      getElementById: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
+      querySelector: (selector) => (selector === ".bot-grid" ? page.grid : null),
+      querySelectorAll: (selector) => (selector === "[data-bot]" ? page.inputs : []),
+      get activeElement() { return page.activeElement; },
+    },
+  });
+  vm.runInContext(popupSource.replace(/^import [^\n]*\n/gm, ""), context);
+  await new Promise((resolve) => setImmediate(resolve));
+  return { app, page, byId: (id) => context.document.getElementById(id) };
+}
+
+const importLabels = {
+  en: "Import data & compare reports ↗", ko: "자료 가져오기·보고서 비교 ↗", ja: "データ取り込み・レポート比較 ↗",
+  es: "Importar datos y comparar informes ↗", zh: "导入数据与对比报告 ↗",
+};
+
+test("the popup links to the import page in the selected language, even when the tab cannot be audited", async () => {
+  // 점검 결과를 다시 그려도 사라지지 않도록 링크는 #app 밖에 둔다.
+  const link = popupHtml.indexOf('id="import-link"');
+  assert.ok(link > 0 && link < popupHtml.indexOf('<main id="app">'));
+  assert.match(popupHtml, /<a id="import-link"[^>]*href="import\.html\?lang=en" target="_blank" rel="noopener">/);
+
+  const { byId } = await openPopup();
+  assert.deepEqual([byId("import-link").textContent, byId("import-link").href], [importLabels.en, "import.html?lang=en"]);
+  for (const lang of SUPPORTED_LANGS) {
+    await byId("lang-select").listeners.change({ target: { value: lang } });
+    assert.deepEqual([byId("import-link").textContent, byId("import-link").href], [importLabels[lang], `import.html?lang=${lang}`]);
+  }
+  const blank = await openPopup({ tabUrl: "chrome://newtab/", languages: ["ja-JP"] });
+  assert.equal(blank.app.innerHTML, "");
+  assert.deepEqual([blank.byId("import-link").textContent, blank.byId("import-link").href], [importLabels.ja, "import.html?lang=ja"]);
+});
+
+test("the popup lists every crawler toggle in a scrolling list and keeps the position and focus", async () => {
+  assert.match(popupHtml, /\.bot-grid \{[^}]*max-height: \d+px; overflow-y: auto;/);
+  const { app, page } = await openPopup();
+  assert.deepEqual(page.inputs.map((input) => input.getAttribute()), CRAWLERS.map((bot) => bot.agent));
+  const target = page.inputs.at(-1);
+  page.grid.scrollTop = 180;
+  page.activeElement = target;
+  target.checked = false;
+  const before = page.grid;
+  target.listeners.change();
+  assert.notEqual(page.grid, before);
+  assert.equal(page.grid.scrollTop, 180);
+  assert.equal(page.focused, page.inputs.at(-1));
+  assert.equal(page.inputs.at(-1).checked, false);
+  assert.match(app.innerHTML, /User-agent: LinkedInBot\nDisallow: \//);
+});
+
+test("the popup banner uses the shared index titles", async () => {
+  const { app, byId } = await openPopup({ snapshot: { metaTags: [{ name: "googlebot", content: "noindex" }] } });
+  await byId("exclude-intent").listeners.change({ target: { checked: true } });
+  assert.ok(app.innerHTML.includes(`<strong>${INDEX_TITLES.en["intended-partial"]}</strong>`));
+});

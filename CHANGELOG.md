@@ -1,6 +1,17 @@
 # 변경 이력
 
-## 미출시
+## 1.3.0 (2026-12-02)
+
+### 채널 일치(CLI·MCP·웹·확장)
+
+- `AGENTS.md`에 기능 변경은 네 채널에 같은 PR에서 반영한다는 규칙을 추가했습니다. 채널별 범위와 제한은 `docs/channel-parity.md`에 기록합니다.
+- MCP `build_report`: CLI 설정과 같은 항목과 파일 내용으로 `report.json`을 만듭니다. `audit_url`의 페이지 한도는 `audit_site`와 같습니다.
+- 웹(`/import/`)과 확장의 가져오기 화면: Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변·유입 자료로 보고서를 만들고 `report.json` 두 개를 비교합니다. 파일은 브라우저에서만 처리합니다.
+- 모든 채널이 같은 크롤러 28종과 차단 수준을 사용합니다(웹·확장에서 Googlebot 등의 차단은 FAIL). robots.txt는 500KiB까지 읽습니다.
+- 복사하는 확인 명령의 URL을 따옴표로 감싸 셸이 URL의 문자를 명령으로 실행하지 않도록 고쳤습니다.
+- CLI: 다른 출처로 리다이렉트되는 robots.txt를 따라 읽고, `--crawl`은 429를 제외한 4xx를 robots.txt 없음으로 처리합니다. 확인할 수 없는 페이지의 제외 의도는 INFO입니다. `--expect-excluded`를 지정해도 함께 발견한 다른 페이지는 색인 대상으로 점검합니다.
+- 웹: 2MiB를 넘어 잘린 페이지는 "없음" 항목을 미확인으로 표시합니다. 확장: robots.txt와 llms.txt를 페이지 출처에서 읽습니다.
+- `compare` 결과에 비교하지 않은 입력(`notCompared`)을 표시합니다. 사이트 점검 규칙 버전은 3입니다.
 
 ### 판정 변경(기존 결과가 달라질 수 있음)
 

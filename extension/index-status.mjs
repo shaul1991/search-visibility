@@ -89,8 +89,9 @@ export function normalizeIntent(intent) {
 /**
  * state: blocked(모든 로봇) · partial(특정 봇) · scope-unverified(대상 구분 불가) · open(지시 없음) · unverified(확인 불가)
  * verdict: 색인 목표와 state를 합친 상단 상태
+ * bodyComplete: false면 본문 일부만 읽었다. 찾은 지시는 그대로 판정하지만 "지시 없음"은 확정하지 않는다.
  */
-export function indexingStatus({ rules, intent = "unspecified", headersObserved = true, httpStatus = null, now = Date.now() }) {
+export function indexingStatus({ rules, intent = "unspecified", headersObserved = true, httpStatus = null, bodyComplete = true, now = Date.now() }) {
   const goal = normalizeIntent(intent);
   // 같은 원문에서 온 같은 대상·종류의 지시는 근거 하나로 합친다. 지난 날짜가 여러 개여도 한 건이다.
   const seen = new Map();
@@ -108,14 +109,17 @@ export function indexingStatus({ rules, intent = "unspecified", headersObserved 
   const state = blocks.some((block) => block.scope === "robots") ? "blocked"
     : blocks.some((block) => block.ambiguous) ? "scope-unverified"
       : blocks.length ? "partial"
-        : httpError || !headersObserved ? "unverified" : "open";
+        : httpError || !headersObserved || !bodyComplete ? "unverified" : "open";
   let verdict;
   if (state === "unverified" || state === "scope-unverified") verdict = state;
   else if (goal === "exclude") verdict = { blocked: "intended-exclusion", partial: "intended-partial", open: "intended-but-open" }[state];
   else if (state === "open") verdict = "open";
   else verdict = goal === "index" ? "unintended-block" : "confirm-block";
   const listed = listedBlocks(blocks);
-  return { intent: goal, state, verdict, headersObserved, httpStatus, blocks: listed, ...(listed.length < blocks.length && { omitted: blocks.length - listed.length }) };
+  return {
+    intent: goal, state, verdict, headersObserved, httpStatus, ...(!bodyComplete && { bodyComplete: false }),
+    blocks: listed, ...(listed.length < blocks.length && { omitted: blocks.length - listed.length }),
+  };
 }
 
 const SEARCH_AGENTS = {
@@ -156,7 +160,9 @@ export function describeIndexing(status, locale) {
     "scope-unverified": pick(locale, "색인 제외 지시의 대상 범위 미확인 — 합쳐진 X-Robots-Tag 헤더라 특정 봇 전용인지 모든 로봇 대상인지 구분할 수 없습니다", "Exclusion scope is unverified — merged X-Robots-Tag headers do not show whether it applies to one bot or to all"),
     unverified: status.httpStatus !== null && (status.httpStatus < 200 || status.httpStatus >= 300)
       ? pick(locale, `색인 지시 미확인 — 페이지가 HTTP ${status.httpStatus}를 반환했습니다`, `Indexing directives unverified — the page returned HTTP ${status.httpStatus}`)
-      : pick(locale, "색인 지시 일부 미확인 — HTTP 응답 헤더를 관측하지 않았습니다", "Indexing directives partly unverified — HTTP response headers were not observed"),
+      : status.bodyComplete === false
+        ? pick(locale, "색인 지시 미확인 — 페이지가 잘려 읽은 범위에서는 제외 지시를 찾지 못했습니다", "Indexing directives unverified — the page was truncated and no exclusion directive was found in the part that was read")
+        : pick(locale, "색인 지시 일부 미확인 — HTTP 응답 헤더를 관측하지 않았습니다", "Indexing directives partly unverified — HTTP response headers were not observed"),
   };
   // 특정 봇에만 적용되는 지시는 대상 봇을 제목에 밝힌다.
   if (status.state === "partial") {
@@ -169,6 +175,7 @@ export function describeIndexing(status, locale) {
   if (status.omitted) notes.push(pick(locale, `색인 제외 근거가 많아 ${status.omitted}건은 목록에서 생략했습니다.`, `${status.omitted} more exclusion directives are not listed.`));
   if (status.intent === "exclude") notes.push(pick(locale, "이 페이지는 검색 제외를 의도한 페이지로 지정했습니다.", "This page is marked as intentionally excluded from search."));
   if (!status.headersObserved) notes.push(pick(locale, "X-Robots-Tag 헤더는 미관측입니다.", "The X-Robots-Tag header was not observed."));
+  if (status.bodyComplete === false) notes.push(pick(locale, "본문의 앞부분만 읽어, 읽지 않은 부분의 robots 메타는 확인하지 않았습니다.", "Only the first part of the page was read, so robots meta tags in the rest were not checked."));
   notes.push(pick(locale, "지시자 관측 결과이며 검색엔진의 실제 색인 상태는 각 콘솔에서 확인하세요.", "This reports observed directives. Check actual index status in each engine console."));
   return { title: titles[status.verdict], note: notes.join(" ") };
 }

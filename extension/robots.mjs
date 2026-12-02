@@ -1,6 +1,66 @@
 // robots.txt 판정 — CLI·웹·확장이 같은 입력에 같은 결과를 내도록 의존성 없이 작성한다.
 // 브라우저 확장은 이 파일의 사본(extension/robots.mjs)을 읽는다. 수정하면 `npm run sync:extension`.
 
+// 모든 채널이 점검하는 크롤러. level은 차단했을 때의 지적 수준이며 INFO는 문제로 세지 않는다.
+const crawler = (agent, role, level, skill, ko, en, note = "") => ({ agent, role, level, skill, ko, en, note });
+export const CRAWLERS = [
+  crawler("Googlebot", "search", "FAIL", "google-search", "Google 검색", "Google Search", "Brave Search·Applebot도 Googlebot 규칙에 영향받음"),
+  crawler("Yeti", "search", "FAIL", "naver-search", "네이버 검색", "Naver Search"),
+  crawler("Daum", "search", "FAIL", "daum-search", "다음 검색", "Daum Search"),
+  crawler("Bingbot", "search", "FAIL", "other-search-engines", "Bing 검색", "Bing Search", "DuckDuckGo 일반 결과도 대부분 Bing 기반"),
+  crawler("Applebot", "search", "WARN", "other-search-engines", "Apple 검색", "Apple Search", "Safari·Spotlight·Siri"),
+  crawler("DuckDuckBot", "search", "WARN", "other-search-engines", "DuckDuckGo 검색", "DuckDuckGo Search"),
+  crawler("OAI-SearchBot", "ai-search", "WARN", "ai-crawlers", "ChatGPT 검색", "ChatGPT Search", "ChatGPT 검색 답변에서 빠짐"),
+  crawler("ChatGPT-User", "ai-user", "WARN", "ai-crawlers", "ChatGPT 사용자 요청", "ChatGPT User Requests", "ChatGPT 사용자 요청 열람 불가"),
+  crawler("Claude-SearchBot", "ai-search", "WARN", "ai-crawlers", "Claude 검색", "Claude Search", "Claude 검색 품질용 색인에서 빠짐"),
+  crawler("Claude-User", "ai-user", "WARN", "ai-crawlers", "Claude 사용자 요청", "Claude User Requests", "Claude 사용자 요청 열람 불가"),
+  crawler("PerplexityBot", "ai-search", "WARN", "ai-crawlers", "Perplexity 검색", "Perplexity Search", "Perplexity 검색에서 빠짐"),
+  crawler("Perplexity-User", "ai-user", "WARN", "ai-crawlers", "Perplexity 사용자 요청", "Perplexity User Requests", "Perplexity 사용자 요청(대체로 robots 무시)"),
+  crawler("meta-webindexer", "ai-search", "WARN", "ai-crawlers", "Meta AI 검색", "Meta AI Search", "Meta AI 검색 인용에서 빠짐"),
+  crawler("MistralAI-Index", "ai-search", "WARN", "ai-crawlers", "Mistral 검색", "Mistral Search", "Mistral 검색에서 빠짐"),
+  crawler("MistralAI-User", "ai-user", "WARN", "ai-crawlers", "Mistral 사용자 요청", "Mistral User Requests", "Mistral 사용자 요청 열람 불가"),
+  crawler("Google-Extended", "ai-grounding", "WARN", "ai-crawlers", "Gemini 그라운딩·학습", "Gemini Grounding/Training", "Gemini 앱·Vertex AI의 Google 검색 그라운딩에서 빠짐(Google 검색 자체엔 영향 없음)"),
+  crawler("GPTBot", "ai-training", "INFO", "ai-crawlers", "OpenAI 학습", "OpenAI Training", "OpenAI 학습 제외"),
+  crawler("ClaudeBot", "ai-training", "INFO", "ai-crawlers", "Anthropic 학습", "Anthropic Training", "Anthropic 학습 제외"),
+  crawler("Applebot-Extended", "ai-training", "INFO", "ai-crawlers", "Apple 학습", "Apple Training", "Apple 생성형 모델 학습 제외"),
+  crawler("meta-externalagent", "ai-training", "INFO", "ai-crawlers", "Meta 학습", "Meta Training", "Meta 학습 제외"),
+  crawler("MistralAI-Training", "ai-training", "INFO", "ai-crawlers", "Mistral 학습", "Mistral Training", "Mistral 학습 제외"),
+  crawler("__usage_ai-training", "ai-training", "INFO", "ai-crawlers", "Microsoft AI 학습", "Microsoft AI Training", "Microsoft AI 학습 제외(2027-02-01부터 반영)"),
+  crawler("TelegramBot", "social", "WARN", "social-preview", "텔레그램 미리보기", "Telegram Preview", "Telegram 링크 미리보기"),
+  crawler("Discordbot", "social", "WARN", "social-preview", "디스코드 임베드", "Discord Embed", "Discord 임베드 미리보기"),
+  crawler("facebookexternalhit", "social", "FAIL", "social-preview", "Threads · Meta 공유", "Threads / Meta Share", "Meta 링크 미리보기"),
+  crawler("Twitterbot", "social", "FAIL", "social-preview", "X (Twitter) 카드", "X / Twitter Card", "X 카드"),
+  crawler("Slackbot-LinkExpanding", "social", "WARN", "social-preview", "Slack 링크 미리보기", "Slack Unfurl", "Slack 링크 미리보기"),
+  crawler("LinkedInBot", "social", "WARN", "social-preview", "LinkedIn 공유", "LinkedIn Share", "LinkedIn 공유 미리보기"),
+];
+
+// 지정한 용도의 봇 중 차단된 봇과 그 지적 수준. INFO 봇(학습용)은 문제로 세지 않는다.
+// privatePage: 색인 대상으로 지정하지 않은 noindex 페이지. User-agent: * 차단은 지적하지 않고 공개 의도 확인 대상으로 따로 돌려준다.
+export function blockedCrawlers(evaluated, roles, { privatePage = false } = {}) {
+  const blocked = evaluated.filter((bot) => roles.includes(bot.role) && bot.level !== "INFO" && bot.decision === "blocked");
+  const counted = privatePage ? blocked.filter((bot) => bot.via !== "*") : blocked;
+  return {
+    agents: counted.map((bot) => bot.agent), level: counted.some((bot) => bot.level === "FAIL") ? "FAIL" : counted.length ? "WARN" : null,
+    privateAgents: blocked.filter((bot) => !counted.includes(bot)).map((bot) => bot.agent),
+  };
+}
+
+export function describePrivateAccess(agents, locale) {
+  return pick(locale, `User-agent: * 규칙으로 차단: ${agents.join(", ")}. 페이지에도 noindex가 있어 공개 의도 확인 필요`,
+    `Blocked by the User-agent: * rules: ${agents.join(", ")}. The page also declares noindex. Confirm whether it should be public`);
+}
+
+// Google 문서: robots.txt는 500KiB까지 읽고 그 뒤의 내용은 무시한다. 모든 채널이 같은 범위를 판정한다.
+export const ROBOTS_BYTES = 500 * 1024;
+
+function limitRobots(text) {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= ROBOTS_BYTES) return { text, truncated: false };
+  const head = new TextDecoder().decode(bytes.subarray(0, ROBOTS_BYTES));
+  // 상한에 걸려 잘린 마지막 줄은 규칙으로 읽지 않는다.
+  return { text: head.slice(0, Math.max(head.lastIndexOf("\n"), head.lastIndexOf("\r")) + 1), truncated: true };
+}
+
 // "googlebot/1.2", "googlebot*" 같은 표기는 제품 토큰만 비교한다.
 // 외부 파일의 긴 줄에도 선형 시간으로 처리하도록 문자열 연산을 쓴다.
 function agentToken(value) {
@@ -122,13 +182,15 @@ export function robotsFetchState({ status = null, errorKind = null } = {}) {
   return "redirect";
 }
 
-export function readRobots({ url = null, status = null, body = "", contentType = "", error = null, errorKind = null } = {}) {
+export function readRobots({ url = null, status = null, body = "", contentType = "", error = null, errorKind = null, truncated = false } = {}) {
   const state = robotsFetchState({ status, errorKind });
-  const parsed = state === "read" ? parseRobots(body) : { groups: [], sitemaps: [] };
+  const limited = state === "read" ? limitRobots(String(body ?? "")) : { text: "", truncated: false };
+  const parsed = state === "read" ? parseRobots(limited.text) : { groups: [], sitemaps: [] };
   return {
     fetch: {
       url, status: status || null, state, error: error || null,
       html: state === "read" && /text\/html/i.test(contentType),
+      ...(state === "read" && (truncated || limited.truncated) && { truncated: true }),
     },
     ...parsed,
   };
@@ -164,7 +226,8 @@ export function describeRobotsFetch({ fetch }, locale) {
   const { state, status, error } = fetch;
   const http = status ? `HTTP ${status}` : "";
   switch (state) {
-    case "read": return pick(locale, `${http} · 규칙을 읽음`, `${http} · Rules read`);
+    case "read": return pick(locale, `${http} · 규칙을 읽음`, `${http} · Rules read`) +
+      (fetch.truncated ? pick(locale, " · 500KiB를 넘는 부분은 읽지 않음(Google 문서의 상한, 다른 엔진의 상한은 미확인)", " · Content beyond 500 KiB was not read (Google's documented limit; other engines' limits were not verified)") : "");
     case "no-file": return pick(locale, `${http} · robots.txt 파일 없음`, `${http} · No robots.txt file`);
     case "rate-limited": return pick(locale, `${http} · 요청량 제한으로 규칙을 읽지 못함`, `${http} · Rate limited; rules were not read`);
     case "server-error": return pick(locale, `${http} · 서버 오류로 규칙을 읽지 못함`, `${http} · Server error; rules were not read`);

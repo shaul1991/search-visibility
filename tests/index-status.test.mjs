@@ -104,7 +104,8 @@ test("CLI reports put blocking evidence on the first screen and honor per-page e
   assert.deepEqual(report.site.pages.map((page) => page.indexing.verdict), ["unintended-block", "intended-exclusion", "unverified"]);
   assert.deepEqual(report.site.pages.map((page) => page.indexing.intent), ["index", "exclude", "exclude"]);
   assert.ok(!report.site.pages[1].results.some((row) => row.level === "FAIL" && /noindex/.test(row.detail)));
-  assert.ok(report.site.pages[2].results.some((row) => row.item === "색인 제외 의도" && row.level === "WARN"));
+  // 로컬 파일은 응답 헤더를 관측하지 않으므로 noindex가 없다고 단정하지 않는다.
+  assert.deepEqual(report.site.pages[2].results.filter((row) => row.item === "색인 제외 의도").map((row) => row.level), ["INFO"]);
   assert.ok(report.site.warnings.some((warning) => warning.includes("absent.html")));
   const html = await readFile(join(dir, "report/index.html"), "utf8");
   const firstScreen = html.slice(0, html.indexOf('<dl class="metrics">'));

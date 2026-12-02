@@ -1,30 +1,81 @@
-import { describeCanonical, evaluateCanonical } from "./canonical.mjs";
+import { canonicalDeclarations, describeCanonical, evaluateCanonical } from "./canonical.mjs";
+import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
-import { describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
-import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks } from "./structured-data.mjs";
+import { blockedCrawlers, CRAWLERS, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
+import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 
 export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
 
-export const TRACKED_BOTS = [
-  { agent: "Googlebot", role: "search", ko: "Google 검색", en: "Google Search" },
-  { agent: "Yeti", role: "search", ko: "네이버 검색", en: "Naver Search" },
-  { agent: "Daum", role: "search", ko: "다음 검색", en: "Daum Search" },
-  { agent: "Bingbot", role: "search", ko: "Bing 검색", en: "Bing Search" },
-  { agent: "OAI-SearchBot", role: "ai-search", ko: "ChatGPT 검색", en: "ChatGPT Search" },
-  { agent: "PerplexityBot", role: "ai-search", ko: "Perplexity 검색", en: "Perplexity Search" },
-  { agent: "Claude-SearchBot", role: "ai-search", ko: "Claude 검색", en: "Claude Search" },
-  { agent: "Google-Extended", role: "ai-grounding", ko: "Gemini 그라운딩·학습", en: "Gemini Grounding/Training" },
-  { agent: "GPTBot", role: "ai-training", ko: "OpenAI 학습", en: "OpenAI Training" },
-  { agent: "ClaudeBot", role: "ai-training", ko: "Anthropic 학습", en: "Anthropic Training" },
-  { agent: "TelegramBot", role: "social", ko: "텔레그램 미리보기", en: "Telegram Preview" },
-  { agent: "Discordbot", role: "social", ko: "디스코드 임베드", en: "Discord Embed" },
-  { agent: "facebookexternalhit", role: "social", ko: "Threads · Meta 공유", en: "Threads / Meta Share" },
-  { agent: "Twitterbot", role: "social", ko: "X (Twitter) 카드", en: "X / Twitter Card" },
-  { agent: "Slackbot-LinkExpanding", role: "social", ko: "Slack 링크 미리보기", en: "Slack Unfurl" },
-  { agent: "LinkedInBot", role: "social", ko: "LinkedIn 공유", en: "LinkedIn Share" },
-];
+// 웹 체크리스트·CLI와 같은 크롤러 표(robots.mjs의 CRAWLERS)를 용도별로 묶어 판정한다.
+const SEARCH_ROLES = ["search", "ai-search", "ai-user", "ai-grounding"];
+// AI 수정 프롬프트에서 허용 여부 검토를 요청하는 용도
+const REVIEW_ROLES = ["search", "ai-search", "ai-user"];
+
+// 색인 상태 제목. 팝업 상단 배너와 AI 수정 프롬프트가 함께 쓴다.
+export const INDEX_TITLES = {
+  en: {
+    "truncated": "Indexing directives unverified: the page was truncated and no exclusion directive was found in the part that was read",
+    "scope-unverified": "Exclusion scope unverified: merged headers do not show whether it applies to one bot or to all",
+    "partial-block": "Indexing blocked for some bots: those bots exclude this page",
+    "unintended-block": "Indexing blocked: a page meant for search is excluded",
+    "confirm-block": "Exclusion directive found: confirm it is intended",
+    "intended-exclusion": "Intentionally excluded from search",
+    "intended-partial": "Only some bots are excluded: other engines may index this page",
+    "intended-but-open": "Intended exclusion is missing: no noindex was found",
+    "open": "No exclusion directive found",
+    "unverified": "Indexing directives partly unverified",
+  },
+  ko: {
+    "truncated": "색인 지시 미확인: 페이지가 잘려 읽은 범위에서는 제외 지시를 찾지 못했습니다",
+    "scope-unverified": "색인 제외 지시의 대상 범위 미확인: 합쳐진 헤더라 특정 봇 전용인지 모든 로봇 대상인지 구분할 수 없습니다",
+    "partial-block": "일부 봇 색인 차단: 대상 봇은 이 페이지를 색인에서 제외합니다",
+    "unintended-block": "색인 차단: 색인 대상 페이지가 검색에서 제외됩니다",
+    "confirm-block": "색인 제외 지시 감지: 의도한 제외인지 확인하세요",
+    "intended-exclusion": "의도한 색인 제외",
+    "intended-partial": "일부 봇만 제외됨: 다른 검색엔진은 색인할 수 있습니다",
+    "intended-but-open": "의도한 제외가 적용되지 않음: noindex를 찾지 못했습니다",
+    "open": "색인 제외 지시 없음",
+    "unverified": "색인 지시 일부 미확인",
+  },
+  ja: {
+    "truncated": "インデックス指示は未確認: ページが途中で切れ、読み取った範囲では除外指示が見つかりませんでした",
+    "scope-unverified": "除外指示の対象範囲が未確認: ヘッダーが結合されており、特定のボット向けか全ロボット向けか判別できません",
+    "partial-block": "一部のボットでインデックス拒否: 対象ボットはこのページを除外します",
+    "unintended-block": "インデックス拒否: 検索対象のページが除外されています",
+    "confirm-block": "除外指示を検出: 意図した除外か確認してください",
+    "intended-exclusion": "意図どおり検索から除外",
+    "intended-partial": "一部のボットのみ除外: 他の検索エンジンはインデックスできます",
+    "intended-but-open": "除外が適用されていません: noindex が見つかりません",
+    "open": "除外指示なし",
+    "unverified": "インデックス指示は一部未確認",
+  },
+  es: {
+    "truncated": "Directivas de indexación sin verificar: la página se truncó y no se encontró ninguna exclusión en la parte leída",
+    "scope-unverified": "Alcance de la exclusión sin verificar: las cabeceras combinadas no indican si afecta a un bot o a todos",
+    "partial-block": "Indexación bloqueada para algunos bots: esos bots excluyen esta página",
+    "unintended-block": "Indexación bloqueada: una página que debe aparecer está excluida",
+    "confirm-block": "Directiva de exclusión detectada: confirma que es intencionada",
+    "intended-exclusion": "Excluida de la búsqueda a propósito",
+    "intended-partial": "Solo se excluyen algunos bots: otros motores pueden indexarla",
+    "intended-but-open": "Falta la exclusión prevista: no se encontró noindex",
+    "open": "Sin directivas de exclusión",
+    "unverified": "Directivas de indexación parcialmente sin verificar",
+  },
+  zh: {
+    "truncated": "索引指令未确认：页面被截断，在已读取部分中未发现排除指令",
+    "scope-unverified": "排除指令的适用范围未确认：响应头已合并，无法区分仅针对某个爬虫还是所有爬虫",
+    "partial-block": "部分爬虫被阻止索引：这些爬虫会排除此页面",
+    "unintended-block": "索引被阻止：应被收录的页面已被排除",
+    "confirm-block": "检测到排除指令：请确认是否有意为之",
+    "intended-exclusion": "已按意图从搜索中排除",
+    "intended-partial": "仅排除了部分爬虫：其他搜索引擎仍可能收录",
+    "intended-but-open": "预期的排除未生效：未发现 noindex",
+    "open": "未发现排除指令",
+    "unverified": "索引指令部分未确认",
+  },
+};
 
 function inspectLlms(path, res, isKo) {
   if (!res || !res.status) {
@@ -143,9 +194,10 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
     errorKind: response.status ? null : response.errorKind || "network",
   });
   const robotsPath = robotsPathFor(snapshot.url);
-  const evaluated = TRACKED_BOTS.map((bot) => ({
+  const evaluated = CRAWLERS.map((bot) => ({
     agent: bot.agent,
     role: bot.role,
+    level: bot.level,
     label: isKo ? bot.ko : bot.en,
     ...evaluateRobots(robots, bot.agent, robotsPath),
   }));
@@ -190,8 +242,11 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
   const scope = isKo ? "확인 범위: 현재 탭 DOM. HTTP Link 헤더·사이트맵·상대 페이지는 미관측" : "Scope: current tab DOM. HTTP Link header, sitemaps and counterpart pages not observed";
   const pageUrl = comparableUrl(snapshot.url);
   const declarations = pageDeclarations({ html: snapshot.alternates ?? [], page: pageUrl });
-  const canonicals = canonical.target ? [comparableUrl(canonical.target)] : [];
-  const [hreflangFindings] = analyzeHreflang([{ url: pageUrl, requested: pageUrl, status: 200, declarations, canonicals }], { singlePage: true });
+  // 웹 감사와 같이 선언한 canonical을 모두 넘겨, 대표 URL이 충돌해도 다른 언어를 가리키면 지적한다.
+  const declared = canonicalDeclarations({ canonicalLinks: links, baseHref: snapshot.baseHref ?? snapshot.baseUrl ?? null }, snapshot.url);
+  const canonicals = [...new Set([...declared.html, ...declared.header].map((entry) => entry.url && comparableUrl(entry.url)).filter(Boolean))];
+  const noindex = indexing.blocks.some((block) => block.scope === "robots" || block.scope === "googlebot");
+  const [hreflangFindings] = analyzeHreflang([{ url: pageUrl, requested: pageUrl, status: 200, noindex, declarations, canonicals }], { singlePage: true });
   if (declarations.length) {
     const clean = !hreflangFindings.some((finding) => finding.level !== "INFO");
     push("indexing", clean ? "PASS" : "INFO", "hreflang", `${summarizeDeclarations(declarations, locale)} · ${scope}`);
@@ -199,7 +254,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
   } else if (snapshot.hreflangs?.length) {
     push("indexing", "INFO", "hreflang", `${snapshot.hreflangs.length} (${snapshot.hreflangs.slice(0, 6).join(", ")}) · ${scope}`);
   } else {
-    push("indexing", "INFO", "hreflang", `${isKo ? "선언 없음 (단일 언어 사이트면 정상)" : "None declared (ok for single-language sites)"} · ${scope}`);
+    push("indexing", "INFO", "hreflang", `${isKo ? "DOM <head>에서 hreflang 선언을 찾지 못함" : "No hreflang declarations found in the DOM <head>"} · ${scope}`);
   }
 
   // 3. robots.txt & Crawlers
@@ -220,14 +275,27 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
       `${describeRobotsFetch(robots, locale)} · ${inspected} · ${isKo ? "봇의 허용·차단 여부 미확인. 이전 캐시와 실제 봇의 접근은 미관측" : "Bot access is unverified. Cached copies and actual bot access were not observed"} · ${handling}`);
   }
 
-  const blocked = evaluated.filter((bot) => (bot.role === "search" || bot.role === "ai-search") && bot.decision === "blocked");
-  if (blocked.length) {
-    push("crawlers", "WARN", isKo ? "검색·AI 검색 크롤러" : "Search & AI search crawlers", `${isKo ? "차단된 봇" : "Blocked bots"}: ${blocked.map((bot) => bot.agent).join(", ")}`);
-  }
-  const blockedSocial = evaluated.filter((bot) => bot.role === "social" && bot.decision === "blocked");
-  if (blockedSocial.length) {
-    push("social", "WARN", isKo ? "SNS·메신저 크롤러" : "Social & messenger crawlers", `${isKo ? "차단된 봇" : "Blocked bots"}: ${blockedSocial.map((bot) => bot.agent).join(", ")}`);
-  }
+  // 차단 수준은 공용 표를 따른다. 학습용(INFO) 봇의 차단은 문제로 세지 않는다.
+  // CLI·웹과 같이 색인 대상이 아닌 noindex 페이지의 * 차단은 공개 의도 확인으로 안내한다.
+  const privatePage = goal !== "index" && indexing.blocks.some((block) => block.scope === "robots");
+  const botAccess = (category, roles, label, allowedText) => {
+    const blocked = blockedCrawlers(evaluated, roles, { privatePage });
+    if (blocked.level) {
+      push(category, blocked.level, label, `${isKo ? "차단된 봇" : "Blocked bots"}: ${blocked.agents.join(", ")} (${inspected})`);
+    } else if (blocked.privateAgents.length) {
+      push(category, "INFO", label, `${describePrivateAccess(blocked.privateAgents, locale)} (${inspected})`);
+    } else if (evaluated.some((bot) => roles.includes(bot.role) && bot.decision === "unknown")) {
+      push(category, "INFO", label, isKo ? "미확인 — robots.txt 규칙을 읽지 못해 허용 여부를 판정하지 않았습니다" : "Unverified — robots.txt rules were not read, so access was not judged");
+    } else {
+      push(category, "PASS", label, state === "no-file"
+        ? `${allowedText} · ${isKo ? "robots.txt가 없어 제한 규칙 없음" : "No restriction rules because robots.txt is missing"} (HTTP ${robots.fetch.status})`
+        : allowedText);
+    }
+  };
+  botAccess("crawlers", SEARCH_ROLES, isKo ? "검색·AI 검색 크롤러" : "Search & AI search crawlers",
+    isKo ? "점검한 검색·AI 검색·AI 사용자 요청·AI 그라운딩 봇이 모두 허용되어 있습니다" : "Checked search, AI search, AI user-request and AI grounding bots are allowed");
+  botAccess("social", ["social"], isKo ? "SNS·메신저 크롤러" : "Social & messenger crawlers",
+    isKo ? "텔레그램·디스코드·Threads·X·Slack·LinkedIn 미리보기 봇 허용" : "Telegram, Discord, Threads, X, Slack, and LinkedIn preview bots allowed");
   push("access", "INFO", isKo ? "HTTP 상태·응답 헤더" : "HTTP status & headers", isKo ? "미관측 — 현재 탭은 DOM만 확인합니다. 선택 URL 또는 웹 감사를 사용하세요" : "Not observed. The current tab audit reads the DOM only; audit the URL on the web to check them");
 
   // 4. llms.txt
@@ -281,13 +349,11 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
   // 6. JSON-LD
   const jsonLdBlocks = snapshot.jsonLd || [];
   const structuredData = analyzeJsonLd(jsonLdBlocks);
-  if (jsonLdBlocks.length === 0) {
-    push("structuredData", "WARN", "JSON-LD", isKo ? "JSON-LD 구조화 데이터 없음" : "No JSON-LD structured data");
-  }
   for (const block of structuredData.blocks) {
     push("structuredData", block.level, `JSON-LD #${block.index}`, describeBlockResult(block, locale));
   }
   if (structuredData.omittedBlocks) push("structuredData", "INFO", "JSON-LD", describeOmittedBlocks(structuredData.omittedBlocks, locale));
+  for (const finding of pageFindings(structuredData, jsonLdBlocks.length, locale)) push("structuredData", finding.level, finding.item, finding.detail);
 
   const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
   for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;
@@ -328,15 +394,16 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
     }
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
-  const cliLang = lang === "ko" ? "ko" : "en";
-  const excludeFlag = report.indexing?.intent === "exclude" ? " --expect-excluded" : "";
-  const verifyCmd = `npx search-visibility ${report.url} --crawl --max-pages 40 --fail-on-findings${excludeFlag} --lang ${cliLang}`;
+  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude");
+  const blockedBots = blockedCrawlers(report.crawlerMatrix ?? [], REVIEW_ROLES).agents;
+  const missingLlms = (report.llms ?? []).every((entry) => !entry.present);
 
   const P = {
     en: {
       ambiguous: "(scope unverified: merged headers, so it may apply to all robots)",
       evidence: "Indexing exclusion evidence: ",
       excluded: "This page is intentionally excluded from search. Keep existing exclusion directives. If no noindex for all robots is present or it could not be observed, add it or confirm it in the response headers. The verification below should report no exclusion-intent warning (--fail-on-findings does not fail on warnings).",
+      partial: "Intended exclusion is not fully applied: ",
       unverified: "robots.txt could not be read, so crawler access is unverified. Do not change robots.txt allow/block rules based on this; make robots.txt readable first and re-audit. State: ",
       headers: "HTTP status and response headers were not observed in the current tab audit.",
       intro: `Audit and improve search & AI visibility for ${report.url} (score: ${report.score}/100, FAIL ${report.counts.FAIL}, WARN ${report.counts.WARN}).`,
@@ -346,11 +413,14 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       fix: "Fix these detected issues in the codebase:",
       clean: "Single-page checks passed with 0 FAIL/WARN. Run a deeper site-wide audit:",
       after: "After edits, re-verify with:",
+      bots: "- Review robots.txt: these search, AI search and AI user-request bots are blocked: ",
+      llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
     },
     ko: {
       ambiguous: "(대상 범위 미확인: 합쳐진 헤더라 모든 로봇 대상일 수 있음)",
       evidence: "색인 제외 근거: ",
       excluded: "이 페이지는 의도적으로 검색에서 제외한 페이지야. 기존 제외 지시는 유지해. 모든 로봇 대상 noindex가 없거나 관측되지 않았으면 추가하거나 응답 헤더로 확인해. 아래 재검증에서 색인 제외 의도 경고가 없어야 해(--fail-on-findings는 경고로 실패하지 않아).",
+      partial: "의도한 색인 제외가 완전히 적용되지 않았어: ",
       unverified: "robots.txt를 읽지 못해 크롤러 허용 여부가 미확인이야. 이 결과를 근거로 robots.txt의 허용·차단 규칙을 바꾸지 말고, robots.txt가 읽히도록 먼저 확인한 뒤 다시 점검해. 상태: ",
       headers: "현재 탭 점검에서는 HTTP 상태 코드와 응답 헤더를 관측하지 않았어.",
       intro: `${report.url} 페이지의 검색·AI 가시성을 개선해 줘 (점수: ${report.score}/100, FAIL ${report.counts.FAIL}건, WARN ${report.counts.WARN}건).`,
@@ -360,11 +430,14 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       fix: "발견된 문제를 코드베이스에서 수정해 줘:",
       clean: "단일 페이지 진단은 FAIL/WARN 0건으로 통과했어. 전체 사이트를 더 깊게 점검해 줘:",
       after: "수정 후 아래 명령으로 재검증해 줘:",
+      bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색·AI 사용자 요청 봇의 허용 여부를 검토해 줘: ",
+      llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
     },
     ja: {
       ambiguous: "（対象範囲は未確認: 結合されたヘッダーのため全ロボット向けの可能性があります）",
       evidence: "インデックス除外の根拠: ",
       excluded: "このページは意図的に検索から除外しています。既存の除外指示は維持してください。全ロボット向けの noindex がない、または観測できなかった場合は追加するか、応答ヘッダーで確認してください。下の再検証で除外意図の警告が出ないことを確認してください（--fail-on-findings は警告では失敗しません）。",
+      partial: "意図した除外が完全には適用されていません: ",
       unverified: "robots.txt を読み取れなかったため、クローラーの許可状況は未確認です。この結果を根拠に robots.txt の許可・ブロック規則を変更せず、まず robots.txt を読み取れる状態にして再診断してください。状態: ",
       headers: "現在のタブの診断では HTTP ステータスと応答ヘッダーを観測していません。",
       intro: `${report.url} の検索・AI可視性を改善してください（スコア: ${report.score}/100、FAIL ${report.counts.FAIL}、WARN ${report.counts.WARN}）。`,
@@ -374,11 +447,14 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       fix: "検出された問題をコードベースで修正してください:",
       clean: "単一ページ診断は FAIL/WARN 0件でした。サイト全体を監査してください:",
       after: "修正後、次のコマンドで再検証してください:",
+      bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索・AIユーザーリクエストのボット: ",
+      llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
     },
     es: {
       ambiguous: "(alcance sin verificar: cabeceras combinadas; puede afectar a todos los robots)",
       evidence: "Evidencia de exclusión de indexación: ",
       excluded: "Esta página está excluida de la búsqueda a propósito. Conserva las directivas de exclusión existentes. Si no hay un noindex para todos los robots o no se pudo observar, añádelo o confírmalo en las cabeceras de respuesta. La verificación siguiente no debe mostrar avisos sobre la intención de exclusión (--fail-on-findings no falla por avisos).",
+      partial: "La exclusión prevista no se aplica por completo: ",
       unverified: "No se pudo leer robots.txt, así que el acceso de los rastreadores está sin verificar. No cambies reglas de permitir/bloquear en robots.txt por este resultado; primero haz que robots.txt se pueda leer y vuelve a auditar. Estado: ",
       headers: "La auditoría de la pestaña actual no observó el estado HTTP ni las cabeceras de respuesta.",
       intro: `Mejora la visibilidad en búsqueda e IA de ${report.url} (puntuación: ${report.score}/100, FAIL ${report.counts.FAIL}, WARN ${report.counts.WARN}).`,
@@ -388,11 +464,14 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       fix: "Corrige estos problemas en el repositorio:",
       clean: "La página pasó con 0 FAIL/WARN. Ejecuta una auditoría completa:",
       after: "Tras los cambios, verifica con:",
+      bots: "- Revisa robots.txt: estos bots de búsqueda, búsqueda con IA y solicitudes de usuarios están bloqueados: ",
+      llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
     },
     zh: {
       ambiguous: "（适用范围未确认：响应头已合并，可能适用于所有爬虫）",
       evidence: "索引排除依据: ",
       excluded: "此页面是有意从搜索中排除的。请保留现有的排除指令。如果没有针对所有爬虫的 noindex 或未能观测到，请添加或在响应头中确认。下面的复检不应出现排除意图警告（--fail-on-findings 不会因警告而失败）。",
+      partial: "预期的排除尚未完全生效: ",
       unverified: "无法读取 robots.txt，因此爬虫放行状态未确认。请勿据此修改 robots.txt 的允许/禁止规则；应先让 robots.txt 可以读取，然后重新检测。状态: ",
       headers: "当前标签页检测未观测 HTTP 状态码和响应头。",
       intro: `请优化 ${report.url} 的搜索与 AI 可见性（评分: ${report.score}/100，FAIL ${report.counts.FAIL}，WARN ${report.counts.WARN}）。`,
@@ -402,6 +481,8 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       fix: "请在代码库中修复以下问题:",
       clean: "单页体检已 0 FAIL/WARN 通过，请进行全站深度审计:",
       after: "修改后请运行以下命令复检:",
+      bots: "- 检查 robots.txt：以下搜索、AI 搜索和 AI 用户请求爬虫当前被禁止: ",
+      llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
     },
   };
 
@@ -413,6 +494,9 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
     if (indexing.omitted) lines.push(`${t.evidence}… +${indexing.omitted}`);
   }
   if (indexing?.intent === "exclude") lines.push(t.excluded);
+  if (indexing?.verdict === "intended-partial" || indexing?.verdict === "intended-but-open") {
+    lines.push(t.partial + (INDEX_TITLES[lang] ?? INDEX_TITLES.en)[indexing.verdict]);
+  }
   if (report.crawlerUnverified?.length) {
     const fetched = report.robots?.fetch;
     lines.push(`${t.unverified}${fetched ? `${fetched.state}${fetched.status ? ` (HTTP ${fetched.status})` : ""}` : "unknown"}`);
@@ -436,6 +520,8 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
   } else if (!hasChanges) {
     lines.push(t.clean, "");
   }
+  if (blockedBots.length && !hasChanges) lines.push(t.bots + blockedBots.join(", "));
+  if (missingLlms) lines.push(t.llms);
   lines.push(t.after, verifyCmd);
   return lines.join("\n");
 }

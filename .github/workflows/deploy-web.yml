@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "web/**"
+      # Worker가 번들하는 모듈
       - "skills/seo-orchestrator/scripts/html.mjs"
       - "skills/seo-orchestrator/scripts/indexing.mjs"
       - "skills/seo-orchestrator/scripts/locale.mjs"
@@ -14,6 +15,27 @@ on:
       - "skills/seo-orchestrator/scripts/hreflang.mjs"
       - "skills/seo-orchestrator/scripts/link-header.mjs"
       - "skills/seo-orchestrator/scripts/canonical.mjs"
+      - "skills/seo-orchestrator/scripts/command.mjs"
+      # 정적 페이지 빌드와 가져오기 화면이 읽는 모듈 (scripts/browser-modules.mjs)
+      - "scripts/build-pages.mjs"
+      - "scripts/browser-modules.mjs"
+      - "skills/seo-orchestrator/scripts/cli-entry.mjs"
+      - "skills/seo-orchestrator/scripts/report-input.mjs"
+      - "skills/seo-orchestrator/scripts/observations.mjs"
+      - "skills/seo-orchestrator/scripts/search-performance.mjs"
+      - "skills/seo-orchestrator/scripts/ai-referrals.mjs"
+      - "skills/seo-orchestrator/scripts/scope.mjs"
+      - "skills/seo-orchestrator/scripts/ai-performance.mjs"
+      - "skills/seo-orchestrator/scripts/naver-advisor.mjs"
+      - "skills/seo-orchestrator/scripts/url-inspection.mjs"
+      - "skills/seo-orchestrator/scripts/comparison-pairs.mjs"
+      - "skills/seo-orchestrator/scripts/report-html.mjs"
+      - "skills/seo-orchestrator/scripts/report-sources.mjs"
+      - "skills/seo-orchestrator/scripts/crawl-report.mjs"
+      - "skills/seo-orchestrator/scripts/visibility-report.mjs"
+      - "skills/seo-orchestrator/scripts/visibility-comparison.mjs"
+      - "skills/seo-orchestrator/scripts/browser/locale.mjs"
+      - "skills/seo-orchestrator/scripts/browser/import-app.mjs"
       - "docs/assets/logo.png"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
@@ -60,30 +82,7 @@ jobs:
         with:
           node-version: 24
       - name: Build static checklist for GitHub Pages (search-visibility.js.org)
-        run: |
-          node - <<'EOF'
-          import fs from "node:fs";
-          import worker from "./web/worker.mjs";
-
-          const origin = "https://search-visibility.js.org";
-          const apiBase = "https://search-visibility-web.shaul1991.workers.dev";
-          const homeRes = await worker.fetch(new Request(`${origin}/`), {}, {});
-          let html = await homeRes.text();
-          html = html.replace('fetch("/api/audit?url="', `fetch("${apiBase}/api/audit?url="`);
-
-          const robotsRes = await worker.fetch(new Request(`${origin}/robots.txt`), {}, {});
-          const sitemapRes = await worker.fetch(new Request(`${origin}/sitemap.xml`), {}, {});
-          const llmsRes = await worker.fetch(new Request(`${origin}/llms.txt`), {}, {});
-
-          fs.mkdirSync("gh-pages-dist", { recursive: true });
-          fs.writeFileSync("gh-pages-dist/index.html", html);
-          fs.writeFileSync("gh-pages-dist/CNAME", "search-visibility.js.org\n");
-          fs.writeFileSync("gh-pages-dist/.nojekyll", "");
-          fs.writeFileSync("gh-pages-dist/robots.txt", await robotsRes.text());
-          fs.writeFileSync("gh-pages-dist/sitemap.xml", await sitemapRes.text());
-          fs.writeFileSync("gh-pages-dist/llms.txt", await llmsRes.text());
-          fs.copyFileSync("docs/assets/logo.png", "gh-pages-dist/logo.png");
-          EOF
+        run: node scripts/build-pages.mjs gh-pages-dist
       - name: Push to gh-pages branch
         run: |
           cd gh-pages-dist

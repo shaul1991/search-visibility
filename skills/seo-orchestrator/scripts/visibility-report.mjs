@@ -1,6 +1,5 @@
 import { referralMetric } from "./ai-referrals.mjs";
-import { crawlLines } from "./internal-crawl.mjs";
-import { createHash } from "node:crypto";
+import { crawlLines } from "./crawl-report.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
 import { html, number, rateText, sourceLink } from "./report-html.mjs";
 import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sourceLinks } from "./report-sources.mjs";
@@ -179,7 +178,8 @@ const interactions = `(() => {
   });
 })();`;
 
-const scriptHash = createHash("sha256").update(interactions).digest("base64");
+// 위 스크립트의 SHA-256. 브라우저에서도 보고서를 만들 수 있게 값으로 둔다(시험이 스크립트와 대조한다).
+const scriptHash = "Sa1BUTH3SsdBOuIlTAiTK8kiWvqTaUTYmB7ZxT9Uoqk=";
 
 function findingsList(results) {
   const ranked = [...results].sort((a, b) => (priorities.get(a.level) ?? 4) - (priorities.get(b.level) ?? 4));
@@ -205,15 +205,24 @@ function crawlerDetails(robots) {
     list(t("검색·미리보기 크롤러의 robots.txt 규칙", "Search and preview crawler rules in robots.txt"), robots.otherCrawlers);
 }
 
-const flagged = (indexing) => Boolean(indexing) && !["open", "unverified"].includes(indexing.verdict);
+// 웹의 배너처럼 지시가 없는 상태만 빼고 알린다. 다만 미확인은 HTTP 오류 응답이나 잘린 본문이 원인일 때만 알려,
+// 응답 헤더를 관측하지 않는 로컬 파일 점검에는 표시하지 않는다.
+function flagged(indexing) {
+  if (!indexing || indexing.verdict === "open") return false;
+  if (indexing.verdict !== "unverified" || indexing.bodyComplete === false) return true;
+  const status = indexing.httpStatus;
+  return Number.isInteger(status) && (status < 200 || status >= 300);
+}
 
-// 차단 근거는 요약 맨 위에 둔다. 의도한 제외는 의도를 함께 설명한다.
+// 차단 근거와 미확인 사유는 요약 맨 위에 둔다. 의도한 제외는 의도를 함께 설명한다.
 function indexingAlerts(pages) {
   const alerts = pages.filter((page) => flagged(page.indexing));
   if (!alerts.length) return "";
   return alerts.map((page) => {
     const { title, note } = describeIndexing(page.indexing, currentLocale());
-    const tone = page.indexing.verdict === "unintended-block" ? " fail" : page.indexing.verdict === "intended-exclusion" && !page.indexing.crawlBlocked ? "" : " warn";
+    const { verdict, crawlBlocked } = page.indexing;
+    const calm = verdict === "unverified" || (verdict === "intended-exclusion" && !crawlBlocked);
+    const tone = verdict === "unintended-block" ? " fail" : calm ? "" : " warn";
     return `<div class="index-alert${tone}"><p><strong>${html(title)}</strong></p><p>${html(page.target)}</p>
       ${page.indexing.blocks.length ? `<ul>${page.indexing.blocks.map((block) => `<li>${html(describeBlock(block, currentLocale()))}</li>`).join("")}${page.indexing.omitted ? `<li>… +${html(page.indexing.omitted)}</li>` : ""}</ul>` : ""}
       <p class="muted">${html(note)}</p></div>`;

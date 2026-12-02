@@ -14,10 +14,10 @@ import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
 import { indexingRules, reportIndexing } from "./indexing.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingStatus, normalizeIntent, unreadableExclusions } from "./index-status.mjs";
-import { analyzeJsonLd, describeBlockResult, describeCheck, describeOmittedBlocks } from "./structured-data.mjs";
+import { analyzeJsonLd, describeBlockResult, describeCheck, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 import {
   decideRobotsPath, describeRobotsFetch, describeRobotsHandling, evaluateRobots, normalizeRobotsPath,
-  parseRobots, readRobots, robotsEngine, robotsPathFor,
+  parseRobots, readRobots, robotsEngine, robotsPathFor, CRAWLERS,
 } from "./robots.mjs";
 import { comparableUrl, parseLinkHeader } from "./link-header.mjs";
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, usable } from "./hreflang.mjs";
@@ -46,7 +46,8 @@ export function checkJsonLd(blocks, add) {
     if (block.state === "syntax-error") report("FAIL", `JSON-LD #${block.index}`, (currentLocale() === "en" ? `Invalid JSON: ${block.error}` : `JSON 파싱 실패: ${block.error}`));
     else if (block.state === "no-type") report("WARN", `JSON-LD #${block.index}`, describeBlockResult(block, currentLocale()));
   });
-  if (!blocks.length) report("INFO", "JSON-LD", t("없음", "Missing"));
+  const [missing, ...eventFindings] = blocks.length ? [null, ...pageFindings(analysis, blocks.length, currentLocale())] : pageFindings(analysis, 0, currentLocale());
+  if (missing) report(missing.level, missing.item, missing.detail);
   else report("INFO", t("유형", "Types"), analysis.types.join(", ") || t("(@type 없음)", "(No @type)"));
 
   for (const check of failures) report(check.level, check.code === "channel" ? check.feature : check.property, describeCheck(check, currentLocale()));
@@ -54,8 +55,7 @@ export function checkJsonLd(blocks, add) {
     if (block.nodeCount) report("INFO", `${t("JSON-LD 검사 범위", "JSON-LD coverage")} #${block.index}`, describeBlockResult(block, currentLocale()));
   }
   if (analysis.omittedBlocks) report("INFO", t("JSON-LD 검사 범위", "JSON-LD coverage"), describeOmittedBlocks(analysis.omittedBlocks, currentLocale()));
-  if (analysis.events > 1) report("WARN", t("Event 개수", "Event count"), (currentLocale() === "en" ? `${analysis.events} events. Google's event experience supports pages dedicated to one event. Use ItemList on listing pages` : `${analysis.events}개 — Google 이벤트 환경은 한 이벤트에 집중한 상세(리프) 페이지만 지원. 목록 페이지는 ItemList 권장`));
-  if (analysis.events) report("INFO", t("Event 지역", "Event regions"), t("Google 이벤트 검색 환경 제공 지역에 한국 없음(2026-11-04 확인). 네이버 Event 가이드 없음", "Google's event experience excludes South Korea (checked 2026-11-04). Naver has no Event guide"));
+  for (const finding of eventFindings) report(finding.level, finding.item, finding.detail);
   return analysis;
 }
 
@@ -103,7 +103,7 @@ export function robotsBlocksRoot(txt, agent) {
 
 // ---------- 메인 점검 ----------
 
-export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = [], expectIndexable = false, expectExcluded = false } = {}) {
+export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = [], expectIndexable = false, expectExcluded = false, headersObserved = Boolean(baseUrl), httpStatus = null } = {}) {
   const abs = (u) => /^https?:\/\//i.test(u || "");
   // 제목
   if (!p.title) add("FAIL", t("공통", "General"), "<title>", t("없음", "Missing"), "google-search");
@@ -128,7 +128,8 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = []
   const metaTags = p.metaTags ?? Object.entries(p.meta).map(([name, content]) => ({ name, content }));
   const rules = indexingRules(metaTags, robotsHeaders);
   const intent = expectExcluded ? "exclude" : normalizeIntent(expectIndexable);
-  const pageNoindex = reportIndexing(rules, add, intent);
+  const indexing = indexingStatus({ rules, intent, headersObserved, httpStatus });
+  const pageNoindex = reportIndexing(rules, add, intent, indexing);
   const appliesTo = (agent) => rules.filter(r => r.scope === "robots" || r.scope === agent).map(r => r.value);
   const naver = appliesTo("yeti");
   const bing = appliesTo("bingbot");
@@ -172,7 +173,7 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = []
   if (p.meta["twitter:card"] && !p.meta["twitter:title"] && !p.meta["og:title"]) add("FAIL", "X", "twitter:title", t("없음(og:title도 없음)", "Missing (og:title is also missing)"), "social-preview");
   const xImg = p.meta["twitter:image"] || p.meta["og:image"];
   if (p.meta["twitter:image"] && !abs(p.meta["twitter:image"])) add("FAIL", "X", "twitter:image", t("절대 URL 아님", "Expected an absolute URL"), "social-preview");
-  return { ogImage: p.meta["og:image"], xImg, pageNoindex, rules, intent };
+  return { ogImage: p.meta["og:image"], xImg, pageNoindex, rules, intent, indexing };
 }
 
 async function fetchAuxiliary(url, network) {
@@ -201,38 +202,7 @@ async function checkImage(url, add, network) {
 }
 
 // [robots.txt 이름, 차단 시 수준, Skill, 설명]
-export const ROBOT_AGENTS = [
-  ["Googlebot", "FAIL", "google-search", "Brave Search·Applebot도 Googlebot 규칙에 영향받음"],
-  ["Yeti", "FAIL", "naver-search", ""],
-  ["Daum", "FAIL", "daum-search", ""],
-  ["Bingbot", "FAIL", "other-search-engines", "DuckDuckGo 일반 결과도 대부분 Bing 기반"],
-  ["Applebot", "WARN", "other-search-engines", "Safari·Spotlight·Siri"],
-  ["DuckDuckBot", "WARN", "other-search-engines", ""],
-  ["Twitterbot", "FAIL", "social-preview", "X 카드"],
-  ["facebookexternalhit", "FAIL", "social-preview", "Meta 링크 미리보기"],
-  ["OAI-SearchBot", "WARN", "ai-crawlers", "ChatGPT 검색 답변에서 빠짐"],
-  ["ChatGPT-User", "WARN", "ai-crawlers", "ChatGPT 사용자 요청 열람 불가"],
-  ["Claude-SearchBot", "WARN", "ai-crawlers", "Claude 검색 품질용 색인에서 빠짐"],
-  ["Claude-User", "WARN", "ai-crawlers", "Claude 사용자 요청 열람 불가"],
-  ["PerplexityBot", "WARN", "ai-crawlers", "Perplexity 검색에서 빠짐"],
-  ["Perplexity-User", "WARN", "ai-crawlers", "Perplexity 사용자 요청(대체로 robots 무시)"],
-  ["meta-webindexer", "WARN", "ai-crawlers", "Meta AI 검색 인용에서 빠짐"],
-  ["MistralAI-Index", "WARN", "ai-crawlers", "Mistral 검색에서 빠짐"],
-  ["MistralAI-User", "WARN", "ai-crawlers", "Mistral 사용자 요청 열람 불가"],
-  ["Google-Extended", "WARN", "ai-crawlers", "Gemini 앱·Vertex AI의 Google 검색 그라운딩에서 빠짐(Google 검색 자체엔 영향 없음)"],
-  ["GPTBot", "INFO", "ai-crawlers", "OpenAI 학습 제외"],
-  ["ClaudeBot", "INFO", "ai-crawlers", "Anthropic 학습 제외"],
-  ["Applebot-Extended", "INFO", "ai-crawlers", "Apple 생성형 모델 학습 제외"],
-  ["meta-externalagent", "INFO", "ai-crawlers", "Meta 학습 제외"],
-  ["MistralAI-Training", "INFO", "ai-crawlers", "Mistral 학습 제외"],
-  ["__usage_ai-training", "INFO", "ai-crawlers", "Microsoft AI 학습 제외(2027-02-01부터 반영)"],
-  ["TelegramBot", "WARN", "social-preview", "Telegram 링크 미리보기"],
-  ["Discordbot", "WARN", "social-preview", "Discord 임베드 미리보기"],
-  ["facebookexternalhit", "WARN", "social-preview", "Threads · Meta 공유 미리보기"],
-  ["Twitterbot", "WARN", "social-preview", "X(Twitter) 카드 미리보기"],
-  ["Slackbot-LinkExpanding", "WARN", "social-preview", "Slack 링크 미리보기"],
-  ["LinkedInBot", "WARN", "social-preview", "LinkedIn 공유 미리보기"],
-];
+export const ROBOT_AGENTS = CRAWLERS.map(({ agent, level, skill, note }) => [agent, level, skill, note]);
 
 // 사이트 감사가 상호 참조를 판정할 때 쓰는 페이지 단위 기록.
 export function hreflangRecord(page, requested) {
@@ -265,36 +235,36 @@ export function addHreflangFindings(findings, add) {
   }
 }
 
-async function fetchRobots(url, network) {
+// 500 KiB를 넘는 부분은 readRobots가 잘라 내므로, 큰 파일도 실패하지 않게 페이지 한도와 별도로 넉넉히 받는다.
+const ROBOTS_FETCH_BYTES = 16 * 1024 * 1024;
+
+// robots.txt는 요청 정책 자체를 읽는 요청이다. 페이지의 출처 제한과 robots 차단 규칙을 적용하지 않고
+// 다른 출처로의 리다이렉트도 리다이렉트 한도 안에서 따라간다. CLI의 점검과 크롤링이 함께 쓴다.
+export async function fetchRobots(url, { signal } = {}) {
   const location = new URL("/robots.txt", url);
   try {
-    const res = await fetchAuxiliary(location, network);
-    const body = res.status >= 200 && res.status < 300 ? await res.text() : "";
-    return readRobots({ url: location.href, status: res.status, body, contentType: res.headers.get("content-type") || "" });
+    const res = await fetchResource(location, UA, {
+      signal, maxBytes: ROBOTS_FETCH_BYTES, accept: "*/*", readBody: ({ status }) => status >= 200 && status < 300,
+    });
+    const body = res.bytes ? new TextDecoder().decode(res.bytes) : "";
+    return readRobots({ url: location.href, status: res.status, body, contentType: res.headers["content-type"] || "" });
   } catch (error) {
     const timeout = ["AbortError", "TimeoutError"].includes(error.name) || error.code === "ABORT_ERR";
     return readRobots({ url: location.href, error: String(error.message).slice(0, 120), errorKind: timeout ? "timeout" : "network" });
   }
 }
 
+// 크롤러의 용도(role)를 보고서의 분류로 바꾼다.
+const PURPOSES = { search: "search", "ai-search": "search", "ai-user": "user-request", "ai-grounding": "grounding", "ai-training": "training", social: "preview" };
+
 async function checkRobots(url, add, pageNoindex = false, intent = "unspecified", network) {
-  const source = await fetchRobots(url, network);
+  const source = await fetchRobots(url, { signal: network?.signal });
   const { fetch: result, groups, sitemaps } = source;
   const target = robotsPathFor(url);
   const locale = currentLocale();
-  const entries = new Map();
-  for (const [agent, level, skill] of ROBOT_AGENTS) {
-    if (entries.has(agent)) continue;
-    const ai = skill === "ai-crawlers";
-    const purpose = !ai ? (skill === "social-preview" ? "preview" : "search")
-      : level === "INFO" ? "training" : /-User$/i.test(agent) ? "user-request" : agent === "Google-Extended" ? "grounding" : "search";
-    entries.set(agent, { ai, row: { agent, purpose, ...evaluateRobots(source, agent, target) } });
-  }
-  const report = {
-    path: target, fetch: result, sitemaps,
-    crawlers: [...entries.values()].filter(({ ai }) => ai).map(({ row }) => row),
-    otherCrawlers: [...entries.values()].filter(({ ai }) => !ai).map(({ row }) => row),
-  };
+  const rows = (ai) => CRAWLERS.filter(({ skill }) => (skill === "ai-crawlers") === ai)
+    .map(({ agent, role }) => ({ agent, purpose: PURPOSES[role], ...evaluateRobots(source, agent, target) }));
+  const report = { path: target, fetch: result, sitemaps, crawlers: rows(true), otherCrawlers: rows(false) };
   if (result.state === "no-file") {
     const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map(agent => describeRobotsHandling(source, robotsEngine(agent), locale)))].join(" · ");
     add("INFO", t("공통", "General"), "robots.txt", `${target} — ${describeRobotsFetch(source, locale)}. ${handling}`, "naver-search");
@@ -310,6 +280,7 @@ async function checkRobots(url, add, pageNoindex = false, intent = "unspecified"
     return report;
   }
   if (result.html) add("WARN", t("공통", "General"), "robots.txt", t("HTML로 응답 — 네이버는 '없음'으로 볼 수 있음. text/plain 권장", "Returned HTML. Naver may treat the file as missing. Use text/plain"), "naver-search");
+  if (result.truncated) add("INFO", t("공통", "General"), "robots.txt", `${target} — ${describeRobotsFetch(source, locale)}`, "google-search");
   const path = normalizeRobotsPath(target);
   const wildcard = [];
   let wildcardRule = null;
@@ -367,7 +338,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     if (/http-equiv\s*=\s*["']?refresh/i.test(html)) add("WARN", t("네이버", "Naver"), "meta refresh", t("있음 — 네이버 소유 확인·수집에서 해석하지 않음. HTTP 리다이렉트 사용", "Present. Naver does not interpret this for verification or crawling. Use an HTTP redirect"), "naver-search");
     parsed = parseHtml(html);
     linkHeader = parseLinkHeader(page.linkHeaders ?? [], baseUrl);
-    checked = checkPage(parsed, add, baseUrl, { robotsHeaders: page.robotsHeaders, linkHeader, expectIndexable, expectExcluded });
+    checked = checkPage(parsed, add, baseUrl, { robotsHeaders: page.robotsHeaders, linkHeader, expectIndexable, expectExcluded, httpStatus: status });
     structuredData = checkJsonLd(parsed.jsonLd, add);
     const { ogImage, pageNoindex, intent } = checked;
     if (ogImage && /^https?:/i.test(ogImage)) await checkImage(ogImage, add, network);
@@ -388,7 +359,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     add("INFO", t("공통", "General"), t("범위", "Scope"), t("로컬 파일: HTTP 헤더·robots.txt·리다이렉트·이미지 응답은 확인하지 않음", "Local file. HTTP headers, robots.txt, redirects and image responses were skipped"), "seo-orchestrator");
   }
   const pageUrl = baseUrl && comparableUrl(baseUrl);
-  const indexing = indexingStatus({ rules: checked.rules, intent: checked.intent, headersObserved: Boolean(baseUrl), httpStatus: status ?? null });
+  const { indexing } = checked;
   const crawlBlocked = unreadableExclusions(indexing, [...(robots?.crawlers ?? []), ...(robots?.otherCrawlers ?? [])]);
   if (crawlBlocked.length) {
     indexing.crawlBlocked = crawlBlocked;
@@ -403,6 +374,12 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     canonical: canonicalDeclarations(parsed, baseUrl, linkHeader),
   };
   if (!deferHreflang) {
+    // 사이트 감사와 달리 한 페이지만 보므로 웹 결과처럼 읽지 않은 범위를 밝힌다.
+    add("INFO", t("다국어", "International"), "hreflang scope", baseUrl
+      ? t("확인 범위: 이 URL 응답의 HTML <head>와 HTTP Link 헤더. 사이트맵과 상대 페이지는 확인하지 않음",
+        "Scope: the HTML <head> and HTTP Link header of this response. Sitemaps and counterpart pages were not checked")
+      : t("확인 범위: 이 파일의 HTML <head>. 사이트맵과 상대 페이지는 확인하지 않음",
+        "Scope: the HTML <head> of this file. Sitemaps and counterpart pages were not checked"), "google-search");
     const requested = baseUrl ? comparableUrl(target) : null;
     const [findings] = analyzeHreflang([hreflangRecord(result, requested)], { singlePage: true });
     addHreflangFindings(findings, add);

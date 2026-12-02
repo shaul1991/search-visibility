@@ -1,7 +1,9 @@
 import { fetchResource } from "./fetch-page.mjs";
 import { parseHtml } from "./html.mjs";
 import { t } from "./locale.mjs";
-import { robotsAllowsPath, UA } from "./seo-check.mjs";
+import { crawlLines, crawlSummary } from "./crawl-report.mjs";
+import { evaluateRobots } from "./robots.mjs";
+import { fetchRobots, UA } from "./seo-check.mjs";
 import { discoverCrawlSitemaps } from "./site-audit.mjs";
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -49,17 +51,14 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
     sitemap: { sitemapsRead: 0, truncated: false, discoveryErrors: [], warnings: [] },
     orphanCheckComplete: false,
   };
-  let robots = "", robotsAvailable = false;
-  const robotsUrl = new URL("/robots.txt", seed);
-  try {
-    const { status, bytes } = await request(robotsUrl);
-    if (status >= 200 && status < 300) robots = new TextDecoder().decode(bytes);
-    else if (![404, 410].includes(status)) throw new Error(`HTTP ${status}`);
-    robotsAvailable = true;
-  } catch (error) {
-    report.errors.push({ url: robotsUrl.href, error: error.message });
+  const robots = await fetchRobots(seed, { signal: AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now()))) });
+  // 429를 제외한 4xx는 파일 없음(제한 없음)이다. 429·5xx·네트워크 실패처럼 규칙을 읽지 못하면 크롤링하지 않는다.
+  const robotsAvailable = ["read", "no-file"].includes(robots.fetch.state);
+  if (!robotsAvailable) {
+    const { url, status, error } = robots.fetch;
+    report.errors.push({ url, error: status ? `HTTP ${status}` : error });
   }
-  const allowsPath = robotsAllowsPath(robots, UA.split("/")[0]);
+  const allowsPath = path => evaluateRobots(robots, UA.split("/")[0], path).decision !== "blocked";
   const allowRequest = url => robotsAvailable && url.origin === origin && allowsPath(url.pathname + url.search);
   if (!robotsAvailable) return { report, allowRequest, origin };
 
@@ -154,8 +153,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
     finding.sources = [...(sources.get(finding.url) ?? [])];
   }
 
-  const declared = [...robots.matchAll(/^\s*sitemap[ \t]*:[ \t]*([^#\r\n]+)/gim)]
-    .map(([, raw]) => httpUrl(raw.trim())).filter(url => url?.origin === origin);
+  const declared = robots.sitemaps.map(raw => httpUrl(raw)).filter(url => url?.origin === origin);
   const roots = explicit ? [explicit] : declared.length ? declared : [new URL("/sitemap.xml", seed)];
   if (Date.now() < deadline) {
     const { urls, hreflang, ...metadata } = await discoverCrawlSitemaps(roots, {
@@ -171,34 +169,4 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
   return { report, allowRequest, origin, seedPage, hreflang: sitemapHreflang };
 }
 
-export function crawlSummary(report) {
-  const { visited, brokenLinks, redirectChains, orphanPages, orphanCheckComplete } = report;
-  const orphans = orphanCheckComplete ? orphanPages.length : t("판정 보류", "not assessed");
-  return t(
-    `내부 링크 크롤링 · 방문 ${visited.length} · 깨진 링크 ${brokenLinks.length} · 리다이렉트 체인·루프 ${redirectChains.length} · 고아 페이지 ${orphans}`,
-    `Internal link crawl · Visited ${visited.length} · Broken links ${brokenLinks.length} · Redirect chains and loops ${redirectChains.length} · Orphan pages ${orphans}`,
-  );
-}
-
-export function crawlLines(report) {
-  const rows = [crawlSummary(report)];
-  if (report.startStatus != null) rows.push(`${report.start} · HTTP ${report.startStatus}`);
-  if (report.truncated) rows.push(t("크롤링 한도에 도달했습니다.", "Crawl limit reached."));
-  for (const url of report.blocked) rows.push(t("robots.txt 차단", "Blocked by robots.txt") + ` · ${url}`);
-  for (const { url, status, finalUrl, sources } of report.brokenLinks) {
-    rows.push(t("깨진 링크", "Broken link") + ` · HTTP ${status} · ${url}${url === finalUrl ? "" : ` → ${finalUrl}`} · ${sources.join(", ")}`);
-  }
-  const reasons = {
-    loop: t("루프", "Loop"), limit: t("홉 한도", "Hop limit"), blocked: t("robots.txt 차단", "Blocked by robots.txt"),
-    external: t("다른 출처", "Off-origin"), invalid: t("잘못된 주소", "Invalid URL"),
-  };
-  for (const { chain, issue, destination } of report.redirectChains) {
-    const steps = chain.map(({ status, url }) => `${status} ${url}`);
-    if (issue && destination) steps.push(destination);
-    rows.push(t("리다이렉트", "Redirect") + ` · ${steps.join(" → ")}${issue ? ` · ${reasons[issue]}` : ""}`);
-  }
-  for (const url of report.orphanPages) rows.push(t("고아 페이지", "Orphan page") + ` · ${url}`);
-  for (const { url, error } of report.errors) rows.push(`${url} · ${error}`);
-  for (const warning of report.sitemap.warnings) rows.push(warning);
-  return rows;
-}
+export { crawlLines, crawlSummary };

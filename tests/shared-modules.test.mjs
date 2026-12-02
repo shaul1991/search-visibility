@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, relative, resolve } from "node:path";
+import { BROWSER_SOURCES } from "../scripts/browser-modules.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (path) => readFileSync(resolve(root, path), "utf8");
-const SHARED = ["robots.mjs", "index-status.mjs", "structured-data.mjs", "hreflang.mjs", "link-header.mjs", "canonical.mjs"];
 
 // 상대 경로 import를 따라간다.
 function imports(entry, seen = new Set()) {
@@ -20,13 +20,12 @@ function imports(entry, seen = new Set()) {
 }
 
 test("the standalone extension holds identical copies of the shared modules and loads only its own files", () => {
-  for (const name of SHARED) {
-    assert.equal(read(`extension/${name}`), read(`skills/seo-orchestrator/scripts/${name}`), `${name}: run npm run sync:extension`);
+  for (const [name, source] of BROWSER_SOURCES) {
+    assert.equal(read(`extension/${name}`), read(source), `${name}: run npm run sync:extension`);
   }
-  for (const entry of ["extension/popup.mjs", "extension/background.mjs"]) {
+  for (const entry of ["extension/popup.mjs", "extension/background.mjs", "extension/report-input.mjs", "extension/visibility-report.mjs", "extension/visibility-comparison.mjs", "extension/import-app.mjs"]) {
     for (const file of imports(entry)) assert.match(file, /^extension\/[^/]+\.mjs$/);
   }
-  assert.deepEqual([...read("scripts/sync-extension.mjs").match(/SHARED_MODULES = \[(.*?)\]/)[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]), SHARED);
 });
 
 test("web deployment triggers include every module the Worker bundles", () => {
