@@ -316,6 +316,8 @@ seo-check https://example.org/ --crawl --json --lang ko
 
 ## 로컬 MCP 서버 사용
 
+[![Glama에서 Search Visibility 서버 보기](https://glama.ai/mcp/servers/shaul1991/search-visibility/badges/score.svg)](https://glama.ai/mcp/servers/shaul1991/search-visibility)
+
 Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. 서버는 표준 입출력에서 줄바꿈으로 구분된 JSON-RPC를 처리하고 도구 결과를 텍스트 블록 안의 JSON으로 반환합니다. MCP 2025-06-18과 2025-11-25를 지원합니다.
 
 | 도구 | 입력 |

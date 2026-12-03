@@ -109,6 +109,8 @@ CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
 
 ## 本地 MCP 服务器
 
+[![在 Glama 上查看 Search Visibility 服务器](https://glama.ai/mcp/servers/shaul1991/search-visibility/badges/score.svg)](https://glama.ai/mcp/servers/shaul1991/search-visibility)
+
 使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`build_report`、`compare_reports`、`analyze_observations`）。
 
 在 Cursor 中，将以下配置加入 `.cursor/mcp.json`，并在服务器对象中添加 `"type": "stdio"`。
