@@ -2,7 +2,7 @@
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[Try the Free Live Web Checklist ↗](https://search-visibility.js.org/?lang=en)**
 
-Audit your website for search and AI visibility. Review technical checks, `llms.txt` and internal link crawls, Google Search performance, AI referrals (GA4/access logs), and competitive AI answer tracking (SoV, Citation Gap, Wilson intervals) via local HTML/JSON reports and a zero-dependency MCP server.
+Search Visibility is an open-source CLI and MCP server for AI search visibility audits (GEO, AEO) and technical SEO. Check robots.txt rules for AI crawlers, audit optional `llms.txt` files, indexing directives and JSON-LD, and review Google Search Console data alongside citations from AI answers you record.
 
 > **Try in 10 seconds with zero install**: Visit [https://search-visibility.js.org/?lang=en](https://search-visibility.js.org/?lang=en) to audit any public URL, toggle Search/AI/Social crawlers On/Off to customize `robots.txt`, and copy a tailored **AI fix prompt** for Claude Code, Cursor, or Codex.
 
@@ -10,11 +10,19 @@ Audit your website for search and AI visibility. Review technical checks, `llms.
 
 ## Quickstart
 
-Requires Node.js 18 or later. This command fetches the CLI from the public GitHub repository. Replace the example URL with the page you want to audit.
+Requires Node.js 18 or later. `npx` runs the CLI from npm. Replace the example URL with the page you want to audit.
 
 ```sh
 npx search-visibility https://example.org/ --lang en
 ```
+
+To give Claude Code access to the same audit tools, register the local MCP server.
+
+```sh
+claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
+```
+
+[Codex and Cursor setup](#use-the-local-mcp-server)
 
 Open `index.html` from the printed output directory and review the highest-priority FAIL and WARN findings. For repeatable runs, create a starter in a fresh working directory and edit `targets`.
 
@@ -61,9 +69,9 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Feature | What you can check |
 | --- | --- |
 | Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
-| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt` |
+| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt`. Both files are optional. Google Search ignores `llms.txt`, including in its AI features. [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) |
 | Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
-| AI crawler rules | robots.txt directives for search, training, and user-triggered requests on the final URL |
+| AI crawler robots.txt checks | Rules for search crawlers (including `Kimi-SearchBot`), user requests (`Kimi-User`) and training (`GPTBot`, `KimiBot`) on the final URL |
 | Social & messenger previews | Crawler access & card checks for Telegram, Discord (`theme-color`), Threads/Meta, X, Slack, LinkedIn, and Kakao (HTTPS `og:image`) |
 | Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
@@ -152,6 +160,7 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 ## How results are judged
 
 - **robots.txt** rules apply to the final URL's path and query. When robots.txt cannot be read (429, 5xx, timeout, network error), crawler access is **unverified**, never "allowed": the web checklist and extension remove the toggle and the AI prompt asks for no robots.txt changes. JSON reports `"decision": "unknown"` and `"allowed": null` (the web API lists these bots in `crawlerUnverified`, apart from `crawlerMatrix`). A 404 shows the documented "no restriction rules" basis.
+- **Kimi and DeepSeek.** A robots.txt block for `Kimi-SearchBot` (search) or `Kimi-User` (user requests) produces a WARN. Kimi says robots.txt may not apply directly to user requests. Blocking `KimiBot` (training) is informational. DeepSeek’s search documentation does not specify a crawler name or robots.txt behavior, so the audit cannot determine its access.
 - **Indexing blocks** (`noindex`, `none` or an `unavailable_after` date that has passed, from robots meta or `X-Robots-Tag`; unparseable dates are not judged) appear above the score with the target bot, source and value. Mark intentionally excluded pages with `intentionallyExcluded`, `--expect-excluded` or the web/extension checkbox. The extension's current-tab audit shows HTTP status and headers as unobserved. Very long results are shortened to 50 blocking sources and 200 JSON-LD block details, with the omitted count shown.
 - **JSON-LD** is judged per block: syntax error, no `@type`, missing required property, checked properties present, or detailed check unsupported. A pass covers only the listed properties.
 - **hreflang** accepts declarations in HTML, the HTTP `Link` header or XML sitemaps, checks codes, self and return references and conflicts, and marks targets outside the sample as unverified. A missing `x-default` is optional information.

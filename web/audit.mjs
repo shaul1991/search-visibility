@@ -4,7 +4,7 @@ import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, ind
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
 import { t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import {
-  blockedCrawlers, CRAWLERS, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
+  blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
 
@@ -335,6 +335,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       role: bot.role,
       level: bot.level,
       label: locale === "ko" ? bot.ko : bot.en,
+      ...(bot.labels && { labels: bot.labels }),
       ...evaluateRobots(robots, bot.agent, robotsPath),
     }));
     // Fetch API는 반복된 헤더를 쉼표로 합친다. 판정 근거에 원문을 함께 남긴다.
@@ -534,7 +535,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       score,
       items,
       indexing: { ...indexing, ...indexingText, evidence: [...indexing.blocks.map((block) => describeBlock(block, locale)), ...(indexing.omitted ? [`… +${indexing.omitted}`] : [])] },
-      robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps },
+      robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
       // allowed가 boolean인 봇만 담는다. 규칙을 읽지 못한 봇은 이전 클라이언트가 차단으로 읽지 않게 분리한다.
       crawlerMatrix: evaluated.filter((b) => b.decision !== "unknown"),
       crawlerUnverified: evaluated.filter((b) => b.decision === "unknown"),

@@ -47,7 +47,7 @@ const sitePage = ({ state = "read", intent = "index", status = 200, fails = 2 } 
   target: "https://example.org/", finalUrl: "https://example.org/", status, robots: { fetch: { state } }, indexing: { intent },
   results: Array.from({ length: fails }, () => ({ level: "FAIL" })),
 });
-const site = (page, ruleset = 3) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
+const site = (page, ruleset = 4) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
 
 test("site finding changes are withheld when observation, intent or rules differ", () => {
   const same = compareReports(site(sitePage({ fails: 3 })), site(sitePage())).site;
@@ -56,7 +56,8 @@ test("site finding changes are withheld when observation, intent or rules differ
     ["robots unread", site(sitePage({ fails: 3 })), site(sitePage({ state: "rate-limited" })), "robots-unread"],
     ["server error", site(sitePage({ fails: 3 })), site(sitePage({ status: 503 })), "page-unavailable"],
     ["intent", site(sitePage({ fails: 3 })), site(sitePage({ intent: "exclude" })), "intent-differs"],
-    ["old and new rules", site(sitePage({ fails: 3 }), null), site(sitePage()), "ruleset-differs"],
+    ["legacy report without ruleset", site(sitePage({ fails: 3 }), null), site(sitePage()), "ruleset-differs"],
+    ["old and new rules", site(sitePage({ fails: 3 }), 3), site(sitePage()), "ruleset-differs"],
   ];
   for (const [name, before, after, code] of cases) {
     const result = compareReports(before, after);
@@ -70,7 +71,7 @@ test("site finding changes are withheld when observation, intent or rules differ
 
 test("audits record the ruleset used for site comparisons", async () => {
   const result = await auditSite({ targets: ["good.html"], baseDir: new URL("./fixtures/", import.meta.url).pathname });
-  assert.equal(result.ruleset, 3);
+  assert.equal(result.ruleset, 4);
 });
 
 test("two Naver records for the same period are ordered by update date and not treated as two periods", () => {

@@ -1,3 +1,4 @@
+import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
@@ -239,6 +240,7 @@ function renderHtml(origin) {
     const verifyCommand = ${verifyCommand.toString()};
     const COPY = {
       ko: {
+        crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.ko)},
         unverified: "미확인",
         excludeLabel: "검색 결과에서 제외하려는 페이지입니다",
         robotsUnread: "robots.txt 규칙을 읽지 못해 크롤러 허용 여부가 미확인입니다. 미확인 봇은 토글할 수 없습니다.",
@@ -272,7 +274,7 @@ function renderHtml(origin) {
         guides: [
           ["접근성", "HTTP 상태 코드, HTTPS 적용, 불필요한 리다이렉트 체인 확인"],
           ["색인·메타", "title, meta description, canonical, noindex 실수 여부, hreflang 확인"],
-          ["AI 크롤러", "robots.txt의 검색·AI 검색·AI 사용자 요청·그라운딩·학습·공유 미리보기 크롤러(Googlebot·Yeti·OAI-SearchBot·ChatGPT-User 등) 허용 여부"],
+          ["AI 크롤러", "robots.txt의 검색·AI 검색·AI 사용자 요청·그라운딩·학습·공유 미리보기 크롤러(Googlebot·Yeti·OAI-SearchBot·Kimi-SearchBot·Kimi-User·KimiBot 등) 허용 여부"],
           ["llms.txt", "/llms.txt 및 /llms-full.txt 상태 코드, Markdown 형식, 내부 링크 확인"],
           ["공유·구조화", "카카오톡·슬랙·X 공유 카드(Open Graph/Twitter) 및 Schema.org JSON-LD 유효성"]
         ],
@@ -309,6 +311,7 @@ function renderHtml(origin) {
         }
       },
       en: {
+        crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.en)},
         unverified: "Unverified",
         excludeLabel: "This page should stay out of search results",
         robotsUnread: "robots.txt rules were not read, so crawler access is unverified. Unverified bots cannot be toggled.",
@@ -342,7 +345,7 @@ function renderHtml(origin) {
         guides: [
           ["Access", "HTTP status, HTTPS, and redirect chains"],
           ["Indexing", "title, meta description, canonical, noindex directives, and hreflang"],
-          ["AI Crawlers", "robots.txt rules for search, AI search, AI user-request, grounding, training, and social preview crawlers (Googlebot, Bingbot, OAI-SearchBot, ChatGPT-User, and others)"],
+          ["AI Crawlers", "robots.txt rules for search, AI search, AI user-request, grounding, training, and social preview crawlers (Googlebot, Bingbot, OAI-SearchBot, Kimi-SearchBot, Kimi-User, and KimiBot)"],
           ["llms.txt", "/llms.txt and /llms-full.txt HTTP status, Markdown heading, and links"],
           ["Social & Schema", "Open Graph / Twitter sharing cards and Schema.org JSON-LD validation"]
         ],
@@ -379,6 +382,7 @@ function renderHtml(origin) {
         }
       },
       ja: {
+        crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.ja)},
         unverified: "未確認",
         excludeLabel: "このページは検索結果から除外する意図です",
         robotsUnread: "robots.txt の規則を読み取れず、クローラーの許可状況は未確認です。未確認のボットは切り替えできません。",
@@ -412,7 +416,7 @@ function renderHtml(origin) {
         guides: [
           ["アクセス性", "HTTPステータス、HTTPS、不要なリダイレクトチェーンの確認"],
           ["インデックス", "title、meta description、canonical、noindex、hreflangの確認"],
-          ["AIクローラー", "robots.txtでの検索・AI検索・AIユーザーリクエスト・グラウンディング・学習・共有プレビューのクローラー（Googlebot・OAI-SearchBot・ChatGPT-Userなど）の許可状況"],
+          ["AIクローラー", "robots.txtでの検索・AI検索・AIユーザーリクエスト・グラウンディング・学習・共有プレビューのクローラー（Googlebot・OAI-SearchBot・Kimi-SearchBot・Kimi-User・KimiBot など）の許可状況"],
           ["llms.txt", "/llms.txt・/llms-full.txtのステータス、Markdown形式、リンク検証"],
           ["SNS・構造化", "OGP / X共有カードおよびSchema.org JSON-LDの有効性"]
         ],
@@ -449,6 +453,7 @@ function renderHtml(origin) {
         }
       },
       es: {
+        crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.es)},
         unverified: "Sin verificar",
         excludeLabel: "Esta página debe quedar fuera de los resultados de búsqueda",
         robotsUnread: "No se leyeron las reglas de robots.txt, así que el acceso de los rastreadores está sin verificar. Los bots sin verificar no se pueden alternar.",
@@ -482,7 +487,7 @@ function renderHtml(origin) {
         guides: [
           ["Acceso", "Estado HTTP, HTTPS y cadenas de redirección"],
           ["Indexación", "title, meta description, canonical, directivas noindex y hreflang"],
-          ["Rastreadores IA", "Reglas de robots.txt para rastreadores de búsqueda, búsqueda con IA, solicitudes de usuarios, grounding, entrenamiento y vista previa social (Googlebot, OAI-SearchBot, ChatGPT-User y otros)"],
+          ["Rastreadores IA", "Reglas de robots.txt para rastreadores de búsqueda, búsqueda con IA, solicitudes de usuarios, grounding, entrenamiento y vista previa social (Googlebot, OAI-SearchBot, Kimi-SearchBot, Kimi-User y KimiBot, entre otros)"],
           ["llms.txt", "Estado HTTP, estructura Markdown y enlaces de /llms.txt y /llms-full.txt"],
           ["Social y Schema", "Tarjetas Open Graph / X y validación de Schema.org JSON-LD"]
         ],
@@ -519,6 +524,7 @@ function renderHtml(origin) {
         }
       },
       zh: {
+        crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.zh)},
         unverified: "未确认",
         excludeLabel: "此页面应从搜索结果中排除",
         robotsUnread: "未读取到 robots.txt 规则，爬虫放行状态未确认。未确认的爬虫无法切换。",
@@ -552,7 +558,7 @@ function renderHtml(origin) {
         guides: [
           ["可访问性", "HTTP 状态码、HTTPS 与重定向链检测"],
           ["索引与元数据", "title、meta description、canonical、noindex 指令与 hreflang"],
-          ["AI 爬虫权限", "robots.txt 中对搜索、AI 搜索、AI 用户请求、grounding、训练和分享预览爬虫（Googlebot、OAI-SearchBot、ChatGPT-User 等）的放行规则"],
+          ["AI 爬虫权限", "robots.txt 中对搜索、AI 搜索、AI 用户请求、grounding、训练和分享预览爬虫（Googlebot、OAI-SearchBot、Kimi-SearchBot、Kimi-User、KimiBot 等）的放行规则"],
           ["llms.txt", "/llms.txt 与 /llms-full.txt 的 HTTP 状态、Markdown 标题与链接"],
           ["社交与结构化", "Open Graph / X 分享卡片与 Schema.org JSON-LD 校验"]
         ],
@@ -678,7 +684,7 @@ function renderHtml(origin) {
           blockBots: "- Block (Disallow: /): ",
           robotsSnippet: "Apply these rules to robots.txt:",
           bots: "- Review robots.txt: these search, AI search and AI user-request bots are blocked: ",
-          llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
+          llms: "- Optional: list key pages in /llms.txt for tools that read it. Google Search does not use this file.",
           after: "After making edits, verify the full site including internal links with:"
         },
         ko: {
@@ -695,7 +701,7 @@ function renderHtml(origin) {
           blockBots: "- 차단 (Disallow: /): ",
           robotsSnippet: "robots.txt에 아래 규칙을 반영해 줘:",
           bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색·AI 사용자 요청 봇의 허용 여부를 검토해 줘: ",
-          llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
+          llms: "- 선택 사항: /llms.txt를 읽는 도구를 위해 핵심 페이지 목록을 제공할 수 있어. Google 검색은 이 파일을 사용하지 않아.",
           after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
         },
         ja: {
@@ -712,7 +718,7 @@ function renderHtml(origin) {
           blockBots: "- ブロック (Disallow: /): ",
           robotsSnippet: "robots.txt に以下のルールを反映してください:",
           bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索・AIユーザーリクエストのボット: ",
-          llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
+          llms: "- 任意: /llms.txt に対応するツール向けに主要ページを列挙できます。Google 検索はこのファイルを使用しません。",
           after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
         },
         es: {
@@ -729,7 +735,7 @@ function renderHtml(origin) {
           blockBots: "- Bloquear (Disallow: /): ",
           robotsSnippet: "Aplica estas reglas en robots.txt:",
           bots: "- Revisa robots.txt: estos bots de búsqueda, búsqueda con IA y solicitudes de usuarios están bloqueados: ",
-          llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
+          llms: "- Opcional: enumera las páginas clave en /llms.txt para las herramientas que lo leen. La Búsqueda de Google no utiliza este archivo.",
           after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
         },
         zh: {
@@ -746,13 +752,13 @@ function renderHtml(origin) {
           blockBots: "- 禁止 (Disallow: /): ",
           robotsSnippet: "请在 robots.txt 中应用以下规则:",
           bots: "- 检查 robots.txt：以下搜索、AI 搜索和 AI 用户请求爬虫当前被禁止: ",
-          llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
+          llms: "- 可选：在 /llms.txt 中列出主要页面，供支持该文件的工具使用。Google 搜索不使用此文件。",
           after: "修改完成后，请运行以下命令包含全站内链爬取在内的复检:"
         }
       };
 
       const t = P[currentLang] || P.en;
-      const lines = [t.intro, ""];
+      const lines = [t.intro, "", (COPY[currentLang] || COPY.en).crawlerScope];
       const indexing = data.indexing;
       if (indexing) {
         (indexing.blocks || []).forEach((b) => lines.push(t.evidence + b.source + " · " + b.scope + ": " + b.directive + " (" + b.raw + ")" + (b.ambiguous ? " " + t.ambiguous : "")));
@@ -845,7 +851,7 @@ function renderHtml(origin) {
         if (typeof b.allowed !== "boolean") {
           return '<div class="bot-pill" data-bot-card="' + esc(b.agent) + '">' +
             '<div class="bot-name"><span class="bot-agent">' + esc(b.agent) + '</span></div>' +
-            '<div class="bot-meta"><span class="bot-label">' + esc(b.label) + '</span>' +
+            '<div class="bot-meta"><span class="bot-label">' + esc(b.labels?.[lang] || b.label) + '</span>' +
               '<span class="bot-badges"><span class="badge badge-INFO">' + esc(c.unverified) + '</span></span></div>' +
           '</div>';
         }
@@ -860,7 +866,7 @@ function renderHtml(origin) {
             '</label>' +
           '</div>' +
           '<div class="bot-meta">' +
-            '<span class="bot-label">' + esc(b.label) + '</span>' +
+            '<span class="bot-label">' + esc(b.labels?.[lang] || b.label) + '</span>' +
             '<span class="bot-badges">' +
               (isChanged ? '<span class="badge badge-INFO">' + esc(c.changedTag) + '</span>' : '') +
               '<span class="badge ' + (desired ? 'badge-PASS' : 'badge-WARN') + '">' + esc(desired ? c.allowed : c.blocked) + '</span>' +
@@ -903,6 +909,7 @@ function renderHtml(origin) {
             '</span>' +
           '</h2>' +
           '<p class="bot-hint">' + esc(c.botsHint) + '</p>' +
+          '<p class="bot-hint">' + esc(c.crawlerScope) + '</p>' +
           (unread ? '<p class="bot-hint"><strong>' + esc(c.robotsUnread) + '</strong></p>' : '') +
           '<div class="bot-grid">' + botHtml + '</div>' +
         '</section>' +

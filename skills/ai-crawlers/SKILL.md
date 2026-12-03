@@ -1,7 +1,7 @@
 ---
 name: ai-crawlers
 description: >-
-  ChatGPT·Claude·Grok·Gemini·Copilot·Perplexity·Meta AI·Apple·Mistral 같은 AI 검색·답변에 사이트가 노출·인용되도록 설정:
+  ChatGPT·Claude·Grok·Gemini·Copilot·Perplexity·Meta AI·Apple·Mistral·Kimi 같은 AI 검색·답변에 사이트가 노출·인용되도록 설정:
   각 AI가 쓰는 색인(OAI-SearchBot, Brave Search, X, Google, Bing 등), robots.txt·WAF/CDN 허용, 학습용 크롤러(GPTBot, ClaudeBot,
   Google-Extended 등)와의 구분, 페이지 단위 제어. "AI 검색에 노출", "ChatGPT에 나오게", "Claude 검색", "Grok", "GEO", "AI 학습 차단" 요청에 사용.
 ---
@@ -23,6 +23,8 @@ description: >-
 | **Google AI 개요·AI 모드** | Google 검색 | 일반 SEO만, 별도 요구사항 없음(`google-search`) | verified |
 | **Copilot·Bing AI** | Bing 색인 | Bingbot 허용, Bing 그라운딩 설정 기본값(허용) 유지, Bing Webmaster Tools AI Performance로 인용 확인 | verified |
 | **Perplexity** | 자체 색인 | `PerplexityBot` 허용, WAF 허용 규칙(Cloudflare Bot Fight Mode는 예외 규칙으로도 못 건너뜀) | verified |
+| **Kimi** | Kimi 검색 색인 | 검색 결과에 포함되려면 `Kimi-SearchBot` 허용. 사용자 요청 시 `Kimi-User`를 사용하며 robots.txt가 직접 적용되지 않을 수 있음. `KimiBot`은 학습용 | [크롤러 정책](https://www.kimi.ai/policies/kimi-crawlers) (2026-12-03 확인) |
+| **DeepSeek** | 자체 검색 엔진 | 검색 API 문서에 크롤러 이름·robots.txt 처리 방식이 없어 접근 여부 판정 불가 | [검색 API](https://api-docs.deepseek.com/guides/search/) (2026-12-03 확인) |
 | **Meta AI** | Meta 색인 | `meta-webindexer` 허용 | verified |
 | **Apple**(Siri·Spotlight·Safari) | Applebot 색인 | `Applebot` 허용, 답변에 쓰이려면 `nosnippet` 쓰지 않음 | verified |
 | **Mistral**(Le Chat·Vibe) | Mistral 검색 색인 | `MistralAI-Index`, `MistralAI-User` 허용 | verified |
@@ -48,6 +50,8 @@ User-agent: Claude-SearchBot
 User-agent: Claude-User
 User-agent: PerplexityBot
 User-agent: Perplexity-User
+User-agent: Kimi-SearchBot
+User-agent: Kimi-User
 User-agent: meta-webindexer
 User-agent: MistralAI-Index
 User-agent: MistralAI-User
@@ -60,6 +64,9 @@ Disallow: /admin/
 
 ```text
 User-agent: GPTBot
+Disallow: /
+
+User-agent: KimiBot
 Disallow: /
 
 User-agent: ClaudeBot
@@ -81,14 +88,14 @@ Disallow: /
 
 - ⚠️ **`Google-Extended`는 이 목록에 넣지 않았습니다.** 학습뿐 아니라 Gemini 앱의 Google 검색 그라운딩도 함께 끄므로 "AI 검색 노출" 목표와 충돌합니다. 넣을지는 Gemini 노출을 포기할지와 함께 정합니다.
 - Bing의 `ai-grounding:disallow`도 같은 이유로 노출 목표와 충돌합니다(Copilot 등 답변 근거에서 빠짐).
-- 학습 차단은 각 사가 검색 노출에 영향이 없다고 밝힌 토큰(GPTBot, ClaudeBot, Applebot-Extended, meta-externalagent, MistralAI-Training, `__usage_ai-training`)만 씁니다.
+- 학습 차단은 각 사가 검색 노출에 영향이 없다고 밝힌 토큰(GPTBot, KimiBot, ClaudeBot, Applebot-Extended, meta-externalagent, MistralAI-Training, `__usage_ai-training`)만 씁니다.
 
 ## robots.txt 말고 막히는 곳: WAF·CDN·봇 차단
 
 AI 노출 실패의 흔한 원인은 robots.txt가 아니라 **방화벽·CDN의 봇 차단**입니다.
 
 1. CDN의 봇 차단·AI 크롤러 차단 기능이 켜져 있는지 확인합니다(Cloudflare 등 제품마다 이름이 다름 — 제품 문서 확인).
-2. 각 사가 공개한 IP 목록으로 허용 규칙을 만듭니다: OpenAI(`searchbot.json`, `chatgpt-user.json`), Perplexity(`perplexitybot.json`, `perplexity-user.json`), Mistral(문서의 IP 목록), Applebot(CIDR JSON), Bingbot(확인 절차).
+2. 각 사가 공개한 IP 목록으로 허용 규칙을 만듭니다: OpenAI(`searchbot.json`, `chatgpt-user.json`), Perplexity(`perplexitybot.json`, `perplexity-user.json`), Kimi(`kimi-searchbot.json`, `kimi-user.json`, `kimibot.json`), Mistral(문서의 IP 목록), Applebot(CIDR JSON), Bingbot(확인 절차).
 3. 서버 로그에서 UA별 응답 코드를 봅니다. 403·429·챌린지 페이지가 AI 봇에게 가고 있으면 노출되지 않습니다.
 4. Perplexity 문서: Cloudflare Bot Fight Mode는 WAF 예외 규칙으로 건너뛸 수 없어 켜져 있으면 계속 막을 수 있습니다.
 
@@ -119,6 +126,6 @@ AI 답변도 결국 색인된 페이지에서 근거를 찾습니다. Google은 
 ## 하지 말 것
 
 - `llms.txt` 같은 파일을 "AI 노출 필수"로 안내하기 — Google은 별도 파일·마크업이 필요 없다고 밝혔고, 이번에 확인한 각 사 문서는 robots.txt와 IP 허용을 안내합니다. 넣어도 되지만 효과를 보장하지 않습니다.
-- 학습 차단 의도로 검색용 봇(OAI-SearchBot, Claude-SearchBot, PerplexityBot, meta-webindexer, MistralAI-Index)까지 막기.
+- 학습 차단 의도로 검색용 봇(OAI-SearchBot, Claude-SearchBot, PerplexityBot, meta-webindexer, MistralAI-Index, Kimi-SearchBot)까지 막기.
 - Grok용이라며 공식 문서에 없는 UA를 확정 사실로 적기 — 커뮤니티 목록(예: [ai-robots-txt/ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt))에 `GrokBot`, `xAI-Grok` 등이 있지만 운영 방식은 "Unclear"로 표시돼 있습니다.
 - IP 차단만으로 거부·허용을 관리하기 — 목록이 바뀝니다. 공개 JSON을 주기적으로 반영합니다.

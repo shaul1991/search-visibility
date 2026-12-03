@@ -2,7 +2,7 @@
 
 [한국어 안내](page-signals.ko.md)
 
-The CLI, web checklist and Chrome extension share the same judgement modules. Results interpret the responses read during the audit; they do not confirm actual index status.
+The CLI, MCP server, web checklist and Chrome extension share the same judgement modules. Results interpret the responses read during the audit; they do not confirm actual index status.
 
 ## robots.txt
 
@@ -15,6 +15,10 @@ Rules apply to the final URL's **path and query** (without the fragment). The re
 | 429, 5xx, timeout, network error | **Unverified**. Documented engine handling is shown for reference. Cached copies and actual bot access are not observed |
 
 Unverified results appear in JSON as `"decision": "unknown"` and `"allowed": null`. In the web API, `crawlerMatrix` holds only judged bots (boolean `allowed`) and unverified bots are listed in `crawlerUnverified`. CLI reports keep AI crawlers in `robots.crawlers` and search and sharing-preview crawlers in `robots.otherCrawlers`; when unverified, both show `decision: "unknown"` and `allowed: null`. The web checklist and extension offer no toggle for unverified bots, and the AI prompt does not ask for robots.txt changes.
+
+Kimi identifies three crawlers. Blocking `Kimi-SearchBot` excludes the site from Kimi search results (WARN). A rule blocking `Kimi-User` also produces a WARN, although Kimi says robots.txt may not apply directly to user-initiated requests. Blocking the training crawler `KimiBot` is informational and does not count as a finding. [Kimi crawler policy](https://www.kimi.ai/policies/kimi-crawlers)
+
+DeepSeek documents its search engine but does not specify a crawler name or how it handles robots.txt. The audit cannot determine DeepSeek access from the file. [DeepSeek Search API](https://api-docs.deepseek.com/guides/search/)
 
 ## Indexing directives
 

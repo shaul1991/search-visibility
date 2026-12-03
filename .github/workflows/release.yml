@@ -10,6 +10,10 @@ on:
         description: "Publish package to npm via OIDC Trusted Publishing"
         type: boolean
         default: true
+      publish_registry:
+        description: "Publish server.json to the official MCP Registry"
+        type: boolean
+        default: false
       deploy_worker:
         description: "Deploy the Cloudflare Worker (needs the CLOUDFLARE_API_TOKEN secret)"
         type: boolean
@@ -73,6 +77,59 @@ jobs:
               --generate-notes
           fi
 
+  publish-registry:
+    needs: publish
+    if: github.event_name == 'push' || inputs.publish_registry
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.21
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Wait for the npm package
+        run: bash .github/scripts/wait-for-npm.sh
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Verify and unpack the pinned publisher
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          curl -fsSLO "$base_url/$archive"
+          curl -fsSLO "$base_url/$archive.sigstore.json"
+          cosign verify-blob --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$archive"
+          tar -xzf "$archive" mcp-publisher
+      - name: Validate and publish to the registry
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" validate
+          name="$(jq -r '.name | @uri' server.json)"
+          version="$(jq -r '.version | @uri' server.json)"
+          url="https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$version"
+          response="$RUNNER_TEMP/registry-version.json"
+          status="$(curl -sS -o "$response" -w '%{http_code}' "$url")"
+          case "$status" in
+            200)
+              # A retry may find this immutable version already published.
+              jq -e --slurpfile manifest server.json '.server | contains($manifest[0] | del(."$schema"))' "$response" >/dev/null
+              echo "The MCP Registry already has this manifest."
+              ;;
+            404)
+              "$RUNNER_TEMP/mcp-publisher" login github-oidc
+              "$RUNNER_TEMP/mcp-publisher" publish
+              ;;
+            *)
+              echo "::error::Could not check the MCP Registry version (HTTP $status)."
+              exit 1
+              ;;
+          esac
+
   # npm에 게시한 뒤 Worker를 배포한다. 웹·확장의 프롬프트가 새 CLI 옵션을 안내하므로 순서를 지킨다.
   # 토큰이 없으면 배포하지 않고 경고를 남긴다. 그때는 `npx wrangler deploy --config web/wrangler.jsonc`로 직접 배포한다.
   deploy-worker:
@@ -99,17 +156,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for the npm package
         if: env.CLOUDFLARE_API_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm)
-        run: |
-          VERSION="$(node -p 'require("./package.json").version')"
-          for attempt in $(seq 1 30); do
-            if npm view "search-visibility@$VERSION" version --prefer-online >/dev/null 2>&1; then
-              echo "search-visibility@$VERSION is available on npm."
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::search-visibility@$VERSION is not visible on npm after 5 minutes, so the Worker was not deployed."
-          exit 1
+        run: bash .github/scripts/wait-for-npm.sh
       - name: Deploy Cloudflare Worker
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: |

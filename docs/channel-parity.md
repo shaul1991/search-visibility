@@ -15,6 +15,8 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Internal link crawl (`--crawl`) | Yes | No | No | No |
 | Webhook notifications | Yes | No (CLI only by design) | No | No |
 
+All four channels use the same Kimi crawler rules. A block for `Kimi-SearchBot` or `Kimi-User` produces a WARN. A block for the training crawler `KimiBot` is informational. DeepSeek access cannot be assessed from robots.txt because its search documentation does not identify a crawler or describe its robots.txt handling. [Crawler judgement rules](page-signals.en.md)
+
 ## Platform limits
 
 | Channel | Limit | How the channel says so |

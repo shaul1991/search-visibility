@@ -2,7 +2,7 @@
 // 브라우저 확장은 이 파일의 사본(extension/robots.mjs)을 읽는다. 수정하면 `npm run sync:extension`.
 
 // 모든 채널이 점검하는 크롤러. level은 차단했을 때의 지적 수준이며 INFO는 문제로 세지 않는다.
-const crawler = (agent, role, level, skill, ko, en, note = "") => ({ agent, role, level, skill, ko, en, note });
+const crawler = (agent, role, level, skill, ko, en, note = "", labels) => ({ agent, role, level, skill, ko, en, note, ...(labels && { labels }) });
 export const CRAWLERS = [
   crawler("Googlebot", "search", "FAIL", "google-search", "Google 검색", "Google Search", "Brave Search·Applebot도 Googlebot 규칙에 영향받음"),
   crawler("Yeti", "search", "FAIL", "naver-search", "네이버 검색", "Naver Search"),
@@ -16,12 +16,18 @@ export const CRAWLERS = [
   crawler("Claude-User", "ai-user", "WARN", "ai-crawlers", "Claude 사용자 요청", "Claude User Requests", "Claude 사용자 요청 열람 불가"),
   crawler("PerplexityBot", "ai-search", "WARN", "ai-crawlers", "Perplexity 검색", "Perplexity Search", "Perplexity 검색에서 빠짐"),
   crawler("Perplexity-User", "ai-user", "WARN", "ai-crawlers", "Perplexity 사용자 요청", "Perplexity User Requests", "Perplexity 사용자 요청(대체로 robots 무시)"),
+  crawler("Kimi-SearchBot", "ai-search", "WARN", "ai-crawlers", "Kimi 검색", "Kimi Search", "Kimi 검색 결과에서 빠짐",
+    { ja: "Kimi 検索", es: "Búsqueda de Kimi", zh: "Kimi 搜索" }),
+  crawler("Kimi-User", "ai-user", "WARN", "ai-crawlers", "Kimi 사용자 요청", "Kimi User Requests", "사용자 요청에는 robots.txt 규칙이 직접 적용되지 않을 수 있음",
+    { ja: "Kimi ユーザーリクエスト", es: "Solicitudes de usuarios de Kimi", zh: "Kimi 用户请求" }),
   crawler("meta-webindexer", "ai-search", "WARN", "ai-crawlers", "Meta AI 검색", "Meta AI Search", "Meta AI 검색 인용에서 빠짐"),
   crawler("MistralAI-Index", "ai-search", "WARN", "ai-crawlers", "Mistral 검색", "Mistral Search", "Mistral 검색에서 빠짐"),
   crawler("MistralAI-User", "ai-user", "WARN", "ai-crawlers", "Mistral 사용자 요청", "Mistral User Requests", "Mistral 사용자 요청 열람 불가"),
   crawler("Google-Extended", "ai-grounding", "WARN", "ai-crawlers", "Gemini 그라운딩·학습", "Gemini Grounding/Training", "Gemini 앱·Vertex AI의 Google 검색 그라운딩에서 빠짐(Google 검색 자체엔 영향 없음)"),
   crawler("GPTBot", "ai-training", "INFO", "ai-crawlers", "OpenAI 학습", "OpenAI Training", "OpenAI 학습 제외"),
   crawler("ClaudeBot", "ai-training", "INFO", "ai-crawlers", "Anthropic 학습", "Anthropic Training", "Anthropic 학습 제외"),
+  crawler("KimiBot", "ai-training", "INFO", "ai-crawlers", "Kimi 학습", "Kimi Training", "Kimi 모델 학습 제외",
+    { ja: "Kimi モデルの学習", es: "Entrenamiento de Kimi", zh: "Kimi 模型训练" }),
   crawler("Applebot-Extended", "ai-training", "INFO", "ai-crawlers", "Apple 학습", "Apple Training", "Apple 생성형 모델 학습 제외"),
   crawler("meta-externalagent", "ai-training", "INFO", "ai-crawlers", "Meta 학습", "Meta Training", "Meta 학습 제외"),
   crawler("MistralAI-Training", "ai-training", "INFO", "ai-crawlers", "Mistral 학습", "Mistral Training", "Mistral 학습 제외"),
@@ -33,6 +39,14 @@ export const CRAWLERS = [
   crawler("Slackbot-LinkExpanding", "social", "WARN", "social-preview", "Slack 링크 미리보기", "Slack Unfurl", "Slack 링크 미리보기"),
   crawler("LinkedInBot", "social", "WARN", "social-preview", "LinkedIn 공유", "LinkedIn Share", "LinkedIn 공유 미리보기"),
 ];
+
+export const CRAWLER_SCOPE_NOTES = {
+  en: "Kimi-User fetches pages on request, so robots.txt rules may not apply directly. DeepSeek does not document its crawler name or robots.txt behavior, so this audit cannot assess its access.",
+  ko: "Kimi-User는 사용자 요청으로 페이지를 가져오므로 robots.txt 규칙이 직접 적용되지 않을 수 있습니다. DeepSeek은 크롤러 이름과 robots.txt 처리 방식을 공개하지 않아 접근 여부를 판정할 수 없습니다.",
+  ja: "Kimi-User はユーザーの依頼でページを取得するため、robots.txt の規則が直接適用されない場合があります。DeepSeek はクローラー名と robots.txt の扱いを公開していないため、アクセスの可否を判定できません。",
+  es: "Kimi-User obtiene páginas a petición del usuario, por lo que las reglas de robots.txt podrían no aplicarse directamente. DeepSeek no documenta el nombre de su rastreador ni cómo trata robots.txt, por lo que esta auditoría no puede determinar su acceso.",
+  zh: "Kimi-User 根据用户请求获取网页，因此 robots.txt 规则可能不直接适用。DeepSeek 未公开爬虫名称或 robots.txt 处理方式，无法据此判断其访问权限。",
+};
 
 // 지정한 용도의 봇 중 차단된 봇과 그 지적 수준. INFO 봇(학습용)은 문제로 세지 않는다.
 // privatePage: 색인 대상으로 지정하지 않은 noindex 페이지. User-agent: * 차단은 지적하지 않고 공개 의도 확인 대상으로 따로 돌려준다.

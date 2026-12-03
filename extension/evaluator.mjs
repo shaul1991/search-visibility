@@ -3,7 +3,7 @@ import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
-import { blockedCrawlers, CRAWLERS, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
+import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 
 export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
@@ -199,6 +199,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
     role: bot.role,
     level: bot.level,
     label: isKo ? bot.ko : bot.en,
+    ...(bot.labels && { labels: bot.labels }),
     ...evaluateRobots(robots, bot.agent, robotsPath),
   }));
   // 현재 탭은 렌더링된 DOM만 본다. 원 응답의 상태 코드와 헤더는 관측하지 않는다.
@@ -372,7 +373,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
     items,
     headersObserved: false,
     indexing: { ...indexing, ...indexingText },
-    robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps },
+    robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
     crawlerMatrix: evaluated.filter((bot) => bot.decision !== "unknown"),
     crawlerUnverified: evaluated.filter((bot) => bot.decision === "unknown"),
     hreflang: { declarations, findings: hreflangFindings, sourcesRead: ["dom"], sitemapRead: false },
@@ -414,7 +415,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       clean: "Single-page checks passed with 0 FAIL/WARN. Run a deeper site-wide audit:",
       after: "After edits, re-verify with:",
       bots: "- Review robots.txt: these search, AI search and AI user-request bots are blocked: ",
-      llms: "- Optional: add /llms.txt so AI search engines can index key pages cleanly.",
+      llms: "- Optional: list key pages in /llms.txt for tools that read it. Google Search does not use this file.",
     },
     ko: {
       ambiguous: "(대상 범위 미확인: 합쳐진 헤더라 모든 로봇 대상일 수 있음)",
@@ -431,7 +432,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       clean: "단일 페이지 진단은 FAIL/WARN 0건으로 통과했어. 전체 사이트를 더 깊게 점검해 줘:",
       after: "수정 후 아래 명령으로 재검증해 줘:",
       bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색·AI 사용자 요청 봇의 허용 여부를 검토해 줘: ",
-      llms: "- 선택 개선: AI 검색엔진이 핵심 페이지를 잘 파악하도록 /llms.txt 추가도 제안해 줘.",
+      llms: "- 선택 사항: /llms.txt를 읽는 도구를 위해 핵심 페이지 목록을 제공할 수 있어. Google 검색은 이 파일을 사용하지 않아.",
     },
     ja: {
       ambiguous: "（対象範囲は未確認: 結合されたヘッダーのため全ロボット向けの可能性があります）",
@@ -448,7 +449,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       clean: "単一ページ診断は FAIL/WARN 0件でした。サイト全体を監査してください:",
       after: "修正後、次のコマンドで再検証してください:",
       bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索・AIユーザーリクエストのボット: ",
-      llms: "- 任意: AI検索エンジン向けに /llms.txt の追加も検討してください。",
+      llms: "- 任意: /llms.txt に対応するツール向けに主要ページを列挙できます。Google 検索はこのファイルを使用しません。",
     },
     es: {
       ambiguous: "(alcance sin verificar: cabeceras combinadas; puede afectar a todos los robots)",
@@ -465,7 +466,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       clean: "La página pasó con 0 FAIL/WARN. Ejecuta una auditoría completa:",
       after: "Tras los cambios, verifica con:",
       bots: "- Revisa robots.txt: estos bots de búsqueda, búsqueda con IA y solicitudes de usuarios están bloqueados: ",
-      llms: "- Opcional: añade /llms.txt para que los motores de IA indexen mejor las páginas clave.",
+      llms: "- Opcional: enumera las páginas clave en /llms.txt para las herramientas que lo leen. La Búsqueda de Google no utiliza este archivo.",
     },
     zh: {
       ambiguous: "（适用范围未确认：响应头已合并，可能适用于所有爬虫）",
@@ -482,12 +483,12 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
       clean: "单页体检已 0 FAIL/WARN 通过，请进行全站深度审计:",
       after: "修改后请运行以下命令复检:",
       bots: "- 检查 robots.txt：以下搜索、AI 搜索和 AI 用户请求爬虫当前被禁止: ",
-      llms: "- 可选优化：建议添加 /llms.txt 以帮助 AI 搜索引擎更好地理解核心页面。",
+      llms: "- 可选：在 /llms.txt 中列出主要页面，供支持该文件的工具使用。Google 搜索不使用此文件。",
     },
   };
 
   const t = P[lang] || P.en;
-  const lines = [t.intro, ""];
+  const lines = [t.intro, "", CRAWLER_SCOPE_NOTES[lang] || CRAWLER_SCOPE_NOTES.en];
   const indexing = report.indexing;
   if (indexing?.blocks?.length) {
     for (const block of indexing.blocks) lines.push(`${t.evidence}${block.source} · ${block.scope}: ${block.directive} (${block.raw})${block.ambiguous ? ` ${t.ambiguous}` : ""}`);

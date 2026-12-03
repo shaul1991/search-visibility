@@ -5,7 +5,7 @@ import { test } from "node:test";
 import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
-import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
 import { runWebAudit } from "../web/audit.mjs";
@@ -263,8 +263,8 @@ test("blocked bot review covers search, AI search and user-request bots, and yie
   assert.equal(review({ GPTBot: false }).length, 1);
   assert.deepEqual(review({}, audit({ robots: blocking("GPTBot", "TelegramBot", "Google-Extended") })), []);
   assert.deepEqual(review({}, audit({ robots: { status: 503 } })), []);
-  assert.doesNotMatch(buildExtensionPrompt(report, {}, "en"), /Optional: add \/llms\.txt|not fully applied/);
-  assert.match(buildExtensionPrompt(audit(noLlms), {}, "en"), /Optional: add \/llms\.txt/);
+  assert.doesNotMatch(buildExtensionPrompt(report, {}, "en"), /Optional: list key pages in \/llms\.txt|not fully applied/);
+  assert.match(buildExtensionPrompt(audit(noLlms), {}, "en"), /Optional: list key pages in \/llms\.txt/);
 });
 
 test("index titles exist for the same verdicts in all five languages", () => {
@@ -297,7 +297,7 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
   });
   elements.set("app", app);
   const context = vm.createContext({
-    ...evaluator, URL, AbortSignal, setTimeout,
+    ...evaluator, CRAWLER_SCOPE_NOTES, URL, AbortSignal, setTimeout,
     navigator: { languages },
     localStorage: { getItem: () => null, setItem() {} },
     fetch: async () => ({ ok: false }),
@@ -329,10 +329,14 @@ test("the popup links to the import page in the selected language, even when the
   assert.ok(link > 0 && link < popupHtml.indexOf('<main id="app">'));
   assert.match(popupHtml, /<a id="import-link"[^>]*href="import\.html\?lang=en" target="_blank" rel="noopener">/);
 
-  const { byId } = await openPopup();
+  const { app, byId } = await openPopup();
   assert.deepEqual([byId("import-link").textContent, byId("import-link").href], [importLabels.en, "import.html?lang=en"]);
   for (const lang of SUPPORTED_LANGS) {
     await byId("lang-select").listeners.change({ target: { value: lang } });
+    assert.ok(app.innerHTML.includes(CRAWLER_SCOPE_NOTES[lang]));
+    for (const bot of CRAWLERS.filter(row => row.agent.startsWith("Kimi"))) {
+      assert.ok(app.innerHTML.includes(bot.labels[lang] || bot[lang]), lang + " " + bot.agent);
+    }
     assert.deepEqual([byId("import-link").textContent, byId("import-link").href], [importLabels[lang], `import.html?lang=${lang}`]);
   }
   const blank = await openPopup({ tabUrl: "chrome://newtab/", languages: ["ja-JP"] });

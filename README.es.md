@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · **Español** · [简体中文](README.zh.md) · **[Probar Checklist Web Gratis ↗](https://search-visibility.js.org/?lang=es)**
 
-Audita la visibilidad en búsqueda tradicional y búsqueda con IA (SEO / AEO / GEO) desde una sola herramienta open-source sin dependencias externas. Combina auditoría técnica, `llms.txt`, rastreo interno (`--crawl`), datos de Google Search Console, tráfico de referencia IA (GA4/logs), seguimiento competitivo de respuestas IA (SoV, Citation Gap, intervalos de Wilson) y un servidor MCP local por stdio.
+Search Visibility es una CLI y un servidor MCP de código abierto para auditar la visibilidad en buscadores con IA (GEO y AEO) y el SEO técnico. Comprueba las reglas de robots.txt para rastreadores de IA, los archivos opcionales `llms.txt`, las directivas de indexación y los datos JSON-LD. También permite examinar datos de Google Search Console y citas de respuestas de IA que hayas registrado.
 
 > **Pruébalo en 10 segundos sin instalar nada**: abre [https://search-visibility.js.org/?lang=es](https://search-visibility.js.org/?lang=es), introduce cualquier URL pública, activa/desactiva rastreadores de búsqueda, IA y redes sociales para ajustar `robots.txt` y copia un **prompt listo para pegar en tu agente de IA**.
 
@@ -10,12 +10,22 @@ Audita la visibilidad en búsqueda tradicional y búsqueda con IA (SEO / AEO / G
 
 ## Inicio rápido (1 minuto)
 
-Requiere Node.js 18 o superior. Sin dependencias npm ni claves API.
+Requiere Node.js 18 o posterior. `npx` ejecuta la CLI publicada en npm. Sustituye la URL de ejemplo por la página que quieras auditar.
 
 ```sh
 # Auditoría instantánea de URL + sitemap
 npx search-visibility https://example.org/ --lang en
+```
 
+Para usar las mismas herramientas de auditoría en Claude Code, registra el servidor MCP local.
+
+```sh
+claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
+```
+
+[Configuración de Codex y Cursor](#servidor-mcp-local)
+
+```sh
 # Rastreo BFS de enlaces internos (enlaces rotos, cadenas de redirección, páginas huérfanas)
 npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
@@ -31,9 +41,9 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Funcionalidad | Qué puedes verificar |
 | --- | --- |
 | Auditoría técnica | Redirecciones HTTP, `robots.txt`, `noindex`, `canonical`, sitemaps, `hreflang`, tarjetas sociales y JSON-LD |
-| Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt` |
+| Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt`. Ambos archivos son opcionales. La Búsqueda de Google, incluidas sus funciones de IA, ignora `llms.txt`. [Guía de la Búsqueda de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es) |
 | Rastreo interno (`--crawl`) | Rastreo BFS respetando `robots.txt` para enlaces rotos (4xx/5xx), bucles/cadenas de redirección y páginas huérfanas |
-| Reglas de rastreadores IA | Directivas para `OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`, `GPTBot`, etc. |
+| Reglas de robots.txt para rastreadores de IA | Directivas para `OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`, `GPTBot`, `Kimi-SearchBot`, `Kimi-User` y `KimiBot`, entre otros |
 | Redes sociales y mensajería | Rastreadores y vistas previas de Telegram, Discord (`theme-color`), Threads/Meta, X, Slack y LinkedIn (`og:image` HTTPS) |
 | Google Search y tráfico IA | CSV multilingüe de Search Console (incluye español y delimitador `;`) + referencias de ChatGPT/Perplexity/Gemini/Claude desde GA4 o logs |
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
@@ -65,6 +75,7 @@ cadenas de redirección, páginas huérfanas del sitemap y problemas en llms.txt
 ## Cómo se evalúan los resultados
 
 - Las reglas de **robots.txt** se aplican a la ruta y la consulta de la URL final. Si no se puede leer robots.txt (429, 5xx, tiempo de espera o error de red), el acceso de los rastreadores queda **sin verificar** y nunca se muestra como «permitido»: la web y la extensión quitan el interruptor y el prompt de IA no pide cambiar robots.txt. El JSON indica `"decision": "unknown"` y `"allowed": null` (la API web lista esos bots en `crawlerUnverified`, separados de `crawlerMatrix`). Un 404 muestra la base documentada de «sin reglas de restricción».
+- **Kimi y DeepSeek.** Bloquear `Kimi-SearchBot` (búsqueda) o `Kimi-User` (peticiones de usuarios) genera un aviso WARN. Según Kimi, robots.txt puede no aplicarse directamente a las peticiones de usuarios. Bloquear `KimiBot` (entrenamiento) es informativo. La documentación de búsqueda de DeepSeek no especifica el nombre del rastreador ni cómo interpreta robots.txt, por lo que su acceso no se puede evaluar.
 - Los **bloqueos de indexación** (`noindex`, `none` o un `unavailable_after` cuya fecha ya pasó, en la meta robots o `X-Robots-Tag`; las fechas que no se pueden interpretar no se evalúan) aparecen encima de la puntuación con el bot afectado, el origen y el valor. Marca las páginas excluidas a propósito con `intentionallyExcluded`, `--expect-excluded` o la casilla de la web y la extensión. La auditoría de la pestaña actual muestra el estado HTTP y las cabeceras como no observados. Si los resultados son muy numerosos, se muestran hasta 50 orígenes de bloqueo y 200 detalles de bloques JSON-LD, con el número de omitidos.
 - **JSON-LD** se evalúa por bloque: error de sintaxis, sin `@type`, falta una propiedad obligatoria, propiedades comprobadas presentes o comprobación detallada no admitida. Aprobar solo cubre las propiedades indicadas.
 - **hreflang** admite declaraciones en HTML, en la cabecera HTTP `Link` o en sitemaps XML; revisa códigos, autorreferencia, enlaces de retorno y conflictos, y marca como sin verificar los destinos fuera de la muestra. La falta de `x-default` es una indicación opcional.
@@ -100,6 +111,8 @@ La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano
 
 Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`).
 
+En Cursor, añade esta entrada a `.cursor/mcp.json` e incluye `"type": "stdio"` en el objeto del servidor.
+
 ```json
 {
   "mcpServers": {
@@ -109,6 +122,12 @@ Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: 
     }
   }
 }
+```
+
+En Codex, registra el servidor con este comando.
+
+```sh
+codex mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 Consulta la documentación completa de configuración, guías por plataforma y las 12 Agent Skills en el [README en inglés](README.md).

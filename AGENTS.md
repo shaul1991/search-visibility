@@ -50,8 +50,9 @@ Only these limits are accepted. Details and the open gaps that still need work a
 
 ### Release sync
 
+- Update the release version in `package.json`, `extension/manifest.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, both version fields in `server.json`, and `CHANGELOG.md`.
 - Release every channel together: npm (CLI and MCP) → Cloudflare Worker → GitHub Pages → extension version and package. Publish npm first when a web or extension prompt depends on a new CLI option.
-- Merging to `main` redeploys GitHub Pages only. Pushing a `v*.*.*` tag publishes npm and then deploys the Worker (`release.yml`, `deploy-worker`). Without the `CLOUDFLARE_API_TOKEN` secret (and `CLOUDFLARE_ACCOUNT_ID` when the token reaches several accounts) that job only warns, so deploy the Worker with `npx wrangler deploy --config web/wrangler.jsonc` and check the live API response. To redeploy only the Worker, run the Release workflow manually with `publish_npm` off.
+- Merging to `main` redeploys GitHub Pages only. Pushing a `v*.*.*` tag publishes npm and then deploys the Worker (`release.yml`, `deploy-worker`). Without the `CLOUDFLARE_API_TOKEN` secret (and `CLOUDFLARE_ACCOUNT_ID` when the token reaches several accounts) that job only warns, so deploy the Worker with `npx wrangler deploy --config web/wrangler.jsonc` and check the live API response. The tag also publishes `server.json` to the MCP Registry after npm in a separate job. To redeploy only the Worker, run the Release workflow manually with `publish_npm` and `publish_registry` off.
 - Do not report a feature as released until each channel was verified, and name every channel that still runs the previous version.
 
 ## 3. Core Technical Standards

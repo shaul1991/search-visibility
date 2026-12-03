@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [Español](README.es.md) · **简体中文** · **[免费在线检查清单 ↗](https://search-visibility.js.org/?lang=zh)**
 
-零外部依赖的开源搜索与 AI 可见性（SEO / AEO / GEO）审计工具箱，包含 Node.js 18+ CLI、本地 stdio MCP 服务器与 12 个 Agent Skills。一站式检测技术 SEO、`llms.txt`、站内链接爬取、Google Search Console 表现、GA4/访问日志中的 AI 引流，以及竞品 AI 引用对比（SoV、Citation Gap、Wilson 95% 置信区间）。
+Search Visibility 是用于审计 AI 搜索可见性（GEO、AEO）和技术 SEO 的开源 CLI 和 MCP 服务器。它可以检查 AI 爬虫的 robots.txt 规则、可选的 `llms.txt` 文件、索引指令和 JSON-LD，也可以分析 Google Search Console 数据和自行记录的 AI 回答中的引用。
 
 > **免安装 10 秒体验**: 打开 [https://search-visibility.js.org/?lang=zh](https://search-visibility.js.org/?lang=zh)，输入任意公开网址即可获得实时评分，并可通过 **On/Off 开关** 调整搜索/AI/社交爬虫权限，实时生成包含 `robots.txt` 规则的 **AI 编程助手修复提示词**。
 
@@ -10,12 +10,22 @@
 
 ## 1 分钟快速开始
 
-需要 Node.js 18 或更高版本，无需任何第三方依赖或 API Key。
+需要 Node.js 18 或更高版本。`npx` 运行发布在 npm 上的 CLI。请将示例网址换成要审计的页面。
 
 ```sh
 # 审计单个 URL（自动发现同源 sitemap）
 npx search-visibility https://example.org/ --lang en
+```
 
+要在 Claude Code 中使用相同的审计工具，请注册本地 MCP 服务器。
+
+```sh
+claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
+```
+
+[Codex 和 Cursor 设置](#本地-mcp-服务器)
+
+```sh
 # 站内链接 BFS 爬取（检测死链、重定向链与孤立页面）
 npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
@@ -31,9 +41,9 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 功能 | 检测内容 |
 | --- | --- |
 | 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
-| `llms.txt` 检测 | `/llms.txt` 与 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链抽样校验 |
+| `llms.txt` 检测 | `/llms.txt` 与 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链抽样校验。这两个文件均为可选。Google 搜索及其 AI 功能均不使用 `llms.txt`。 [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
-| AI 爬虫规则 | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot` 等放行与拦截状态 |
+| AI 爬虫 robots.txt 检查 | 适用于 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User` 和 `KimiBot` 等的规则 |
 | 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
@@ -65,6 +75,7 @@ search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_UR
 ## 判定规则
 
 - **robots.txt** 规则应用于最终 URL 的路径和查询参数。无法读取 robots.txt（429、5xx、超时或网络错误）时，爬虫访问为**未确认**，绝不显示为“允许”：网页清单和扩展会移除开关，AI 提示词也不会要求修改 robots.txt。JSON 中为 `"decision": "unknown"`、`"allowed": null`（网页 API 将这些爬虫放在 `crawlerUnverified`，与 `crawlerMatrix` 分开）。404 会显示文档记载的“无限制规则”依据。
+- **Kimi 和 DeepSeek。** 屏蔽 `Kimi-SearchBot`（搜索）或 `Kimi-User`（用户请求）的规则会触发 WARN。Kimi 说明，robots.txt 规则可能不会直接适用于用户发起的请求。屏蔽训练爬虫 `KimiBot` 仅记为 INFO。DeepSeek 的搜索文档未说明爬虫名称和 robots.txt 处理方式，因此无法判断其访问权限。
 - **索引阻止**（robots meta 或 `X-Robots-Tag` 中的 `noindex`、`none` 或日期已过的 `unavailable_after`；无法解析的日期不作判定）连同目标爬虫、来源和指令值显示在评分上方。有意排除的页面请用 `intentionallyExcluded`、`--expect-excluded` 或网页与扩展中的复选框标记。扩展检测当前标签页时，HTTP 状态和响应头显示为未观测。结果过多时，最多显示 50 条阻止来源和 200 个 JSON-LD 区块详情，并注明省略数量。
 - **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
 - **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
@@ -100,6 +111,8 @@ CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
 
 使用 Node.js 18+ 运行 `npx -y search-visibility mcp --lang en`（内置工具：`audit_url`、`audit_site`、`build_report`、`compare_reports`、`analyze_observations`）。
 
+在 Cursor 中，将以下配置加入 `.cursor/mcp.json`，并在服务器对象中添加 `"type": "stdio"`。
+
 ```json
 {
   "mcpServers": {
@@ -109,6 +122,12 @@ CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
     }
   }
 }
+```
+
+在 Codex 中，运行以下命令注册服务器。
+
+```sh
+codex mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 完整配置说明、各平台文档与 12 个 Agent Skills 列表请参阅 [English README](README.md)。
