@@ -199,9 +199,9 @@ function crawlerDetails(robots) {
     "user-request": t("사용자 요청", "User request"), grounding: t("답변 근거", "Grounding"),
   };
   const fetched = robots.fetch ? `<p>${html(describeRobotsFetch(robots, currentLocale()))} · ${t("검사 경로", "Inspected path")} <code>${html(robots.path)}</code></p>` : "";
-  const list = (title, rows) => (rows?.length ? `<details><summary>${title}</summary>${fetched}
+  const list = (title, rows, note) => (rows?.length ? `<details><summary>${title}</summary>${fetched}${note ? `<p>${html(note)}</p>` : ""}
     <ul>${rows.map((row) => `<li><code>${html(row.agent)}</code> · ${html(purposes[row.purpose])} · ${html(describeRobotsDecision(row, currentLocale()))}</li>`).join("")}</ul></details>` : "");
-  return list(t("AI 크롤러의 robots.txt 규칙", "AI crawler rules in robots.txt"), robots.crawlers) +
+  return list(t("AI 크롤러의 robots.txt 규칙", "AI crawler rules in robots.txt"), robots.crawlers, robots.scopeNote) +
     list(t("검색·미리보기 크롤러의 robots.txt 규칙", "Search and preview crawler rules in robots.txt"), robots.otherCrawlers);
 }
 

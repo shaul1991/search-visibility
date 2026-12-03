@@ -8,6 +8,10 @@ import { createInterface } from "node:readline";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { evaluatePageSnapshot } from "../extension/evaluator.mjs";
+import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
+import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
+import { runWebAudit } from "../web/audit.mjs";
 import { startHttpFixture } from "./loopback.mjs";
 
 const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility.mjs", import.meta.url));
@@ -139,4 +143,63 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
   assert.equal(ai.sampleSize, 1);
   assert.equal(ai.competition.citationGaps.length, 1);
   await rpc.close();
+});
+
+test("Kimi search, user fetch and training rules have the same verdict and evidence in every channel", async t => {
+  const html = "<html><head><title>Kimi fixture</title></head><body><h1>Docs</h1></body></html>";
+  const rules = "User-agent: Kimi-SearchBot\nDisallow: /\nUser-agent: Kimi-User\nDisallow: /\nUser-agent: KimiBot\nDisallow: /\n";
+  const route = url => {
+    if (url.pathname === "/robots.txt") return { headers: { "content-type": "text/plain" }, body: rules };
+    if (url.pathname === "/docs") return { headers: { "content-type": "text/html" }, body: html };
+    return { status: 404, body: "" };
+  };
+  const { origin, tcp } = await startHttpFixture(t, route);
+  if (!tcp) return t.skip("CLI and MCP child processes require the TCP transport");
+  const target = origin + "/docs";
+  const dir = await mkdtemp(join(tmpdir(), "kimi-parity-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const rpc = client(t, "en");
+  await rpc.initialize("2025-11-25");
+  const mcp = await rpc.result("audit_url", { url: target });
+  await rpc.close();
+  const direct = await withLocale("en", () => run(target));
+  const out = join(dir, "report");
+  await execute(target, "--lang", "en", "--out", out);
+  const [cli] = JSON.parse(await readFile(join(out, "report.json"), "utf8")).site.pages;
+  assert.match(await readFile(join(out, "index.html"), "utf8"), /DeepSeek does not document/);
+  const url = "https://docs.example/docs";
+  const web = await runWebAudit(url, {
+    lang: "en",
+    fetchImpl: async requested => {
+      const { body, ...init } = route(new URL(requested));
+      return new Response(body, init);
+    },
+  });
+  const extension = evaluatePageSnapshot({ url, title: "Kimi fixture", robots: { status: 200, body: rules } }, "en");
+  const cases = [
+    ["Kimi-SearchBot", "WARN", "ai-search", "search"],
+    ["Kimi-User", "WARN", "ai-user", "user-request"],
+    ["KimiBot", "INFO", "ai-training", "training"],
+  ];
+  for (const report of [direct, cli, mcp, web, extension]) {
+    assert.equal(report.robots.scopeNote, direct.robots.scopeNote);
+    const bots = report.robots.crawlers ?? report.crawlerMatrix;
+    assert.ok(!bots.some(bot => /deepseek/i.test(bot.agent)));
+    for (const [agent, level, role, purpose] of cases) {
+      const bot = bots.find(bot => bot.agent === agent);
+      assert.deepEqual([bot.decision, bot.basis, bot.group, bot.rule], ["blocked", "rule", agent.toLowerCase(), { type: "disallow", path: "/" }]);
+      if (report.results) {
+        assert.equal(bot.purpose, purpose);
+        assert.equal(report.results.find(row => row.item === "robots.txt " + agent).level, level);
+      } else {
+        assert.deepEqual([bot.level, bot.role], [level, role]);
+      }
+    }
+  }
+  for (const report of [web, extension]) {
+    const issue = report.items.find(item => item.label === "Search & AI search crawlers");
+    assert.equal(issue.level, "WARN");
+    assert.match(issue.detail, /Kimi-SearchBot, Kimi-User/);
+    assert.doesNotMatch(issue.detail, /KimiBot/);
+  }
 });

@@ -47,3 +47,21 @@ test("the npm tarball installs both executable commands outside the checkout", a
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+test("the MCP Registry manifest identifies the matching npm release and stdio command", async () => {
+  const json = async path => JSON.parse(await readFile(join(root, path), "utf8"));
+  const [pkg, server, extension] = await Promise.all(["package.json", "server.json", "extension/manifest.json"].map(json));
+  assert.equal(server.name, "io.github.shaul1991/search-visibility");
+  assert.equal(pkg.mcpName, server.name);
+  assert.equal(server.version, pkg.version);
+  assert.equal(extension.version, pkg.version);
+  assert.equal(server.packages.length, 1);
+  const [npmPackage] = server.packages;
+  assert.equal(npmPackage.registryType, "npm");
+  assert.equal(npmPackage.identifier, pkg.name);
+  assert.equal(npmPackage.version, pkg.version);
+  assert.equal(npmPackage.runtimeHint, "npx");
+  assert.equal(npmPackage.transport.type, "stdio");
+  assert.deepEqual(npmPackage.runtimeArguments, [{ type: "named", name: "-y" }]);
+  assert.deepEqual(npmPackage.packageArguments, [{ type: "positional", value: "mcp" }]);
+});

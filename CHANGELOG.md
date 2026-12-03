@@ -1,7 +1,10 @@
 # 변경 이력
 
-## 미출시
+## 1.3.1 (출시 대기)
 
+- 네 채널의 robots.txt 점검에 Kimi 검색 색인(`Kimi-SearchBot`, WARN), 사용자 요청(`Kimi-User`, WARN), 학습(`KimiBot`, INFO)을 추가했습니다. 사이트 점검 규칙 버전은 4입니다. DeepSeek은 공개된 크롤러 식별자·robots.txt 정책을 확인할 수 없어 접근 판정을 제공하지 않습니다.
+- README 5종에서 npm 빠른 시작과 MCP 설치 방법을 앞쪽에 배치했습니다.
+- 공식 MCP 레지스트리용 `server.json`과 npm 소유 확인용 `mcpName`을 추가했습니다. 릴리스 워크플로는 npm에 패키지가 보이면 GitHub OIDC로 레지스트리에 버전을 게시합니다.
 - 릴리스 워크플로가 npm 게시 뒤 Cloudflare Worker를 배포합니다(`CLOUDFLARE_API_TOKEN` 시크릿이 있을 때). 토큰이 없으면 경고만 남깁니다. 일반 머지는 GitHub Pages만 배포합니다.
 
 ## 1.3.0 (2026-12-02)

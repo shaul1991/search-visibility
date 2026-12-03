@@ -12,7 +12,7 @@ import { parseAiReferrals } from "./ai-referrals.mjs";
 export const CONFIG_KEYS = ["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale"];
 
 // 사이트 지적의 판정 규칙이 바뀌면 올린다. 버전이 다른 보고서의 지적 건수는 비교하지 않는다.
-export const RULESET = 3;
+export const RULESET = 4;
 const isEntry = (value) => typeof value === "string" && Boolean(value.trim());
 
 // 페이지 점검 설정의 형식. 페이지를 점검하지 않는 화면에서도 CLI·MCP와 같은 설정을 받고 같은 설정을 거절한다.

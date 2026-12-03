@@ -2,7 +2,7 @@
 
 [English](README.md) · **한국어** · [日本語](README.ja.md) · [Español](README.es.md) · [简体中文](README.zh.md) · **[무료 웹 체크리스트 바로 해보기 ↗](https://search-visibility.js.org/?lang=ko)**
 
-웹사이트의 검색·AI 가시성을 한곳에서 점검하세요. URL 기술 진단, `llms.txt`·내부 링크 크롤링, Google 검색 실적, AI 유입(GA4/서버 로그), 직접 기록한 AI 답변의 경쟁사 비교(SoV·Citation Gap)를 로컬 HTML·JSON 보고서와 MCP 서버로 제공합니다.
+Search Visibility는 AI 검색 가시성(GEO·AEO)과 기술 SEO를 점검하는 오픈소스 CLI이자 MCP 서버입니다. AI 크롤러의 robots.txt 규칙, 선택 사항인 `llms.txt`, 색인 지시와 JSON-LD를 점검하고, Google Search Console 실적과 직접 기록한 AI 답변의 인용을 살펴볼 수 있습니다.
 
 > **설치 없이 10초 만에 테스트하기**: [https://search-visibility.js.org/](https://search-visibility.js.org/) 에서 공개 URL을 입력하면 실시간 체크리스트 확인과 함께, 검색·AI·SNS 크롤러를 **On/Off 토글**해 맞춤형 `robots.txt` 변경 지시가 포함된 **AI 수정 요청 프롬프트**를 바로 복사할 수 있습니다.
 
@@ -10,11 +10,19 @@
 
 ## 1분 퀵스타트
 
-Node.js 18 이상이 필요합니다. 아래 명령은 공개 GitHub 저장소에서 CLI를 가져옵니다. 예시 URL을 점검할 페이지로 바꿔 실행하세요.
+Node.js 18 이상이 필요합니다. `npx`는 npm에 게시된 CLI를 실행합니다. 예시 URL을 점검할 페이지로 바꾸세요.
 
 ```sh
 npx search-visibility https://example.org/ --lang ko
 ```
+
+Claude Code에서도 같은 점검 도구를 사용하려면 로컬 MCP 서버를 등록하세요.
+
+```sh
+claude mcp add search-visibility -- npx -y search-visibility mcp --lang ko
+```
+
+[Codex·Cursor 설정 방법](#로컬-mcp-서버-사용)
 
 출력 경로의 `index.html`을 열고 우선순위가 높은 FAIL·WARN부터 확인하세요. 같은 설정으로 반복 점검하려면 새 작업 폴더에서 스타터를 만들고 `targets`를 편집합니다.
 
@@ -61,9 +69,9 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기능 | 확인할 수 있는 것 |
 | --- | --- |
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
-| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성 |
+| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성. 두 파일은 선택 사항이며 Google 검색은 AI 기능을 포함해 `llms.txt`를 사용하지 않습니다. [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
-| AI 크롤러 규칙 | 최종 URL에 적용되는 검색·학습·사용자 요청 관련 robots.txt 규칙 |
+| AI 크롤러 robots.txt 점검 | 최종 URL의 검색용(`Kimi-SearchBot` 등)·사용자 요청용(`Kimi-User`)·학습용(`GPTBot`, `KimiBot`) 규칙 |
 | SNS · 메신저 공유 미리보기 | 텔레그램(`TelegramBot`), 디스코드(`Discordbot` · `theme-color`), Threads/Meta, X, Slack, LinkedIn, 카카오톡 크롤러 및 HTTPS `og:image` 점검 |
 | Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
@@ -153,6 +161,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 ## 판정 기준
 
 - **robots.txt** 규칙은 최종 URL의 경로와 쿼리에 적용합니다. robots.txt를 읽지 못하면(429·5xx·타임아웃·네트워크 오류) 크롤러 접근은 **미확인**이며 "허용"으로 표시하지 않습니다. 웹 체크리스트와 확장은 토글을 없애고 AI 프롬프트도 robots.txt 변경을 지시하지 않습니다. JSON은 `"decision": "unknown"`, `"allowed": null`입니다(웹 API는 이 봇을 `crawlerMatrix`가 아닌 `crawlerUnverified`에 담습니다). 404는 문서화된 "제한 규칙 없음" 근거를 표시합니다.
+- **Kimi·DeepSeek.** `Kimi-SearchBot`(검색)과 `Kimi-User`(사용자 요청)를 차단하는 규칙은 WARN입니다. Kimi는 사용자 요청에는 robots.txt가 직접 적용되지 않을 수 있다고 설명합니다. 학습용 `KimiBot` 차단은 INFO입니다. DeepSeek 검색 문서에는 크롤러 이름과 robots.txt 처리 방식이 없어 접근 여부를 판정할 수 없습니다.
 - **색인 차단**(robots 메타·`X-Robots-Tag`의 `noindex`·`none`·날짜가 지난 `unavailable_after`, 해석할 수 없는 날짜는 판정하지 않음)은 대상 봇·출처·지시값과 함께 점수 위에 표시합니다. 의도적으로 제외한 페이지는 `intentionallyExcluded`, `--expect-excluded` 또는 웹·확장 체크박스로 지정합니다. 확장의 현재 탭 점검은 HTTP 상태와 헤더를 미관측으로 표시합니다. 결과가 아주 많으면 차단 근거는 50건, JSON-LD 블록 상세는 200개까지 표시하고 생략한 수를 알립니다.
 - **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
 - **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { test } from "node:test";
 import vm from "node:vm";
-import { CRAWLERS, robotsPathFor, evaluateRobots, readRobots } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { CRAWLERS, CRAWLER_SCOPE_NOTES, robotsPathFor, evaluateRobots, readRobots } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { buildExtensionPrompt, evaluatePageSnapshot } from "../extension/evaluator.mjs";
@@ -201,5 +201,33 @@ test("extension prompt keeps unverified state across locales and ignores overrid
     const prompt = buildExtensionPrompt(report, { Googlebot: false, GPTBot: true }, lang);
     assert.match(prompt, /server-error \(HTTP 503\)/, lang);
     assert.doesNotMatch(prompt, /User-agent: |Disallow: \//, lang);
+  }
+});
+
+test("Kimi toggles generate explicit rules in five locales only when robots.txt was observed", async () => {
+  const { context, elements } = await webScript();
+  const url = origin + "/docs";
+  const rules = "User-agent: Kimi-SearchBot\nDisallow: /\n";
+  const reports = [
+    [await web(url, () => new Response(rules)), extension(url, { status: 200, body: rules }), true],
+    [await web(url, states[3].web), extension(url, states[3].ext), false],
+  ];
+  const overrides = { "Kimi-SearchBot": true, "Kimi-User": false, KimiBot: false };
+  context.overrides = overrides;
+  for (const [site, ext, readable] of reports) {
+    for (const [lang, note] of Object.entries(CRAWLER_SCOPE_NOTES)) {
+      vm.runInContext(`lang = ${JSON.stringify(lang)}; botOverrides = overrides`, context);
+      context.renderReport(site);
+      const markup = elements.get("results").innerHTML;
+      assert.ok(markup.includes(note), lang);
+      for (const [agent, allow] of Object.entries(overrides)) {
+        assert.equal(markup.includes(`data-bot-toggle="${agent}"`), readable);
+        const directive = `User-agent: ${agent}\n${allow ? "Allow" : "Disallow"}: /`;
+        for (const prompt of [context.buildAiPrompt(site, lang), buildExtensionPrompt(ext, overrides, lang)]) {
+          assert.ok(prompt.includes(note));
+          assert.equal(prompt.includes(directive), readable);
+        }
+      }
+    }
   }
 });

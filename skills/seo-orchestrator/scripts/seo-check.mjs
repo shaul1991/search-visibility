@@ -17,7 +17,7 @@ import { describeBlock, describeCrawlBlock, describeIndexing, indexingStatus, no
 import { analyzeJsonLd, describeBlockResult, describeCheck, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 import {
   decideRobotsPath, describeRobotsFetch, describeRobotsHandling, evaluateRobots, normalizeRobotsPath,
-  parseRobots, readRobots, robotsEngine, robotsPathFor, CRAWLERS,
+  parseRobots, readRobots, robotsEngine, robotsPathFor, CRAWLERS, CRAWLER_SCOPE_NOTES,
 } from "./robots.mjs";
 import { comparableUrl, parseLinkHeader } from "./link-header.mjs";
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, usable } from "./hreflang.mjs";
@@ -264,7 +264,7 @@ async function checkRobots(url, add, pageNoindex = false, intent = "unspecified"
   const locale = currentLocale();
   const rows = (ai) => CRAWLERS.filter(({ skill }) => (skill === "ai-crawlers") === ai)
     .map(({ agent, role }) => ({ agent, purpose: PURPOSES[role], ...evaluateRobots(source, agent, target) }));
-  const report = { path: target, fetch: result, sitemaps, crawlers: rows(true), otherCrawlers: rows(false) };
+  const report = { path: target, fetch: result, sitemaps, scopeNote: t(CRAWLER_SCOPE_NOTES.ko, CRAWLER_SCOPE_NOTES.en), crawlers: rows(true), otherCrawlers: rows(false) };
   if (result.state === "no-file") {
     const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map(agent => describeRobotsHandling(source, robotsEngine(agent), locale)))].join(" · ");
     add("INFO", t("공통", "General"), "robots.txt", `${target} — ${describeRobotsFetch(source, locale)}. ${handling}`, "naver-search");
@@ -388,7 +388,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   return result;
 }
 
-function toMarkdown({ target, checkedAt, results, indexing }) {
+function toMarkdown({ target, checkedAt, results, indexing, robots }) {
   const icon = { FAIL: "❌", WARN: "⚠️", INFO: "ℹ️" };
   const order = { FAIL: 0, WARN: 1, INFO: 2 };
   const grouped = new Map();
@@ -409,6 +409,7 @@ function toMarkdown({ target, checkedAt, results, indexing }) {
       ...(indexing.omitted ? [`- … +${indexing.omitted}`] : []),
       "",
     ] : []),
+    ...(robots?.scopeNote ? [robots.scopeNote, ""] : []),
     t("| 상태 | 채널 | 항목 | 내용 | Skill |", "| Status | Channel | Check | Details | Skill |"),
     "| --- | --- | --- | --- | --- |",
     ...rows.map((r) => `| ${icon[r.level]} | ${r.channel} | ${r.item}${r.n > 1 ? ` ×${r.n}` : ""} | ${String(r.detail).replace(/\|/g, "\\|")} | ${r.skill} |`),

@@ -73,6 +73,14 @@
 | Daum 검색 도움말: [웹문서 검색이란(로봇 안내)](https://cs.daum.net/faq/service/15/category/4118/detail/28961), [웹문서 노출](https://cs.daum.net/faq/service/15/category/4118/detail/28967), [웹마스터도구 PIN](https://cs.daum.net/faq/service/15/category/4118/detail/38321), [검색등록 목록](https://cs.daum.net/faq/service/15/category/9334), [연관 채널](https://cs.daum.net/faq/service/15/category/9334/detail/38911), [카카오톡 채널](https://cs.daum.net/faq/service/15/category/9334/detail/34269), [카카오맵](https://cs.daum.net/faq/service/15/category/9334/detail/38557) | verified | |
 | [Daum 웹마스터도구](https://webmaster.daum.net/) | unverified | 로그인 페이지로 이동 |
 
+### AI 검색 크롤러와 선택 파일 (2026-12-03 확인)
+
+| 문서 | 확인 내용 |
+| --- | --- |
+| [Kimi 크롤러 정책](https://www.kimi.ai/policies/kimi-crawlers) | `Kimi-SearchBot`은 검색 색인, `Kimi-User`는 사용자 요청, `KimiBot`은 학습용. 검색 봇을 차단하면 Kimi 검색 결과에서 제외되며, 사용자 요청에는 robots.txt가 직접 적용되지 않을 수 있음. 봇별 IP 목록과 `Crawl-delay`도 안내 |
+| [DeepSeek 검색 API](https://api-docs.deepseek.com/guides/search/) | 자체 검색 엔진을 사용한다고 명시. 이 문서에서 크롤러 이름과 robots.txt 처리 방식을 확인할 수 없어 접근 판정에서 제외 |
+| [Google 검색의 생성형 AI 최적화 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) | Google 검색은 생성형 AI 기능을 포함해 `llms.txt`를 사용하지 않음 |
+
 ### 판정 로직 근거 (2026-12-01 확인)
 
 ego-lite 브라우저로 원문을 열어 확인했습니다. 로그인 후 화면과 문서에 없는 내용은 근거로 쓰지 않습니다.

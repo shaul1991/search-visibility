@@ -1,5 +1,7 @@
 import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 
+import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
+
 const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 const RELEASE_API = "https://api.github.com/repos/shaul1991/search-visibility/releases/latest";
 const UPDATE_CACHE_KEY = "sv_ext_latest_release";
@@ -304,7 +306,7 @@ function render() {
       return `
       <div class="bot-pill">
         <div class="bot-top"><span class="bot-agent">${esc(b.agent)}</span></div>
-        <div class="bot-sub"><span>${esc(b.label)}</span><span class="badge badge-INFO">${esc(t.unknown)}</span></div>
+        <div class="bot-sub"><span>${esc(b.labels?.[lang] || b.label)}</span><span class="badge badge-INFO">${esc(t.unknown)}</span></div>
       </div>`;
     }
     const desired = Object.prototype.hasOwnProperty.call(overrides, b.agent) ? overrides[b.agent] : b.allowed;
@@ -316,7 +318,7 @@ function render() {
           <label class="sw"><input type="checkbox" data-bot="${esc(b.agent)}" aria-label="${esc(b.agent)}"${desired ? " checked" : ""} /><span class="sl"></span></label>
         </div>
         <div class="bot-sub">
-          <span>${esc(b.label)}</span>
+          <span>${esc(b.labels?.[lang] || b.label)}</span>
           <span class="badge ${desired ? "badge-PASS" : "badge-WARN"}">${esc(desired ? t.allowed : t.blocked)}</span>
         </div>
       </div>`;
@@ -376,6 +378,7 @@ function render() {
         <span>${esc(t.botsTitle)}</span>
         ${changedCount > 0 ? `<button type="button" class="btn-outline" id="reset-bots" style="padding:2px 8px;font-size:11px">${esc(t.reset)} (${changedCount})</button>` : ""}
       </div>
+      <div class="scope-note">${esc(CRAWLER_SCOPE_NOTES[lang] || CRAWLER_SCOPE_NOTES.en)}</div>
       ${bots.some((b) => typeof b.allowed !== "boolean") ? `<div class="scope-note">${esc(t.robotsUnread)}</div>` : ""}
       <div class="bot-grid">${botsHtml}</div>
     </section>

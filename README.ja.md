@@ -2,7 +2,7 @@
 
 [English](README.md) · [한국어](README.ko.md) · **日本語** · [Español](README.es.md) · [简体中文](README.zh.md) · **[無料Webチェックリストを試す ↗](https://search-visibility.js.org/?lang=ja)**
 
-Webサイトの検索・AI可視性（SEO / AEO / GEO）を1か所で診断できる、外部依存ゼロのオープンソースCLI・ローカルMCPサーバー・Agent Skillsです。技術SEO、AIクローラー許可設定、`llms.txt`、内部リンククロール、Google Search Console実績、GA4/サーバーログのAI流入、競合AI引用比較（SoV・Citation Gap・Wilson信頼区間）をローカルHTML・JSONレポートで確認できます。
+Search Visibility は、AI検索での可視性（GEO・AEO）と技術SEOを監査するオープンソースのCLI兼MCPサーバーです。AIクローラーに適用されるrobots.txtの規則、任意の `llms.txt`、インデックス登録の指示、JSON-LDを点検し、Google Search Consoleの実績と記録したAI回答の引用を確認できます。
 
 > **インストール不要で10秒テスト**: [https://search-visibility.js.org/?lang=ja](https://search-visibility.js.org/?lang=ja) に公開URLを入力すると、リアルタイムチェックリストに加えて検索・AI・SNSクローラーを **On/Off トグル** し、`robots.txt` 変更ルール付きの **AIエージェント向け修正プロンプト** をすぐにコピーできます。
 
@@ -10,12 +10,22 @@ Webサイトの検索・AI可視性（SEO / AEO / GEO）を1か所で診断で�
 
 ## 1分クイックスタート
 
-Node.js 18以降が必要です。外部パッケージやAPIキーは不要です。
+Node.js 18以降が必要です。`npx` はnpmで公開されているCLIを実行します。URLを監査対象のページに置き換えてください。
 
 ```sh
 # 単一URLまたはサイトマップ自動検出で診断
 npx search-visibility https://example.org/ --lang en
+```
 
+Claude Codeで同じ監査ツールを使うには、ローカルMCPサーバーを登録します。
+
+```sh
+claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
+```
+
+[Codex・Cursorの設定](#ローカルmcpサーバー設定)
+
+```sh
 # 内部リンクBFSクロール（リンク切れ・リダイレクトチェーン・孤立ページ検出）
 npx search-visibility https://example.org/ --crawl --max-pages 40 --lang en
 
@@ -31,9 +41,9 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 機能 | 確認できる内容 |
 | --- | --- |
 | 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
-| `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンク有効性 |
+| `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンク有効性。両ファイルは任意です。Google検索はAI機能を含め、`llms.txt` を使用しません。 [Google検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
-| AIクローラー規則 | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot` 等の許可・ブロック状況 |
+| AIクローラーのrobots.txtチェック | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User`、`KimiBot` などに適用される規則 |
 | SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedInのクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
@@ -65,6 +75,7 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 ## 判定ルール
 
 - **robots.txt** の規則は最終URLのパスとクエリに適用します。robots.txt を読み取れない場合（429・5xx・タイムアウト・ネットワークエラー）、クローラーのアクセスは**未確認**であり「許可」とは表示しません。Webチェックリストと拡張機能はトグルを非表示にし、AIプロンプトも robots.txt の変更を指示しません。JSONは `"decision": "unknown"`、`"allowed": null` です（Web APIはこれらのボットを `crawlerMatrix` ではなく `crawlerUnverified` に入れます）。404 では文書化された「制限規則なし」の根拠を表示します。
+- **Kimi・DeepSeek**。`Kimi-SearchBot`（検索）と `Kimi-User`（ユーザーの要求）をブロックする規則は WARN です。Kimi によると、ユーザーの要求には robots.txt が直接適用されない場合があります。学習用の `KimiBot` のブロックは INFO です。DeepSeek の検索ドキュメントにはクローラー名と robots.txt の扱いの記載がないため、アクセス可否を判定できません。
 - **インデックス拒否**（robots メタ・`X-Robots-Tag` の `noindex`・`none`・期限を過ぎた `unavailable_after`。解釈できない日付は判定しません）は、対象ボット・出所・指示値とともにスコアの上に表示します。意図的に除外するページは `intentionallyExcluded`、`--expect-excluded`、またはWeb・拡張機能のチェックボックスで指定します。拡張機能の現在タブ診断では HTTP ステータスとヘッダーは未観測と表示します。結果が非常に多い場合は、拒否の根拠を50件、JSON-LD ブロックの詳細を200件まで表示し、省略した件数を示します。
 - **JSON-LD** はブロックごとに、構文エラー、`@type` なし、必須プロパティ不足、検査したプロパティの確認、詳細検査未対応を区別します。合格は列挙したプロパティの範囲のみを意味します。
 - **hreflang** は HTML、HTTP `Link` ヘッダー、XMLサイトマップの宣言を認め、コード・自己参照・戻りリンク・競合を検査します。収集範囲外の対象は未確認、`x-default` の欠如は任意の案内です。
@@ -100,6 +111,8 @@ CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応してい�
 
 Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`）。
 
+Cursor では以下を `.cursor/mcp.json` に追加し、サーバーの設定に `"type": "stdio"` を指定します。
+
 ```json
 {
   "mcpServers": {
@@ -109,6 +122,12 @@ Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます�
     }
   }
 }
+```
+
+Codex には次のコマンドで登録します。
+
+```sh
+codex mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 詳細な設定リファレンス・各プラットフォームガイド・12種類のAgent Skills一覧は [English README](README.md) または [한국어 README](README.ko.md) をご覧ください。
