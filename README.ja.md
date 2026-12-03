@@ -109,6 +109,8 @@ CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応してい�
 
 ## ローカルMCPサーバー設定
 
+[![Glama で Search Visibility サーバーを見る](https://glama.ai/mcp/servers/shaul1991/search-visibility/badges/score.svg)](https://glama.ai/mcp/servers/shaul1991/search-visibility)
+
 Node.js 18+ で `npx -y search-visibility mcp --lang en` を起動できます（提供ツール: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`）。
 
 Cursor では以下を `.cursor/mcp.json` に追加し、サーバーの設定に `"type": "stdio"` を指定します。

@@ -109,6 +109,8 @@ La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano
 
 ## Servidor MCP local
 
+[![Ver el servidor Search Visibility en Glama](https://glama.ai/mcp/servers/shaul1991/search-visibility/badges/score.svg)](https://glama.ai/mcp/servers/shaul1991/search-visibility)
+
 Ejecuta `npx -y search-visibility mcp --lang en` con Node.js 18+ (herramientas: `audit_url`, `audit_site`, `build_report`, `compare_reports`, `analyze_observations`).
 
 En Cursor, añade esta entrada a `.cursor/mcp.json` e incluye `"type": "stdio"` en el objeto del servidor.

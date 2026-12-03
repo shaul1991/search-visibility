@@ -315,6 +315,8 @@ The HTML and JSON reports combine start-page technical checks with crawl finding
 
 ## Use the local MCP server
 
+[![View the Search Visibility server on Glama](https://glama.ai/mcp/servers/shaul1991/search-visibility/badges/score.svg)](https://glama.ai/mcp/servers/shaul1991/search-visibility)
+
 Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newline-delimited JSON-RPC over stdio and returns tool data as JSON in a text content block. Supported MCP revisions are 2025-06-18 and 2025-11-25.
 
 | Tool | Input |
