@@ -6,8 +6,8 @@ import { parseAiReferrals } from "./ai-referrals.mjs";
 import { t, withLocale } from "./locale.mjs";
 import { CONFIG_KEYS, buildReport, configFileReferences } from "./report-input.mjs";
 import { parseSearchPerformance } from "./search-performance.mjs";
-import { compareReports, renderComparison } from "./visibility-comparison.mjs";
-import { renderReport } from "./visibility-report.mjs";
+import { compareHistory, compareReports, MAX_HISTORY_REPORTS, renderComparison, renderHistory } from "./visibility-comparison.mjs";
+import { renderReport, renderSavedReport } from "./visibility-report.mjs";
 
 // CLI와 같은 파일당 상한.
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -19,13 +19,13 @@ const SINGLE_INPUTS = ["searchConsole", "googleAiPerformance", "bingAiPerformanc
 export const IMPORT_COPY = {
   en: {
     title: "Import & compare",
-    intro: "Build a report from export files, open a saved report, or compare two reports.",
+    intro: "Build a report from export files, open a saved report, or compare up to ten reports.",
     privacy: "Files are read in this browser and are not uploaded.",
     back: "Back to the checklist",
     language: "Language",
     filesTitle: "Files",
     filesLabel: "Add files",
-    filesHelp: "Choose or drop files here. Open one report.json or compare two. For a new report, add a CLI config with its referenced files or individual exports. Up to 16 MiB per file.",
+    filesHelp: "Choose or drop files here. Open one report.json or compare up to ten. For a new report, add a CLI config with its referenced files or individual exports. Up to 16 MiB per file.",
     selected: "Selected files",
     none: "No files selected.",
     reading: "Reading files…",
@@ -89,20 +89,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} is larger than 16 MiB. Remove it or use a smaller export.",
       unreadable: "{name} could not be read: {message}",
       "duplicate-type": "Choose only one file as {type}: {names}",
-      "too-many-reports": "Keep at most two report.json files ({names}).",
+      "too-many-reports": "Keep at most ten report.json files ({names}).",
       "mixed-compare": "To open or compare saved reports, remove the other files or mark them “Not used”.",
       "brand-required": "Enter a brand name to analyse AI answers.",
     },
   },
   ko: {
     title: "가져오기와 비교",
-    intro: "내려받은 자료로 보고서를 만들거나, 저장한 보고서를 열거나, 보고서 두 개를 비교합니다.",
+    intro: "내려받은 자료로 보고서를 만들거나, 저장한 보고서를 열거나, 보고서를 최대 열 개까지 비교합니다.",
     privacy: "파일은 이 브라우저에서만 읽으며 업로드하지 않습니다.",
     back: "체크리스트로 돌아가기",
     language: "언어",
     filesTitle: "파일",
     filesLabel: "파일 추가",
-    filesHelp: "파일을 선택하거나 여기로 끌어다 놓으세요. report.json 한 개를 열거나 두 개를 비교할 수 있습니다. 새 보고서에는 CLI 설정과 그 설정이 가리키는 파일 또는 개별 내보내기 파일을 추가하세요. 파일당 최대 16 MiB입니다.",
+    filesHelp: "파일을 선택하거나 여기로 끌어다 놓으세요. report.json 한 개를 열거나 최대 열 개까지 비교할 수 있습니다. 새 보고서에는 CLI 설정과 그 설정이 가리키는 파일 또는 개별 내보내기 파일을 추가하세요. 파일당 최대 16 MiB입니다.",
     selected: "선택한 파일",
     none: "선택한 파일이 없습니다.",
     reading: "파일을 읽는 중입니다…",
@@ -166,20 +166,20 @@ export const IMPORT_COPY = {
       "too-large": "16 MiB보다 큰 파일입니다 ({name}). 삭제하거나 더 작은 내보내기를 사용하세요.",
       unreadable: "파일을 읽지 못했습니다 ({name}): {message}",
       "duplicate-type": "{type} 파일은 하나만 선택하세요: {names}",
-      "too-many-reports": "report.json을 최대 두 개만 남겨 주세요 ({names}).",
+      "too-many-reports": "report.json을 최대 열 개만 남겨 주세요 ({names}).",
       "mixed-compare": "저장한 보고서를 열거나 비교하려면 다른 파일을 ‘사용 안 함’으로 바꾸거나 삭제하세요.",
       "brand-required": "AI 답변을 분석하려면 브랜드 이름을 입력하세요.",
     },
   },
   ja: {
     title: "インポートと比較",
-    intro: "書き出したファイルからレポートを作成したり、保存したレポートを開いたり、2つのレポートを比較したりできます。",
+    intro: "書き出したファイルからレポートを作成したり、保存したレポートを開いたり、最大10件のレポートを比較したりできます。",
     privacy: "ファイルはこのブラウザー内でのみ読み込み、アップロードしません。",
     back: "チェックリストに戻る",
     language: "言語",
     filesTitle: "ファイル",
     filesLabel: "ファイルを追加",
-    filesHelp: "ファイルを選択するか、ここにドロップしてください。report.json を1つ開くか、2つ比較できます。新規作成には CLI 設定と参照先ファイル、または個別の書き出しファイルを追加してください。1ファイルにつき最大 16 MiB です。",
+    filesHelp: "ファイルを選択するか、ここにドロップしてください。report.json を1つ開くか、最大10件を比較できます。新規作成には CLI 設定と参照先ファイル、または個別の書き出しファイルを追加してください。1ファイルにつき最大 16 MiB です。",
     selected: "選択中のファイル",
     none: "ファイルが選択されていません。",
     reading: "ファイルを読み込んでいます…",
@@ -243,20 +243,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} は 16 MiB を超えています。削除するか、小さいエクスポートを使ってください。",
       unreadable: "{name} を読み込めませんでした: {message}",
       "duplicate-type": "{type} には1つのファイルだけを選択してください: {names}",
-      "too-many-reports": "report.json は2つまでにしてください（{names}）。",
+      "too-many-reports": "report.json は10件までにしてください（{names}）。",
       "mixed-compare": "保存したレポートを開くか比較するには、他のファイルを「使用しない」にするか削除してください。",
       "brand-required": "AI 回答を分析するにはブランド名を入力してください。",
     },
   },
   es: {
     title: "Importar y comparar",
-    intro: "Crea un informe a partir de exportaciones, abre un informe guardado o compara dos informes.",
+    intro: "Crea un informe a partir de exportaciones, abre un informe guardado o compara hasta diez informes.",
     privacy: "Los archivos se leen en este navegador y no se suben.",
     back: "Volver a la lista de verificación",
     language: "Idioma",
     filesTitle: "Archivos",
     filesLabel: "Añadir archivos",
-    filesHelp: "Selecciona archivos o arrástralos aquí. Abre un report.json o compara dos. Para crear un informe, añade una configuración de la CLI con los archivos que referencia o exportaciones sueltas. Máximo de 16 MiB por archivo.",
+    filesHelp: "Selecciona archivos o arrástralos aquí. Abre un report.json o compara hasta diez. Para crear un informe, añade una configuración de la CLI con los archivos que referencia o exportaciones sueltas. Máximo de 16 MiB por archivo.",
     selected: "Archivos seleccionados",
     none: "No hay archivos seleccionados.",
     reading: "Leyendo archivos…",
@@ -320,20 +320,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} supera los 16 MiB. Quítalo o usa una exportación más pequeña.",
       unreadable: "No se pudo leer {name}: {message}",
       "duplicate-type": "Elige un solo archivo como {type}: {names}",
-      "too-many-reports": "Conserva como máximo dos archivos report.json ({names}).",
+      "too-many-reports": "Conserva como máximo diez archivos report.json ({names}).",
       "mixed-compare": "Para abrir o comparar informes guardados, quita los demás archivos o márcalos como «No usar».",
       "brand-required": "Introduce un nombre de marca para analizar respuestas de IA.",
     },
   },
   zh: {
     title: "导入与对比",
-    intro: "使用导出的文件生成报告，打开已保存的报告，或对比两份报告。",
+    intro: "使用导出的文件生成报告，打开已保存的报告，或最多对比十份报告。",
     privacy: "文件仅在此浏览器中读取，不会上传。",
     back: "返回检查清单",
     language: "语言",
     filesTitle: "文件",
     filesLabel: "添加文件",
-    filesHelp: "选择文件或将其拖到这里。可以打开一份 report.json 或对比两份。如需生成新报告，请添加 CLI 配置及其引用的文件，或单独的导出文件。每个文件最多 16 MiB。",
+    filesHelp: "选择文件或将其拖到这里。可以打开一份 report.json 或最多对比十份。如需生成新报告，请添加 CLI 配置及其引用的文件，或单独的导出文件。每个文件最多 16 MiB。",
     selected: "已选文件",
     none: "尚未选择文件。",
     reading: "正在读取文件…",
@@ -397,7 +397,7 @@ export const IMPORT_COPY = {
       "too-large": "{name} 超过 16 MiB。请移除或使用更小的导出文件。",
       unreadable: "无法读取 {name}：{message}",
       "duplicate-type": "{type} 只能选择一个文件：{names}",
-      "too-many-reports": "最多保留两份 report.json（{names}）。",
+      "too-many-reports": "最多保留十份 report.json（{names}）。",
       "mixed-compare": "如需打开或对比已保存的报告，请移除其他文件或将其设为“不使用”。",
       "brand-required": "要分析 AI 回答，请输入品牌名称。",
     },
@@ -579,12 +579,14 @@ function savedReportPlan(assigned, problems, swap) {
   const reports = assigned.filter((entry) => entry.type === "report");
   if (assigned.length > reports.length) problems.push({ code: "mixed-compare" });
   if (reports.length === 1) return planned({ mode: "view", reportEntry: reports[0], problems });
-  if (reports.length > 2) problems.push({ code: "too-many-reports", names: reports.map((entry) => entry.name) });
+  if (reports.length > MAX_HISTORY_REPORTS) problems.push({ code: "too-many-reports", names: reports.map((entry) => entry.name) });
   // 생성 시각이 앞선 보고서를 변경 전으로 둔다. 시각을 알 수 없으면 선택한 순서를 따른다.
   if (reports.length === 2) {
     const [first, last] = reports.map((entry) => Date.parse(entry.generatedAt));
     if (last < first) reports.reverse();
     if (swap) reports.reverse();
+  } else if (reports.every(({ generatedAt }) => Number.isFinite(Date.parse(generatedAt)))) {
+    reports.sort((a, b) => Date.parse(a.generatedAt) - Date.parse(b.generatedAt));
   }
   return planned({ mode: "compare", reports, problems });
 }
@@ -651,17 +653,6 @@ export async function runImport(plan, { lang } = {}) {
   return { kind: "report", report, html: renderReport(report) };
 }
 
-function isSavedReport(report) {
-  if (report?.schemaVersion !== 1 || typeof report.generatedAt !== "string" || !Array.isArray(report.site?.pages) ||
-      !report.site.pages.every((page) => typeof page?.target === "string" && Array.isArray(page.results)) ||
-      !Number.isSafeInteger(report.ai?.sampleSize) || report.ai.sampleSize < 0 || !Array.isArray(report.ai.byEngine)) return false;
-  const crawl = report.site.crawl;
-  if (crawl == null) return true;
-  const lists = ["visited", "blocked", "brokenLinks", "redirectChains", "orphanPages", "errors"];
-  return lists.every((key) => Array.isArray(crawl[key])) && Array.isArray(crawl.sitemap?.warnings) &&
-    typeof crawl.orphanCheckComplete === "boolean";
-}
-
 /** 저장한 점검 데이터를 다시 수집하지 않고 공용 HTML 렌더러로 표시한다. */
 export function runView(plan, { lang, uiLang = lang ?? "en" } = {}) {
   const reportLang = lang ?? defaultReportLang(plan, uiLang);
@@ -669,20 +660,22 @@ export function runView(plan, { lang, uiLang = lang ?? "en" } = {}) {
   const { name, text } = plan.reportEntry;
   try {
     const report = JSON.parse(withoutBom(text));
-    if (isSavedReport(report)) {
-      return { kind: "report", report, json: text, html: renderReport({ ...report, locale: reportLang }) };
-    }
+    return { kind: "report", report, json: text, html: renderSavedReport(report, reportLang) };
   } catch {
-    // 중첩된 결과 구조를 읽지 못한 경우에도 같은 파일 오류를 표시한다.
+    throw new Error(fill((IMPORT_COPY[uiLang] ?? IMPORT_COPY.en).invalidReport, { name }));
   }
-  throw new Error(fill((IMPORT_COPY[uiLang] ?? IMPORT_COPY.en).invalidReport, { name }));
 }
 
 /** CLI의 compare와 같은 비교 결과와 HTML을 만든다. */
 export function runComparison(plan, { lang = "ko" } = {}) {
   requireReady(plan, lang, "compare");
   return withLocale(lang, () => {
-    const [before, after] = plan.reports.map((entry) => parseJson(entry.text, entry.name));
+    const reports = plan.reports.map((entry) => parseJson(entry.text, entry.name));
+    if (reports.length > 2) {
+      const history = compareHistory(reports);
+      return { kind: "history", report: history, html: renderHistory(history) };
+    }
+    const [before, after] = reports;
     const report = compareReports(before, after);
     return { kind: "comparison", report, html: renderComparison(report) };
   });
@@ -958,7 +951,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   }
 
   function showResult({ kind, report, json, html }) {
-    const base = kind === "comparison" ? "comparison" : "report";
+    const base = kind === "comparison" || kind === "history" ? kind : "report";
     state.downloads = [
       [`${base}.json`, json ?? `${JSON.stringify(report, null, 2)}\n`, "application/json"],
       [`${base}.html`, html, "text/html;charset=utf-8"],

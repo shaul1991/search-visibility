@@ -1,5 +1,5 @@
 import { currentLocale, t } from "./locale.mjs";
-import { html, renderCitationGaps } from "./visibility-report.mjs";
+import { html, renderCitationGaps, renderPercentBar } from "./visibility-report.mjs";
 import { pairObservations } from "./comparison-pairs.mjs";
 import { compareScopes, comparisonStatus, describeReason, fieldLabel, rowsOutsidePeriod, statusLabel, valueText } from "./scope.mjs";
 
@@ -8,6 +8,9 @@ const SEARCH_FIELDS = ["property", "reportType", "dimension", "searchType", "agg
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const rate = value => value === null || (Number.isFinite(value) && value >= 0 && value <= 1);
 const engineKey = name => name.normalize("NFKC").toLowerCase();
+export const MAX_HISTORY_REPORTS = 10;
+const scoreOf = ({ score }) => typeof score?.ruleset === "string" && Number.isFinite(score.value) &&
+  score.value >= 0 && score.value <= 100 ? { value: score.value, ruleset: score.ruleset } : null;
 
 // 보고서에는 담기지만 전후 비교를 계산하지 않는 자료. 키는 report.json의 위치이며 notCompared의 code로 쓴다.
 const NOT_COMPARED = {
@@ -15,6 +18,10 @@ const NOT_COMPARED = {
   naverSearchAdvisor: () => t("네이버 서치어드바이저", "Naver Search Advisor"),
   urlInspection: () => t("Google URL 검사", "Google URL Inspection"),
   aiReferrals: () => t("AI 유입", "AI referrals"),
+  externalSignals: () => t("외부 신호로 산출한 개선 우선순위", "Improvement priorities from external signals"),
+  botLogs: () => t("크롤러 액세스 로그", "Crawler access logs"),
+  geoAssets: () => t("검색 가시성 파일 초안", "Search visibility file drafts"),
+  probe: () => t("API 질의의 사실 검토와 인용 도메인", "API probe fact review and citation domains"),
   "site.crawl": () => t("내부 링크 크롤링", "Internal link crawl"),
 };
 
@@ -101,7 +108,7 @@ function snapshot(report, label) {
     const value = path.split(".").reduce((parent, key) => parent?.[key], report);
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   });
-  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition, inputs };
+  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition, inputs, score: scoreOf(report.site) };
 }
 
 function change(before, after, comparable = true) {
@@ -252,6 +259,10 @@ function compareCompetition(before, after, completeSample) {
 export function compareReports(beforeReport, afterReport) {
   const before = snapshot(beforeReport, t("변경 전", "before"));
   const after = snapshot(afterReport, t("변경 후", "after"));
+  return compareSnapshots(before, after);
+}
+
+function compareSnapshots(before, after) {
   const sameTargets = JSON.stringify(before.targets) === JSON.stringify(after.targets);
   const reasons = siteReasons(before, after);
   const siteComparable = reasons.length === 0;
@@ -268,6 +279,7 @@ export function compareReports(beforeReport, afterReport) {
     const sides = [["before", before], ["after", after]].filter(([, side]) => side.inputs.includes(code)).map(([name]) => name);
     return sides.length ? [{ code, sides, message: describeNotCompared({ code, sides }) }] : [];
   });
+  const score = comparisonScore(before, after, siteComparable);
   return {
     schemaVersion: 1, kind: "comparison", locale: currentLocale(), generatedAt: new Date().toISOString(),
     before: before.metadata, after: after.metadata,
@@ -275,6 +287,7 @@ export function compareReports(beforeReport, afterReport) {
       before: before.site, after: after.site, sameTargets, comparable: siteComparable, reasons,
       fail: change(siteValue(before.site, "fail"), siteValue(after.site, "fail"), siteComparable),
       warn: change(siteValue(before.site, "warn"), siteValue(after.site, "warn"), siteComparable),
+      ...(score && { score }),
     },
     searchPerformance: compareSearch(before.search, after.search),
     ai: { competition: compareCompetition(before.competition, after.competition, completeSample), byEngine },
@@ -282,19 +295,101 @@ export function compareReports(beforeReport, afterReport) {
   };
 }
 
+function comparisonScore(before, after, comparable) {
+  if (!before.score && !after.score) return null;
+  const sameRules = Boolean(before.score && after.score && before.score.ruleset === after.score.ruleset);
+  return change(before.score?.value ?? null, after.score?.value ?? null, comparable && sameRules);
+}
+
+export function compareHistory(reports) {
+  if (!Array.isArray(reports) || reports.length < 2 || reports.length > MAX_HISTORY_REPORTS) {
+    throw new Error(t(`보고서를 2~${MAX_HISTORY_REPORTS}개 지정하세요.`, `Provide 2 to ${MAX_HISTORY_REPORTS} reports.`));
+  }
+  const snapshots = reports.map((report, index) => snapshot(report, String(index + 1)));
+  return {
+    schemaVersion: 1, kind: "history", locale: currentLocale(), generatedAt: new Date().toISOString(),
+    snapshots: snapshots.map(({ metadata, site, score, competition, inputs }) => ({
+      ...metadata, score, fail: site.pages > site.auditErrors ? site.fail : null,
+      warn: site.pages > site.auditErrors ? site.warn : null,
+      citations: (competition?.brands ?? []).map(({ brand, citationRate, sampleSize }) => ({ brand, citationRate, sampleSize })),
+      ...(inputs.length && { notCompared: inputs }),
+    })),
+    steps: snapshots.slice(1).map((after, index) => {
+      const before = snapshots[index];
+      const reasons = siteReasons(before, after);
+      const comparable = reasons.length === 0;
+      return { comparable, reasons, score: comparisonScore(before, after, comparable),
+        fail: change(before.site.fail, after.site.fail, comparable),
+        warn: change(before.site.warn, after.site.warn, comparable) };
+    }),
+  };
+}
+
+const comparisonStyles = `
+body{font:1rem/1.5 system-ui,sans-serif;color:#14243a;background:#f4f7fa;margin:auto;max-width:56rem;padding:1rem}
+table{width:100%;table-layout:fixed;border-collapse:collapse;background:white;margin:1rem 0;overflow-wrap:anywhere}
+li{overflow-wrap:anywhere}
+caption,th,td{padding:.55rem;text-align:right;border-bottom:1px solid #d8e0e9}
+caption,th:first-child{text-align:left}caption{font-weight:bold;background:#dce8f2}
+.rate-bar{display:block;width:100%;height:.45rem;margin:.25rem 0}
+.trend{display:block;width:100%;height:auto;max-height:14rem;background:white}
+@media print{body{background:white}table{break-inside:avoid}}
+`;
+
+function scoreTrend(values, steps) {
+  if (!values.some(Number.isFinite)) return "";
+  const point = (value, index) => [18 + index * 324 / (values.length - 1), 110 - value];
+  const marks = values.map((value, index) => {
+    if (!Number.isFinite(value)) return "";
+    const [x, y] = point(value, index);
+    const before = values[index - 1];
+    const line = index && steps[index - 1]?.delta != null && Number.isFinite(before)
+      ? `<line x1="${point(before, index - 1)[0]}" y1="${point(before, index - 1)[1]}" x2="${x}" y2="${y}" stroke="#15745b" stroke-width="2"/>` : "";
+    return `${line}<circle cx="${x}" cy="${y}" r="3" fill="#15745b"/><text x="${x}" y="125" text-anchor="middle" font-size="9">${index + 1}</text>`;
+  }).join("");
+  return `<svg class="trend" aria-hidden="true" viewBox="0 0 360 130">
+    <path d="M 18 10 H 342 M 18 60 H 342 M 18 110 H 342" stroke="#d8e0e9" fill="none"/>${marks}</svg>`;
+}
+
+export function renderHistory({ snapshots, steps }) {
+  const title = t("검색 가시성 리포트 추이", "Search Visibility report history");
+  const measured = value => Number.isFinite(value) ? value : "—";
+  const citations = snapshots.map((row, index) => row.citations.length ? `<table><caption>${index + 1} · <time>${html(row.generatedAt)}</time></caption>
+<thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("답변 표본", "Answer sample")}</th><th scope="col">${t("인용률", "Citation rate")}</th></tr></thead>
+<tbody>${row.citations.map(({ brand, citationRate, sampleSize }) => `<tr><th scope="row">${html(brand)}</th><td>${html(sampleSize)}</td>
+<td>${Number.isFinite(citationRate) ? new Intl.NumberFormat(currentLocale(), { style: "percent", maximumFractionDigits: 1 }).format(citationRate) : "—"}${renderPercentBar(citationRate)}</td></tr>`).join("")}</tbody></table>` : "").join("");
+  return `<!doctype html><html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1>
+<p>${t("같은 점검 조건에서 관측한 공용 CI 규칙의 점수만 선으로 연결합니다.", "Lines connect common CI rule scores only when audit conditions match.")}</p>
+${scoreTrend(snapshots.map(row => row.score?.value), steps.map(step => step.score))}
+<table><caption>${t("보고서별 기술 점검", "Technical checks by report")}</caption>
+<thead><tr><th scope="col">${t("보고서", "Report")}</th><th scope="col">${t("CI 규칙 점수", "CI rule score")}</th><th scope="col">FAIL</th><th scope="col">WARN</th></tr></thead>
+<tbody>${snapshots.map((row, index) => `<tr><th scope="row">${index + 1} · <time>${html(row.generatedAt)}</time> ${html(row.brand)}${row.sample ? t(" (합성 예시)", " (synthetic sample)") : ""}</th>
+<td>${measured(row.score?.value)}</td><td>${measured(row.fail)}</td><td>${measured(row.warn)}</td></tr>`).join("")}</tbody></table>
+${steps.map((step, index) => step.reasons.length || step.score?.delta === null ? `<p>${index + 1} → ${index + 2} · ${step.reasons.length
+  ? step.reasons.map(reason => html(describeReason(reason))).join(" · ")
+  : t("CI 점수의 근거 또는 규칙 버전이 다릅니다.", "CI scores are missing or use different scoring rules.")}</p>` : "").join("")}
+${snapshots.some(row => row.notCompared?.length) ? `<section><h2>${t("추이에 포함하지 않은 자료", "Inputs excluded from the trend")}</h2>
+<ul>${snapshots.map((row, index) => row.notCompared?.length ? `<li>${index + 1} · ${row.notCompared.map(code =>
+  html(Object.hasOwn(NOT_COMPARED, code) ? NOT_COMPARED[code]() : code)).join(", ")}</li>` : "").join("")}</ul></section>` : ""}
+${citations ? `<section><h2>${t("리포트별 경쟁사 인용률", "Competitive citation rates by report")}</h2>${citations}</section>` : ""}
+</main></body></html>\n`;
+}
+
 export function renderComparison({ before, after, site, searchPerformance: search, ai, notCompared = [] }) {
   const title = t("검색 가시성 전후 비교", "Search Visibility comparison");
   const beforeLabel = t("변경 전", "Before");
   const afterLabel = t("변경 후", "After");
   const format = new Intl.NumberFormat(currentLocale(), { maximumFractionDigits: 4 });
-  const row = (label, metric, percentage = false) => {
+  const row = (label, metric, percentage = false, bars = false) => {
     const cell = (value, delta = false) => {
       if (value === null) return "—";
       const sign = delta && value > 0 ? "+" : "";
       const suffix = percentage ? (delta ? t("%p", " pp") : "%") : "";
       return sign + format.format(percentage ? value * 100 : value) + suffix;
     };
-    return `<tr><th scope="row">${html(label)}</th><td>${cell(metric.before)}</td><td>${cell(metric.after)}</td><td>${cell(metric.delta, true)}</td></tr>`;
+    return `<tr><th scope="row">${html(label)}</th><td>${cell(metric.before)}${bars ? renderPercentBar(metric.before) : ""}</td><td>${cell(metric.after)}${bars ? renderPercentBar(metric.after) : ""}</td><td>${cell(metric.delta, true)}</td></tr>`;
   };
   const table = (caption, rows) => `<table><caption>${html(caption)}</caption><thead><tr><th scope="col">${t("지표", "Metric")}</th><th scope="col">${beforeLabel}</th><th scope="col">${afterLabel}</th><th scope="col">${t("증감", "Change")}</th></tr></thead><tbody>${rows}</tbody></table>`;
   const coverage = (label, key) => row(label, change(site.before[key], site.after[key], false));
@@ -337,7 +432,7 @@ export function renderComparison({ before, after, site, searchPerformance: searc
     ${competition.brands.map(brand => table(brand.brand,
       row(t("관측 답변", "Observed answers"), brand.sampleSize) +
       row(t("언급률", "Mention rate"), brand.mentionRate, true) +
-      row(t("인용률", "Citation rate"), brand.citationRate, true) +
+      row(t("인용률", "Citation rate"), brand.citationRate, true, true) +
       row("SoV", brand.shareOfVoice, true))).join("")}
     <h3>${t("인용 격차", "Citation Gap")}</h3>
     <h4>${beforeLabel}</h4>${renderCitationGaps(competition.before)}
@@ -345,19 +440,14 @@ export function renderComparison({ before, after, site, searchPerformance: searc
   return `<!doctype html>
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>${title}</title><style>
-body{font:1rem/1.5 system-ui,sans-serif;color:#14243a;background:#f4f7fa;margin:auto;max-width:56rem;padding:1rem}
-table{width:100%;table-layout:fixed;border-collapse:collapse;background:white;margin:1rem 0;overflow-wrap:anywhere}
-li{overflow-wrap:anywhere}
-caption,th,td{padding:.55rem;text-align:right;border-bottom:1px solid #d8e0e9}
-caption,th:first-child{text-align:left}caption{font-weight:bold;background:#dce8f2}
-@media print{body{background:white}table{break-inside:avoid}}
-</style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>
+<title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>
 <p>${t("—는 측정값 또는 비교값이 없음을 뜻합니다. 비율 증감은 퍼센트포인트입니다.", "A dash marks an unavailable value or change. Rate changes use percentage points.")}</p>
 ${excludedSection}<section><h2>${t("사이트 진단", "Site audit")}</h2>
 <p>${t("동일한 페이지를 같은 색인 목표와 점검 규칙으로, 오류·잘림 없이 robots.txt까지 읽었을 때 증감을 표시합니다.", "Changes require the same pages, indexing intent and audit rules, with complete audits and readable robots.txt.")}</p>
 ${site.reasons?.length ? `<ul>${site.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}
+${site.score ? scoreTrend([site.score.before, site.score.after], [site.score]) : ""}
 ${table(t("발견 항목", "Findings"), row("FAIL", site.fail) + row("WARN", site.warn) +
+    (site.score ? row(t("CI 규칙 점수", "CI rule score"), site.score) : "") +
     coverage(t("페이지 대상", "Page targets"), "pages") +
     coverage(t("페이지 점검 오류", "Page audit errors"), "auditErrors") +
     coverage(t("사이트맵 탐색 오류", "Sitemap discovery errors"), "discoveryErrors"))}</section>

@@ -7,6 +7,8 @@ import { rowsOutsidePeriod } from "./scope.mjs";
 import { describeBlock, describeIndexing } from "./index-status.mjs";
 import { describeRobotsDecision, describeRobotsFetch } from "./robots.mjs";
 import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
+import { CI_RULES } from "./ci-gate.mjs";
+import { renderCrawlerLogSections } from "./crawler-logs.mjs";
 
 export { html };
 
@@ -47,6 +49,7 @@ const styles = `
   .muted, .note { color: var(--muted); }
   .notice { padding: .65rem 1rem; border-inline-start: .25rem solid #aa7728; background: #fbf1d9; }
   code { font: .9rem "IBM Plex Mono",ui-monospace,monospace; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   table { width: 100%; border-collapse: collapse; margin: .75rem 0; font-variant-numeric: tabular-nums; }
   caption { text-align: start; font-weight: 700; margin: .25rem 0; }
   th, td { border-bottom: 1px solid var(--line); padding: .6rem; text-align: start; vertical-align: top; }
@@ -64,7 +67,7 @@ const styles = `
   .index-alert.fail { color: #822f2b; background: #f9e5df; border-color: #822f2b; }
   .index-alert.warn { color: #694411; background: #fcf0cf; border-color: #aa7728; }
   .index-alert .muted { color: inherit; }
-  .scroll { overflow-x: auto; }
+  .scroll, .table { overflow-x: auto; }
   .scroll th, .scroll td { overflow-wrap: break-word; word-break: keep-all; }
   .scroll a, .scroll code { overflow-wrap: anywhere; }
   @media print { .scroll { overflow: visible; } .scroll th, .scroll td { overflow-wrap: anywhere; } }
@@ -72,6 +75,12 @@ const styles = `
   @media print { body { background: white; font-size: 10pt; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
   td small { display: block; }
   .sample-confidence { display: inline-block; padding: .1rem .4rem; border: 1px solid currentColor; border-radius: .4rem; }
+  .rate-bar { display: block; width: 100%; height: .45rem; margin: .25rem 0; }
+  .crawl-tree { margin-block: .15rem; padding-inline-start: .9rem; border-inline-start: 1px solid var(--line); }
+  .crawl-tree li { margin-block: .2rem; }
+  .readiness .status-pass { background: #d9eee2; color: #174433; }
+  .readiness .status-fail { background: #f9e5df; color: #822f2b; }
+  .readiness .status-unverified { background: #eef0f2; color: #324454; }
 `;
 
 const priorities = new Map([["FAIL", 0], ["WARN", 1], ["INFO", 2], ["PASS", 3]]);
@@ -141,20 +150,22 @@ const interactions = `(() => {
   if (list) {
     const pages = [...list.children];
     const severity = document.querySelector('#audit-severity');
+    const category = document.querySelector('#audit-category');
     const order = document.querySelector('#audit-order');
     const noMatches = document.querySelector('#no-matches');
     const update = () => {
       const level = severity.value;
+      const channel = category.value;
       for (const page of pages) {
         const findings = [...page.querySelectorAll('[data-level]')];
-        for (const finding of findings) finding.hidden = !!level && finding.dataset.level !== level;
-        page.hidden = !!level && !findings.some(finding => !finding.hidden);
+        for (const finding of findings) finding.hidden = (level && finding.dataset.level !== level) || (channel && finding.dataset.channel !== channel);
+        page.hidden = !!(level || channel) && !findings.some(finding => !finding.hidden);
       }
       noMatches.hidden = pages.some(page => !page.hidden);
     };
-    severity.onchange = () => {
+    severity.onchange = category.onchange = () => {
       update();
-      if (severity.value) {
+      if (severity.value || category.value) {
         for (const page of pages) if (!page.hidden) page.open = true;
       }
     };
@@ -180,14 +191,14 @@ const interactions = `(() => {
 })();`;
 
 // 위 스크립트의 SHA-256. 브라우저에서도 보고서를 만들 수 있게 값으로 둔다(시험이 스크립트와 대조한다).
-const scriptHash = "Sa1BUTH3SsdBOuIlTAiTK8kiWvqTaUTYmB7ZxT9Uoqk=";
+const scriptHash = "cWNaGOQH9ZwfwbpSX5Kep70NNYFfxXGWfS9oS76rigc=";
 
 function findingsList(results) {
   const ranked = [...results].sort((a, b) => (priorities.get(a.level) ?? 4) - (priorities.get(b.level) ?? 4));
   return `<ul class="findings">${ranked.map((entry) => {
     const tone = entry.level === "FAIL" ? " fail" : entry.level === "WARN" ? " warn" : "";
     const action = actionFor(entry);
-    return `<li data-level="${html(entry.level)}"><span class="tag${tone}">${html(entry.level)}</span>
+    return `<li data-level="${html(entry.level)}" data-channel="${html(entry.channel)}"><span class="tag${tone}">${html(entry.level)}</span>
       <strong>${html(entry.item)}</strong> <span class="muted">${html(entry.channel)}</span>
       <p>${html(entry.detail)}</p>${action ? `<p class="action"><strong>${t("조치", "Action")}</strong> · ${action}</p>` : ""}${entry.skill ? `<small>${t("관련 스킬", "Related skill")} <code>${html(entry.skill)}</code></small>` : ""}</li>`;
   }).join("")}</ul>`;
@@ -255,21 +266,80 @@ function llmsSection(pages) {
     </details>`).join("")}</section>`;
 }
 
+function crawlTree(topology) {
+  const nodes = topology.slice(0, 100);
+  const urls = new Set(nodes.map(node => node.url));
+  const children = new Map();
+  for (const node of nodes) {
+    const parent = urls.has(node.parent) ? node.parent : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(node);
+  }
+  const rendered = new Set();
+  const list = (rows, depth = 0) => `<ul class="crawl-tree">${rows.map(node => {
+    if (rendered.has(node.url)) return "";
+    rendered.add(node.url);
+    const childrenOfNode = children.get(node.url) ?? [];
+    const label = `<code>${html(node.url)}</code>${node.status == null ? "" : ` · HTTP ${html(node.status)}`}
+      ${node.finalUrl && node.finalUrl !== node.url ? ` → <code>${html(node.finalUrl)}</code>` : ""}`;
+    return childrenOfNode.length
+      ? `<li><details${depth === 0 ? " open" : ""}><summary>${label}</summary>${list(childrenOfNode, depth + 1)}</details></li>`
+      : `<li>${label}</li>`;
+  }).join("")}</ul>`;
+  return list(children.get(null) ?? []);
+}
+
+function crawlReadiness(rows) {
+  const copy = CI_GATE_COPY[currentLocale()];
+  return `<div class="scroll"><table class="readiness"><caption>${t("관측한 페이지별 AI 검색 준비 신호", "Observed AI search readiness by page")}</caption>
+    <thead><tr><th scope="col">${t("페이지", "Page")}</th>${CI_RULES.map(rule => `<th scope="col">${html(copy.rules[rule])}</th>`).join("")}</tr></thead>
+    <tbody>${rows.slice(0, 100).map(({ url, checks }) => `<tr><th scope="row">${html(url)}</th>${CI_RULES.map(rule => {
+      const lookup = copy.status;
+      const verdict = checks?.[rule];
+      const status = Object.hasOwn(lookup, verdict?.status) ? verdict.status : "unverified";
+      const values = Array.isArray(verdict?.values) ? verdict.values.map(html).join(", ") : "";
+      return `<td class="status-${status}">${lookup[status]}${values ? `<small>${values}</small>` : ""}</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+function crawlSection(report) {
+  return `<section aria-labelledby="crawl"><h3 id="crawl">${t("내부 링크 크롤링", "Internal link crawl")}</h3>
+      <ul>${crawlLines(report).map(line => `<li>${html(line)}</li>`).join("")}</ul>
+      ${report.topology?.length ? `<h4>${t("처음 발견한 내부 링크 경로", "Internal link discovery tree")}</h4>
+        <p class="note">${t("각 URL을 처음 발견한 페이지를 표시합니다.", "Each URL is grouped under the page where the crawler first found it.")}</p>${crawlTree(report.topology)}` : ""}
+      ${report.readiness?.length ? `<p class="note">${t("준비 신호는 정상 HTML 응답에서 직접 관측한 URL에 대해 표시합니다.",
+        "Readiness signals are shown for URLs whose successful HTML responses were observed.")}</p>${crawlReadiness(report.readiness)}` : ""}</section>`;
+}
+
 function siteSection(site) {
   const notices = site.warnings ?? [];
   const discoveryErrors = site.discoveryErrors ?? [];
+  const categoryCounts = new Map();
+  for (const { channel, level } of site.pages.flatMap(page => page.results ?? [])) {
+    if (typeof channel !== "string" || !channel || !priorities.has(level)) continue;
+    const totals = categoryCounts.get(channel) ?? { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
+    totals[level]++;
+    categoryCounts.set(channel, totals);
+  }
+  const categories = [...categoryCounts.keys()].sort();
+  const levels = ["PASS", "WARN", "FAIL", "INFO"];
+  const categorySummary = categories.length ? `<div class="scroll"><table><caption>${t("범주별 진단 건수", "Checks by category")}</caption>
+    <thead><tr><th scope="col">${t("범주", "Category")}</th>${levels.map(level => `<th scope="col">${level}</th>`).join("")}</tr></thead>
+    <tbody>${categories.map(category => `<tr><th scope="row">${html(category)}</th>
+      ${levels.map(level => `<td>${number(categoryCounts.get(category)[level])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : "";
   return `<section aria-labelledby="pages"><h2 id="pages">${t("페이지별 기술 진단", "Technical checks by page")}</h2>
     ${notices.length ? `<div class="notice"><strong>${t("점검 범위 안내", "Audit scope")}</strong><ul>${notices.map((s) => `<li>${html(s)}</li>`).join("")}</ul></div>` : ""}
     ${site.truncated ? `<p class="note">${t("수집 상한에 도달해 일부 대상만 점검했습니다.", "The collection limit was reached. Only some targets were audited.")}</p>` : ""}
     ${discoveryErrors.length ? `<details><summary>${currentLocale() === "en" ? `Sitemap collection errors: ${number(discoveryErrors.length)}` : `사이트맵 수집 오류 ${discoveryErrors.length}건`}</summary>
       <ul>${discoveryErrors.map((entry) => `<li>${html(entry.target)} · ${html(entry.error)}</li>`).join("")}</ul></details>` : ""}
-    ${site.crawl ? `<section aria-labelledby="crawl"><h3 id="crawl">${t("내부 링크 크롤링", "Internal link crawl")}</h3>
-      <ul>${crawlLines(site.crawl).map(line => `<li>${html(line)}</li>`).join("")}</ul></section>` : ""}
+    ${site.crawl ? crawlSection(site.crawl) : ""}
     ${llmsSection(site.pages)}
+    ${categorySummary}
     ${site.pages.length ? `<div class="controls" id="audit-controls" hidden>
       <label>${t("심각도", "Severity")}<select id="audit-severity"><option value="">${t("모든 진단", "All checks")}</option>${[...priorities.keys()].map((level) => `<option>${level}</option>`).join("")}</select></label>
+      <label>${t("범주", "Category")}<select id="audit-category"><option value="">${t("모든 범주", "All categories")}</option>${categories.map(channel => `<option>${html(channel)}</option>`).join("")}</select></label>
       <label>${t("페이지 정렬", "Page order")}<select id="audit-order"><option value="">${t("점검 순서", "Audit order")}</option><option value="severity">${t("심각도 순", "Highest severity")}</option></select></label>
-    </div><p id="no-matches" role="status" hidden>${t("이 심각도에 해당하는 진단이 없습니다.", "No checks match this severity.")}</p>
+    </div><p id="no-matches" role="status" hidden>${t("선택한 조건에 해당하는 진단이 없습니다.", "No checks match the selected filters.")}</p>
     <div id="audit-pages">${site.pages.map(pageDetails).join("")}</div>` : `<p>${t("이번 실행에서 점검한 페이지가 없습니다.", "No pages were audited in this run.")}</p>`}</section>`;
 }
 
@@ -296,6 +366,51 @@ function failureList(failures) {
     <ul>${failures.map((row) => `<li>${html(names[row.status])} · ${html(row.engine)} · ${html(row.query)} · <time>${html(row.observedAt)}</time>${observationContext(row) ? ` · ${observationContext(row)}` : ""}${row.reason ? ` · ${html(row.reason)}` : ""}</li>`).join("")}</ul>`;
 }
 
+function probeEvidence(probe) {
+  if (!probe) return "";
+  const sentiments = {
+    positive: t("긍정", "Positive"), neutral: t("중립", "Neutral"), negative: t("부정", "Negative"),
+  };
+  const order = probe.mentionOrder ?? [];
+  const mismatches = probe.factMismatches ?? [];
+  const missing = probe.missingFacts ?? [];
+  return `<p>${t("감성 추정", "Estimated sentiment")} · ${html(sentiments[probe.sentiment] ?? t("미확인", "Unverified"))}</p>
+    ${order.length ? `<p>${t("첫 언급 순서", "First mention order")}</p>
+    <ol>${order.map(({ brand, position }) => `<li>${html(brand)} · ${html(position)}</li>`).join("")}</ol>` : ""}
+    ${mismatches.length ? `<p>${t("기준 정보와 다른 것으로 표시된 값", "Possible mismatches with supplied facts")}</p>
+    <ul>${mismatches.map(({ label, value, expected }) =>
+      `<li>${html(label)} · ${html(value)} · ${t("예상 값", "Expected values")} ${html(expected.join(", "))}</li>`).join("")}</ul>` : ""}
+    ${missing.length ? `<p>${t("답변에서 확인하지 못한 기준 항목", "Supplied facts not detected in this answer")}</p>
+    <ul>${missing.map(({ label, expected }) =>
+      `<li>${html(label)} · ${t("예상 값", "Expected values")} ${html(expected.join(", "))}</li>`).join("")}</ul>` : ""}`;
+}
+
+function probeSummary(probe) {
+  if (!probe) return "";
+  const domains = probe.citationDomains ?? [];
+  return `<h3>${t("API 질의 표본", "API probe sample")}</h3>
+    <p>${t("이 표본은 지정한 API와 설정에서 수집했습니다. 감성과 기준 정보 불일치는 검토할 답변을 골라내기 위한 자동 추정입니다.",
+      "This sample was collected with the selected APIs and settings. Sentiment and fact mismatch flags are heuristic signals for review.")}</p>
+    ${probe.byModel?.length ? `<table><caption>${t("모델별 브랜드 언급", "Brand mentions by model")}</caption>
+    <thead><tr><th scope="col">${t("공급자 · 모델", "Provider · model")}</th><th scope="col">${t("답변 수", "Answers")}</th>
+      <th scope="col">${t("언급률", "Mention rate")}</th></tr></thead>
+    <tbody>${probe.byModel.map(({ engine, model, mode, sampleSize, mentions, mentionRate }) => `<tr>
+      <th scope="row">${[engine, model, mode].filter(Boolean).map(html).join(" · ")}</th>
+      <td>${number(sampleSize)}</td><td>${rateCell(mentionRate, mentions, sampleSize)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${probe.brands?.length ? `<table><caption>${t("API 표본의 브랜드 언급 점유율", "Share of mentions in the API sample")}</caption>
+    <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">SoV</th></tr></thead>
+    <tbody>${probe.brands.map(({ brand, own, mentions, mentionRate, shareOfVoice }) => `<tr>
+      <th scope="row">${html(brand)}${own ? t(" (자사)", " (own)") : ""}</th>
+      <td>${rateCell(mentionRate, mentions, probe.sampleSize)}</td>
+      <td>${rateText(shareOfVoice)}${renderPercentBar(shareOfVoice)}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${probe.factCheck ? `<p>${t("사실 검토 표시", "Fact review flags")} ·
+      ${t("불일치 후보", "Possible mismatches")} ${number(probe.factCheck.mismatches)} ·
+      ${t("누락 후보", "Possible omissions")} ${number(probe.factCheck.omissions)}</p>` : ""}
+    ${domains.length ? `<table><caption>${t("답변에 인용된 도메인", "Cited domains")}</caption>
+    <thead><tr><th scope="col">${t("도메인", "Domain")}</th><th scope="col">${t("답변 수", "Answers")}</th></tr></thead>
+    <tbody>${domains.map(({ domain, answers }) => `<tr><th scope="row">${html(domain)}</th><td>${number(answers)}</td></tr>`).join("")}</tbody></table>` : ""}`;
+}
+
 function observationRow(record) {
   const mentions = record.mentioned ? t("브랜드 언급 있음", "Brand mentioned") : t("브랜드 언급 없음", "Brand absent");
   const citation = record.cited == null ? t("소유 출처 인용 측정 안 됨", "Owned citations not measured") : record.cited ? t("소유 출처 인용 있음", "Owned source cited") : t("소유 출처 인용 없음", "No owned source cited");
@@ -306,7 +421,8 @@ function observationRow(record) {
     <p class="muted">${t("관측 시각", "Observed at")} <time>${html(record.observedAt)}</time>${context ? ` · ${context}` : ""}</p>
     <p>${mentions}${record.matchedTerms?.length ? ` (${record.matchedTerms.map(html).join(", ")})` : ""} · ${citation}</p>
     ${sources.size ? `<p>${t("답변의 인용 출처", "Sources cited in the answer")}</p><ul>${[...sources].map((s) => `<li>${sourceLink(s)}${matched.has(s) ? t(" · 소유 출처", " · Owned source") : ""}</li>`).join("")}</ul>` : `<p>${t("기록한 인용 출처가 없습니다.", "No citations were recorded.")}</p>`}
-    ${record.evidenceUrl ? `<p>${t("답변 근거 링크", "Answer evidence")} · ${sourceLink(record.evidenceUrl)}</p>` : ""}</details>`;
+    ${record.evidenceUrl ? `<p>${t("답변 근거 링크", "Answer evidence")} · ${sourceLink(record.evidenceUrl)}</p>` : ""}
+    ${probeEvidence(record.probe)}</details>`;
 }
 
 export function renderCitationGaps(competition) {
@@ -331,21 +447,34 @@ function confidenceBadge(row) {
   return `<small><strong class="sample-confidence">${t("표본 신뢰도", "Sample confidence")} · ${labels[row.sampleConfidence]}</strong></small>`;
 }
 
+export function renderPercentBar(value) {
+  if (!Number.isFinite(value) || value < 0 || value > 1) return "";
+  return `<svg class="rate-bar" aria-hidden="true" viewBox="0 0 100 8" preserveAspectRatio="none">
+    <rect width="100" height="8" fill="#e3e9e8"/><rect width="${value * 100}" height="8" fill="#15745b"/></svg>`;
+}
+
 function competitionSection(competition) {
   if (!competition) return "";
+  const totalCitations = competition.brands.every(row => Number.isFinite(row.citationRate) &&
+      Number.isSafeInteger(row.citations) && row.citations >= 0)
+    ? competition.brands.reduce((sum, row) => sum + row.citations, 0) : 0;
   return `<section aria-labelledby="competition"><h2 id="competition">${t("경쟁사 가시성", "Competitive visibility")}</h2>
     <p>${t("SoV는 설정한 전체 브랜드의 언급 건수 중 해당 브랜드의 비중입니다.", "SoV is each brand’s share of mentions across all configured brands.")}</p>
     <table><caption>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</caption>
-    <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">${t("인용률", "Citation rate")}</th><th scope="col">SoV</th></tr></thead>
+    <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">${t("인용률", "Citation rate")}</th><th scope="col">SoV</th>
+      ${totalCitations ? `<th scope="col">${t("인용 점유율", "Citation share")}</th>` : ""}</tr></thead>
     <tbody>${competition.brands.map(row => `<tr><th scope="row">${html(row.brand)}${row.own ? t(" (자사)", " (own)") : ""}</th>
-      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td><td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${intervalText(row.citationInterval)}</td>
-      <td>${row.shareOfVoice === null ? t("측정 안 됨", "Not measured") : rateText(row.shareOfVoice)}</td></tr>`).join("")}</tbody></table>
+      <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td><td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${renderPercentBar(row.citationRate)}${intervalText(row.citationInterval)}</td>
+      <td>${rateText(row.shareOfVoice)}${renderPercentBar(row.shareOfVoice)}</td>
+      ${totalCitations ? `<td>${rateText(row.citations / totalCitations)}${renderPercentBar(row.citations / totalCitations)}</td>` : ""}</tr>`).join("")}</tbody></table>
+    ${totalCitations ? `<p>${t("인용 점유율의 분모는 각 브랜드가 인용된 답변 수를 전체 브랜드에 대해 합한 값입니다. 한 답변이 여러 브랜드를 인용하면 각 브랜드에 집계합니다.",
+      "Citation share divides each brand’s cited-answer count by the sum across configured brands. An answer citing several brands contributes to each of them.")}</p>` : ""}
     <h3>${t("인용 격차", "Citation Gap")}</h3>${renderCitationGaps(competition)}</section>`;
 }
 
-function observationSection(ai) {
+function observationSection(ai, probe = ai.probe) {
   if (!ai.sampleSize) {
-    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p>${failureList(ai.failures)}</section>`;
+    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p>${probeSummary(probe)}${failureList(ai.failures)}</section>`;
   }
   return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2>
     <p>${currentLocale() === "en" ? `Brand mentions and owned-source citations are counted across ${number(ai.sampleSize)} supplied answers.` : `입력한 답변 ${html(ai.sampleSize)}개를 기준으로 브랜드 언급과 소유 출처 인용을 집계합니다.`}</p>
@@ -355,7 +484,7 @@ function observationSection(ai) {
     ${ai.byEngine.map((row) => `<tr><th scope="row">${html(row.engine)}</th><td>${number(row.sampleSize)}${confidenceBadge(row)}</td>
       <td>${rateCell(row.mentionRate, row.mentions, row.sampleSize)}${intervalText(row.mentionInterval)}</td>
       <td>${rateCell(row.citationRate, row.citations, row.sampleSize)}${intervalText(row.citationInterval)}</td></tr>`).join("")}</tbody></table>
-    <h3>${t("질문별 근거", "Evidence by question")}</h3>${ai.records.map(observationRow).join("")}${failureList(ai.failures)}</section>`;
+    ${probeSummary(probe)}<h3>${t("질문별 근거", "Evidence by question")}</h3>${ai.records.map(observationRow).join("")}${failureList(ai.failures)}</section>`;
 }
 
 function searchSection(performance) {
@@ -417,20 +546,118 @@ export function renderReport(report) {
   return withLocale(report.locale ?? "ko", () => renderLocalizedReport(report));
 }
 
+export function renderSavedReport(report, lang = report?.locale ?? "ko") {
+  const invalid = () => new Error(t("유효한 v1 검색 가시성 report.json이 필요합니다.", "Expected a valid v1 Search Visibility report.json."));
+  return withLocale(lang, () => {
+    if (report?.schemaVersion !== 1 || typeof report.generatedAt !== "string" || !Array.isArray(report.site?.pages) ||
+        !report.site.pages.every(page => typeof page?.target === "string" && Array.isArray(page.results)) ||
+        !Number.isSafeInteger(report.ai?.sampleSize) || report.ai.sampleSize < 0 || !Array.isArray(report.ai.byEngine)) throw invalid();
+    const crawl = report.site.crawl;
+    if (crawl && (!["visited", "blocked", "brokenLinks", "redirectChains", "orphanPages", "errors"].every(key => Array.isArray(crawl[key])) ||
+        !Array.isArray(crawl.sitemap?.warnings) || typeof crawl.orphanCheckComplete !== "boolean" ||
+        ["topology", "readiness"].some(key => crawl[key] !== undefined && !Array.isArray(crawl[key])))) throw invalid();
+    try {
+      return renderReport({ ...report, locale: lang });
+    } catch {
+      throw invalid();
+    }
+  });
+}
 function ciGateSection(gate) {
   if (!gate) return "";
   const copy = CI_GATE_COPY[currentLocale()];
   return `<section aria-labelledby="ci-gate"><h2 id="ci-gate">${copy.title}</h2>
     <p><strong>${html(copy.status[gate.status])}</strong>${gate.reason ? ` · <code>${html(gate.reason)}</code>` : ""}</p>
-    <p>${gate.rules.map(rule => `<code>${html(rule)}</code>`).join(", ")}</p>
+    ${gate.scoreStatus ? `<p>${t("CI 규칙 점수", "CI rule score")} · ${Number.isFinite(gate.score?.value) ? number(gate.score.value) : t("미확인", "Unverified")} /
+      ${t("기준", "Minimum")} ${html(gate.minScore)} · ${html(copy.status[gate.scoreStatus])}</p>` : ""}
+    ${gate.severity ? `<p>${t("실패 처리 기준", "Failing severity")} · ${gate.severity === "warning" ? "WARN" : "FAIL"}</p>` : ""}
+    ${gate.findings?.length ? `<ul>${gate.findings.map(finding => `<li><span class="tag ${finding.level === "WARN" ? "warn" : "fail"}">${finding.level === "WARN" ? "WARN" : "FAIL"}</span>
+      ${html(finding.target)} · ${html(finding.item)} · ${html(finding.detail)}</li>`).join("")}</ul>` : ""}
+    ${gate.rules.length ? `<p>${gate.rules.map(rule => `<code>${html(rule)}</code>`).join(", ")}</p>` : ""}
     ${gate.status === "unverified" ? `<p>${copy.unverified}</p>` : ""}
     ${gate.checks.length ? `<ul>${gate.checks.map(({ rule, target, status, reason, values }) =>
       `<li><code>${html(rule)}</code> · ${html(target)} · ${html(copy.status[status])} · <code>${html(reason)}</code>${values.length ? ` · ${html(values.join(", "))}` : ""}</li>`).join("")}</ul>` : ""}
     </section>`;
 }
 
+function geoAssetsSection(result) {
+  if (!result) return "";
+  const limit = 24000;
+  return `<section aria-labelledby="geo-assets"><h2 id="geo-assets">${t("검색 가시성 파일 초안", "Search visibility file drafts")}</h2>
+    <p>${t("적용 전에 초안과 기존 정책을 확인하세요.", "Review the drafts and your existing policies before applying changes.")}</p>
+    ${result.assets.map(({ path, content, url }) => `<details><summary><code>${html(path)}</code></summary>
+      ${url ? `<p>${sourceLink(url)}</p>` : ""}<pre>${html(String(content ?? "").slice(0, limit))}</pre>
+      ${typeof content === "string" && content.length > limit ? `<p>${t("미리보기 일부만 표시했습니다. JSON 보고서에 전체 내용이 있습니다.", "This preview is truncated. The JSON report has the complete draft.")}</p>` : ""}
+      </details>`).join("")}
+    ${result.warnings?.length ? `<ul>${result.warnings.map(({ code, target, url }) => `<li><code>${html(code)}</code>${target ? " · " + html(target) : ""}${url ? " · " + sourceLink(url) : ""}</li>`).join("")}</ul>` : ""}
+    </section>`;
+}
+
+function renderingSection(rows) {
+  if (!rows.length) return "";
+  const fields = {
+    title: t("제목", "Title"), description: t("메타 설명", "Meta description"),
+    "json-ld": "JSON-LD", body: t("본문", "Body text"),
+  };
+  const messages = {
+    "client-only": t("렌더링 후에만 관측", "Observed only after rendering"),
+    "removed-on-render": t("렌더링 후 사라짐", "Missing after rendering"),
+    "changed-on-render": t("렌더링 후 값이 바뀜", "Value changed after rendering"),
+    "client-types-added": t("렌더링 후 유형이 추가됨", "Types added after rendering"),
+    "client-content-growth": t("렌더링 후 본문이 크게 늘어남", "Substantially more body text after rendering"),
+    "static-evidence-unavailable": t("서버 HTML 근거가 없습니다.", "Server HTML evidence is unavailable."),
+    "rendered-evidence-unavailable": t("렌더링 근거가 없습니다.", "Rendered evidence is unavailable."),
+    "incomplete-html": t("일부 HTML만 관측했습니다.", "Some HTML was unavailable."),
+  };
+  const jsonLd = evidence => `${number(evidence.jsonLdBlocks)}${evidence.jsonLdTypes.length ? " · " + html(evidence.jsonLdTypes.join(", ")) : ""}`;
+  const side = (evidence, field) => {
+    if (!evidence) return "—";
+    if (field === "body") return number(evidence.bodyChars);
+    if (field === "json-ld") return jsonLd(evidence);
+    return html(evidence[field] ?? "—");
+  };
+  return `<h3>${t("서버 HTML과 렌더링 결과 비교", "Server HTML and rendered DOM comparison")}</h3>
+    <p>${t("제공한 렌더링 캡처를 비교합니다. 본문 길이는 앞에서 관측한 최대 6,000자입니다.",
+      "Comparisons use supplied rendering captures. Body text lengths cover up to the first 6,000 observed characters.")}</p>
+    ${rows.map(row => `<details open><summary>${sourceLink(row.url)}</summary>
+      ${row.status !== "compared" ? `<p class="note">${html(messages[row.reason] ?? row.reason)}</p>` :
+      `<table><thead><tr><th scope="col">${t("항목", "Signal")}</th><th scope="col">SSR</th><th scope="col">CSR</th></tr></thead>
+      <tbody>${Object.entries(fields).map(([field, label]) => `<tr><th scope="row">${label}</th><td>${side(row.before, field)}</td><td>${side(row.after, field)}</td></tr>`).join("")}</tbody></table>
+      ${row.findings.length ? `<ul>${row.findings.map(({ field, code, types }) => `<li><span class="tag warn">WARN</span>
+        ${html(fields[field] ?? field)} · ${html(messages[code] ?? code)}${types?.length ? " · " + html(types.join(", ")) : ""}</li>`).join("")}</ul>` :
+        `<p>${t("비교한 신호에서 차이를 찾지 못했습니다.", "No changes were detected in the compared signals.")}</p>`}`}
+      </details>`).join("")}`;
+}
+
+function externalSignalsSection(signals) {
+  if (!signals) return "";
+  const shown = value => Number.isSafeInteger(value) && value >= 0 ? number(value) : "—";
+  const dataTable = (rows, ranking) => rows.length ? `<div class="scroll"><table>
+    <thead><tr><th scope="col">${t("페이지", "Page")}</th><th scope="col">${t("CI 규칙 점수", "CI rule score")}</th>
+      <th scope="col">${t("노출수", "Impressions")}</th><th scope="col">${t("클릭수", "Clicks")}</th>
+      <th scope="col">${t("전체 세션", "Total sessions")}</th><th scope="col">${t("AI 유입 세션", "AI referral sessions")}</th>
+      ${ranking ? `<th scope="col">${t("상대 우선순위", "Relative priority")}</th>` : ""}</tr></thead>
+    <tbody>${rows.map(({ url, score, search, traffic, priority }) => `<tr><th scope="row">${sourceLink(url)}</th><td>${shown(score)}</td>
+      <td>${shown(search?.impressions)}</td><td>${shown(search?.clicks)}</td>
+      <td>${shown(traffic?.sessions)}</td><td>${shown(traffic?.aiSessions)}
+        ${traffic?.observedAiSessions === undefined ? "" : `<small>${t("부분 관측", "Partial observation")} · ${shown(traffic.observedAiSessions)}</small>`}</td>
+      ${ranking ? `<td>${rateText(priority)}${renderPercentBar(priority)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
+  const { search, traffic } = signals.coverage ?? {};
+  return `<section aria-labelledby="external-signals"><h2 id="external-signals">${t("외부 신호와 우선 개선 페이지", "External signals and priority pages")}</h2>
+    ${search ? `<p>Search Console · ${t("점검 URL과 일치한 행", "Rows matched to audited URLs")} ${shown(search.matched)} / ${shown(search.rows)}
+      ${search.queryOnly ? `· ${t("페이지 없는 검색어 행", "Query rows without a page")} ${shown(search.queryOnly)}` : ""}</p>` : ""}
+    ${traffic ? `<p>GA4 · ${t("점검 URL과 일치한 행", "Rows matched to audited URLs")} ${shown(traffic.matched)} / ${shown(traffic.rows)}</p>` : ""}
+    ${signals.priorities.length ? `<p>${t("CI 규칙 점수가 낮고 노출 또는 AI 유입이 많은 페이지를 최대 10개 표시합니다. 우선순위는 점수 부족분과 가장 큰 상대 트래픽 신호를 곱해 계산합니다.",
+      "Up to ten pages with lower CI rule scores and observed impressions or AI visits are shown. Priority multiplies the score gap by the stronger relative traffic signal.")}</p>${dataTable(signals.priorities, true)}` :
+      `<p>${t("점수와 트래픽 근거가 함께 있는 우선 개선 페이지가 없습니다.", "No priority page has both a lower observed score and matching traffic evidence.")}</p>`}
+    ${signals.rows.length ? `<details><summary>${t("URL별 병합 데이터", "Merged data by URL")}</summary>${dataTable(signals.rows, false)}</details>` : ""}
+    ${renderingSection(signals.rendering)}</section>`;
+}
+
 function renderLocalizedReport(report) {
   const { brand, generatedAt, site, ai, searchPerformance, aiReferrals, sample = false } = report;
+  const score = site.score;
+  const scoreText = Number.isFinite(score?.value) ? number(score.value) + " / 100" : t("미확인", "Unverified");
   const failedPages = site.pages.filter((p) => p.error).length;
   const title = t("검색 가시성 보고서", "Search Visibility Report");
   const brandTitle = brand ? `${html(brand)}${t(" ", " · ")}${title}` : title;
@@ -444,6 +671,7 @@ function renderLocalizedReport(report) {
     `${t("브랜드 언급률", "Brand mention rate")} · ${rateText(ai.mentionRate)} (${countText(ai.mentions, ai.sampleSize, ai.mentionRate)})`,
     `${t("소유 출처 인용률", "Owned-source citation rate")} · ${rateText(ai.citationRate)} (${countText(ai.citations, ai.sampleSize, ai.citationRate)})`,
   ];
+  if (score) summary.push(`${t("CI 규칙 점수", "CI rule score")} · ${scoreText}`);
   if (sample === true) summary.push(t("합성 예시 데이터", "Synthetic sample data"));
   return `<!doctype html>
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -452,14 +680,17 @@ function renderLocalizedReport(report) {
 <body><header><div class="sheet"><div class="product" lang="en">Search Visibility</div><h1>${brandTitle}</h1>
 ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데이터로 생성했습니다.", "This report uses synthetic sample data.")}</p>` : ""}
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
-<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}</nav>
+<main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}${report.externalSignals ? `<a href="#external-signals">${t("외부 신호", "External signals")}</a>` : ""}${report.geoAssets ? `<a href="#geo-assets">${t("파일 초안", "File drafts")}</a>` : ""}${report.botLogs ? `<a href="#bot-logs">${t("크롤러 로그", "Crawler logs")}</a>` : ""}</nav>
 <section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2>${indexingAlerts(site.pages)}<dl class="metrics">
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages)}${t("개", "")}<small>${audited}</small></dd></div>
+  ${score ? `<div><dt>${t("CI 규칙 점수", "CI rule score")}</dt><dd>${scoreText}<small>
+    ${t("관측", "Observed")} ${number(score.observed)} · ${t("미확인", "Unverified")} ${number(score.unavailable)}</small>
+    ${Number.isFinite(score.value) ? renderPercentBar(score.value / 100) : ""}</dd></div>` : ""}
   <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small>${intervalText(ai.mentionInterval)}</dd></div>
   <div><dt>${t("소유 출처 인용률", "Owned-source citation rate")}</dt><dd>${rateText(ai.citationRate)}<small>${countText(ai.citations, ai.sampleSize, ai.citationRate)}</small>${intervalText(ai.citationInterval)}</dd></div>
 </dl>${severityBadges(counts)}
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>
 <p id="copy-status" role="status" data-copied="${t("요약을 복사했습니다.", "Overview copied.")}" data-manual="${t("선택된 요약을 복사하세요.", "Copy the selected overview.")}"></p>
-</section>${ciGateSection(report.ciGate)}${siteSection(site)}${searchSection(searchPerformance)}${aiPerformanceSection(report.aiPerformance, searchPerformance, ai)}${naverSection(report.naverSearchAdvisor)}${inspectionSection(report.urlInspection)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
+</section>${ciGateSection(report.ciGate)}${siteSection(site)}${externalSignalsSection(report.externalSignals)}${geoAssetsSection(report.geoAssets)}${report.botLogs ? `<div id="bot-logs">${renderCrawlerLogSections(report.botLogs)}</div>` : ""}${searchSection(searchPerformance)}${aiPerformanceSection(report.aiPerformance, searchPerformance, ai)}${naverSection(report.naverSearchAdvisor)}${inspectionSection(report.urlInspection)}${observationSection(ai, report.probe)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
 }

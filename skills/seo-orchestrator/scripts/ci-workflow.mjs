@@ -1,0 +1,70 @@
+import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { t } from "./locale.mjs";
+
+export async function localAuditTargets(directory, max = 101) {
+  const root = resolve(directory);
+  const targets = [];
+  const queue = [root];
+  for (let index = 0; index < queue.length && targets.length < max; index++) {
+    const folder = queue[index];
+    const entries = await readdir(folder, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+      const file = join(folder, entry.name);
+      if (entry.isDirectory()) {
+        if (queue.length >= 10000) throw new Error(t("HTML 디렉터리 탐색 한도를 초과했습니다.", "The HTML directory discovery limit was exceeded."));
+        queue.push(file);
+      } else if (entry.isFile() && /\.html?$/i.test(entry.name)) targets.push(relative(root, file));
+      if (targets.length >= max) break;
+    }
+  }
+  if (!targets.length) throw new Error(t("디렉터리에서 HTML 파일을 찾을 수 없습니다.", "No HTML files were found in the directory."));
+  return { root, targets };
+}
+
+export async function writeCiWorkflow(path = ".github/workflows/search-visibility.yml") {
+  const file = resolve(path);
+  await mkdir(resolve(file, ".."), { recursive: true });
+  const contents = `name: Search Visibility
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Audit the preview URL
+        env:
+          SEARCH_VISIBILITY_URL: \${{ vars.SEARCH_VISIBILITY_URL }}
+        run: |
+          test -n "$SEARCH_VISIBILITY_URL" || { echo "Set the SEARCH_VISIBILITY_URL repository variable."; exit 2; }
+          npx --yes search-visibility "$SEARCH_VISIBILITY_URL" --ci --min-score 80 --ci-format github-annotations --lang en
+`;
+  try {
+    await writeFile(file, contents, { flag: "wx" });
+  } catch (error) {
+    if (error.code === "EEXIST") throw new Error(t("기존 CI 워크플로를 유지했습니다.", "The CI workflow already exists."));
+    throw error;
+  }
+  return file;
+}
+
+// Workflow commands use fixed severity and escaped data. A URL is not a source file.
+export function githubAnnotations(findings) {
+  const escape = text => String(text ?? "").replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  const property = text => escape(text).replace(/:/g, "%3A").replace(/,/g, "%2C");
+  return findings.map(({ item, target, detail, level }) => {
+    const file = typeof target === "string" && !/^(?:\.\.(?:[\\/]|$)|[\\/]|[a-z][a-z\d+.-]*:)/i.test(target)
+      ? ` file=${property(target.replaceAll("\\", "/"))}` : "";
+    return `::${level === "WARN" ? "warning" : "error"}${file}::${escape([item, target, detail].filter(Boolean).join(" · "))}`;
+  });
+}

@@ -135,6 +135,98 @@ export function parseHtml(html) {
   return page;
 }
 
+const NON_CONTENT = new Set("aside footer form header iframe nav script style template math svg noscript textarea".split(" "));
+const VOID_ELEMENTS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+const CONTENT_LIMIT = 6000;
+
+// Extract observed text for draft files. Prefer main/article and skip inert or explicitly hidden elements.
+export function extractPageContent(html) {
+  const frames = [];
+  const open = new Map();
+  const faq = [];
+  let body = "";
+  let primary = "";
+  let detail = null;
+  let details = 0;
+  let summaries = 0;
+  let ignored = 0;
+  let main = 0;
+  let inBody = false;
+  let headingPair = null;
+  const add = (value, chunk, limit) => value.length >= limit ? value : (value + " " + chunk).slice(0, limit);
+  const clean = value => value.replace(/\s+/g, " ").trim();
+  function finishHeadingPair() {
+    if (!headingPair) return;
+    const question = clean(headingPair.question), answer = clean(headingPair.answer);
+    if (/[?？؟]$/u.test(question) && answer && faq.length < 20) faq.push({ question, answer, source: "heading" });
+    headingPair = null;
+  }
+  for (const token of tokens(html)) {
+    const { name, attrs, closing, text } = token;
+    if (text !== undefined) {
+      const chunk = decodeEntities(text);
+      if (!inBody && chunk.trim()) inBody = true;
+      if (!inBody || ignored || !chunk.trim()) continue;
+      body = add(body, chunk, CONTENT_LIMIT);
+      if (main) primary = add(primary, chunk, CONTENT_LIMIT);
+      if (detail && details === 1) {
+        const field = summaries ? "question" : "answer";
+        detail[field] = add(detail[field], chunk, summaries ? 300 : 2000);
+      }
+      if (headingPair?.headingOpen && headingPair.question.length < 300) {
+        headingPair.question = (headingPair.question + chunk).slice(0, 300);
+      } else if (headingPair?.answerFrame && headingPair.answer.length < 2000) {
+        headingPair.answer = (headingPair.answer + chunk).slice(0, 2000);
+      }
+      continue;
+    }
+    if (closing) {
+      const start = open.get(name)?.at(-1);
+      if (start === undefined) continue;
+      while (frames.length > start) {
+        const frame = frames.pop();
+        open.get(frame.name).pop();
+        ignored -= frame.hidden;
+        main -= frame.primary;
+        summaries -= frame.summary;
+        details -= frame.details;
+        if (frame === headingPair?.headingFrame) {
+          headingPair.headingOpen = false;
+          if (!/[?？؟]\s*$/u.test(headingPair.question)) headingPair = null;
+        } else if (frame === headingPair?.answerFrame || (frame.primary && !main)) finishHeadingPair();
+        if (frame.details && details === 0 && detail) {
+          const question = clean(detail.question), answer = clean(detail.answer);
+          if (question && answer && faq.length < 20) faq.push({ question, answer });
+          detail = null;
+        }
+      }
+      continue;
+    }
+    if (!HEAD_ELEMENTS.has(name)) inBody = true;
+    if (VOID_ELEMENTS.has(name) || RAW_TEXT.has(name) || token.selfClosing) continue;
+    const hidden = Number(NON_CONTENT.has(name) || Object.hasOwn(attrs, "hidden") || attrs["aria-hidden"]?.trim().toLowerCase() === "true"
+      || /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\b/i.test(attrs.style ?? ""));
+    const frame = { name, hidden, primary: Number(name === "main" || name === "article"),
+      summary: Number(name === "summary" && details === 1), details: Number(name === "details") };
+    const positions = open.get(name) ?? [];
+    open.set(name, positions);
+    positions.push(frames.length);
+    frames.push(frame);
+    ignored += frame.hidden;
+    main += frame.primary;
+    summaries += frame.summary;
+    if (frame.details && details++ === 0) detail = ignored ? null : { question: "", answer: "" };
+    if (!ignored && !details && /^h[1-6]$/.test(name)) {
+      finishHeadingPair();
+      if (name === "h2" || name === "h3") headingPair = { headingFrame: frame, headingOpen: true, question: "", answer: "" };
+    } else if (headingPair && !headingPair.headingOpen && !headingPair.answerFrame && !ignored && !details && /^(p|li|dd)$/.test(name)) {
+      headingPair.answerFrame = frame;
+    }
+  }
+  finishHeadingPair();
+  return { text: clean(primary || body), faq };
+}
+
 export { canonicalDeclarations, httpUrl };
 
 // 한 개의 유효한 대상을 확인했을 때만 OG나 최종 응답 URL과 대조합니다.

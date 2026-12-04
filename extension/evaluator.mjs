@@ -1,5 +1,7 @@
 import { canonicalDeclarations, describeCanonical, evaluateCanonical } from "./canonical.mjs";
-import { checkCiRules, evaluateCiGate, validateCiRules } from "./ci-gate.mjs";
+import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "./ci-gate.mjs";
+import { generateGeoAssets, pageEvidenceFromHtml } from "./generate-assets.mjs";
+import { ROADMAP_COPY } from "./roadmap-copy.mjs";
 import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
@@ -155,8 +157,14 @@ export function extractUrlFromSelection(rawText) {
   return null;
 }
 
-export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", failOn } = {}) {
+export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", failOn, minScore, severity, sarif, generation } = {}) {
   const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
+  if (severity !== undefined) {
+    if (!CI_SEVERITIES.includes(severity)) throw new Error("Invalid CI severity.");
+    minScore ??= 80;
+  }
+  if (minScore !== undefined) validateMinScore(minScore);
+  if (sarif && !selectedRules.length && minScore === undefined) throw new Error("SARIF requires a CI gate.");
   const isKo = lang === "ko";
   const locale = isKo ? "ko" : "en";
   const goal = intent === "exclude" ? "exclude" : "index";
@@ -367,6 +375,14 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   const scored = counts.PASS + counts.WARN + counts.FAIL;
   const score = scored > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scored) * 100) : 100;
   const ciRules = checkCiRules({ indexing, canonical: declared, crawlers: evaluated });
+  const ciPages = [{ target: snapshot.url, ciRules }];
+  const ciScore = scoreCiPages(ciPages);
+  let ciGate = selectedRules.length || minScore !== undefined
+    ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore }) : undefined;
+  if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ url: snapshot.url, items }), severity);
+  const drafts = generation && generateGeoAssets({ ...generation, robots, pages: snapshot.draftHtml
+    ? [pageEvidenceFromHtml(snapshot.draftHtml, snapshot.url, { headersObserved: false, bodyComplete: !snapshot.draftTruncated })]
+    : [] });
 
   return {
     url: snapshot.url,
@@ -376,7 +392,16 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     counts,
     items,
     ciRules,
-    ...(selectedRules.length && { ciGate: evaluateCiGate(selectedRules, [{ target: snapshot.url, ciRules }]) }),
+    ciScore,
+    ...(ciGate && { ciGate }),
+    ...(sarif && { sarif: ciGateSarif(ciGate) }),
+    ...(drafts && { generation: drafts }),
+    ...(Number.isSafeInteger(snapshot.visibleBodyChars) && { renderedEvidence: {
+      title: snapshot.title?.trim().replace(/\s+/gu, " ").slice(0, 240) || null,
+      description: snapshot.meta?.description?.trim().replace(/\s+/gu, " ").slice(0, 400) || null,
+      jsonLdBlocks: jsonLdBlocks.length, jsonLdTypes: structuredData.types.slice(0, 40),
+      bodyChars: snapshot.visibleBodyChars, bodyComplete: true,
+    } }),
     headersObserved: false,
     indexing: { ...indexing, ...indexingText },
     robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
@@ -401,7 +426,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
     }
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
-  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules);
+  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules, ciGate?.minScore, ciGate?.severity);
   const blockedBots = blockedCrawlers(report.crawlerMatrix ?? [], REVIEW_ROLES).agents;
   const missingLlms = (report.llms ?? []).every((entry) => !entry.present);
 
@@ -534,6 +559,10 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
     lines.push(ci.prompt, ...ciGate.checks.map(({ rule, status, values }) =>
       `- ${rule} · ${ci.status[status]}${values.length ? ` · ${values.join(", ")}` : ""}`));
   }
-  lines.push(t.after, verifyCmd);
+  if (ciGate?.minScore !== undefined) {
+    const roadmap = ROADMAP_COPY[lang] ?? ROADMAP_COPY.en;
+    lines.push(`${roadmap.score} · ${ciGate.score?.value ?? "—"} / ${ciGate.minScore}`);
+  }
+  lines.push(ciGate ? (ROADMAP_COPY[lang] ?? ROADMAP_COPY.en).verifyGate : t.after, verifyCmd);
   return lines.join("\n");
 }

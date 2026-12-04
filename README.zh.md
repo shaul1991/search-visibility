@@ -50,7 +50,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
 | Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持爬虫开关与 AI 修复提示词复制（加载 [`extension/`](extension/) 目录） |
-| 浏览器与 MCP 报告导入 | 在浏览器或通过 MCP 的 `build_report` 用实测数据生成报告。在[网页导入页面](https://search-visibility.js.org/import/)或扩展中打开一份已保存的报告或对比两份。文件在浏览器内处理 |
+| 浏览器与 MCP 报告导入 | 在浏览器或通过 MCP 的 `build_report` 用实测数据生成报告。在[网页导入页面](https://search-visibility.js.org/import/)或扩展中打开一份已保存的报告或最多对比十份。文件在浏览器内处理 |
 
 ```sh
 # 将审计结果自动推送到 Discord、Telegram 或 Slack
@@ -79,6 +79,55 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 浏览器导入页面无法获取配置中指定的目标页面，请使用 CLI 或 MCP 在这些页面上验证策略。robots.txt 无法读取、HTML 被截断或响应头不可观测时，选中的检查可能无法验证。扩展可确认当前标签页 DOM 中的屏蔽指令。确认响应头没有排除指令需要审计 HTTP 响应。 [各渠道的覆盖范围和限制](docs/channel-parity.md)
 
 退出码 `0` 表示完成且没有违反选中的规则，`1` 表示存在违规，`2` 表示输入、采集或写入错误，或门禁未验证。如需检查所有 FAIL，可在未指定规则策略时使用 `--ci`，或继续使用 `--fail-on-findings`。审计照常生成 `report.json` 和 `index.html`。`--format json` 输出机器可读的摘要，`--format markdown` 可用于 GitHub Actions 步骤摘要。
+
+`--min-score 80` 将三个通用 CI 规则的合格线设为 80 分（满分 100）。缺少观测证据时，分数为未验证。规则或分数门禁可使用 `--format sarif`。
+
+`--ci --fail-on warning --ci-format github-annotations` 同时检查严重级别和分数。部署策略默认阈值为 80，遇到错误即失败。也可选择 `text` 或 `json` 输出。`--init-ci` 创建 `.github/workflows/search-visibility.yml`，保留已有文件。在仓库变量 `SEARCH_VISIBILITY_URL` 中设置要审核的 URL。
+
+## 导出报告与采集更多数据
+
+```bash
+npx search-visibility render before/report.json --output audit.html --lang en
+npx search-visibility compare before/report.json middle/report.json after/report.json --output trend.html --lang en
+npx search-visibility https://example.org --generate llms.txt,json-ld --out-dir drafts --lang en
+npx search-visibility --probe prompts.json --dry-run --max-requests 8 --lang en
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
+```
+
+- **HTML 报告。** 用 `--output` 将审计结果、已保存的报告或对比结果导出为单个离线 HTML。可对比 2 至 10 份报告。网页和扩展的导入页也可以在浏览器中打开一份或对比最多十份。新的爬取报告包含内部链接发现树和已读取页面的准备度检查。
+- **文件草稿。** 可选择 `llms.txt`、`llms-full.txt`、`json-ld`、`robots-ai` 或 `all`。处理本地 HTML 目录时，用 `--site-url` 指定发布后的基准 URL。用 `--robots-policy search=allow,training=block` 等选项指定 robots 策略。用 `--force` 替换已有输出文件。应用前请核对草稿。
+- **AI 提问采集。** 使用 JSON，例如 `{"brand":"Example","domains":["example.org"],"prompts":["应该评估哪些工具？"],"facts":{"价格":"免费"}}`。本地进程读取已配置的 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY` 和 `PERPLEXITY_API_KEY`。试运行显示请求次数和令牌估算。实际运行将 API 观测记录保存到 `observations.config.json` 以供浏览器导入。引用、情绪估算和事实差异提示可用于人工复核。 `locale` 和 `region` 是用于对比的记录标签，不设置 API 的地理位置。参见[示例问题文件](examples/probe/prompts.json)。
+- **爬虫日志。** 支持 `nginx`、`clf`、`cloudflare-json` 和 `vercel` 格式。用 `--robots-file robots.txt --robots-url https://example.org/robots.txt` 将 HTTP 403 与 robots.txt 快照对照。分类依据请求 User-Agent 自报的机器人身份。网页和扩展也可在浏览器中处理本地日志。
+
+本地 MCP 服务器提供 `render_report`、`compare_report_history`、`generate_geo_assets`、`probe_ai_answers` 和 `analyze_crawler_logs`。MCP 的 AI 提问采集默认为试运行。
+
+`--html` 生成 `report.html` 或 `comparison.html`，也可用 `--output` 指定文件名。不带目标参数的 `--generate` 接受 `--format llms|jsonld|all`，默认写入 `./search-visibility-patches`。本地 HTML 和 Markdown 可以提供标题、描述及受支持的结构化数据。`robots-ai-patch.txt` 显示待审核的爬虫策略差异。生成文件或分析日志时可用 `--out` 保存可导入的标准报告。
+
+探测配置可用 `queries` 代替 `prompts`，也可用字符串提供竞争对手名称。`--facts facts.json` 加载单独的事实文件。HTTP 429 重试计入 `--max-requests`。没有 API 密钥时，可以导入手工采集的回答。
+
+```sh
+npx search-visibility --compare before/report.json after/report.json --html
+npx search-visibility ./dist --site-url https://example.org/ --generate --format all --robots-policy search=allow,training=block --out reports/drafts
+npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-run --max-requests 8
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
+npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
+```
+
+## MCP 生态集成方案
+
+`check_ecosystem` 检查项目文件并提供 Playwright、Google Analytics 和 GitHub 的配置示例。Search Console 可导出数据，也可使用单独配置的可信 MCP。`merge_external_signals` 把 GSC 和 GA4 指标与已审计页面关联，并对比浏览器捕获与静态页面证据。`generate_geo_patches` 保存待审核草稿，`parse_bot_logs` 流式处理项目内的单个日志。MCP 服务器提供两个资源和四个工作流提示。 [MCP 配置与使用方案（英文）](docs/mcp-ecosystem.en.md)
+
+## 商业工具常见任务的本地工作流
+
+CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用外部宿主可能产生费用。以下工作流使用自行采集或提供的数据。
+
+| 平台 | 任务 | Search Visibility 的用法 |
+| --- | --- | --- |
+| [Otterly.AI](https://help.otterly.ai/prompt-detail-analysis) | 跟踪提示词和引用 | 重复运行本地 BYOK 探测，或导入人工观测，比较条件一致的样本。 |
+| [Peec AI](https://help.peec.ai/article/what-is-share-of-voice-and-how-is-it-calculated) | 比较竞争对手声量份额 | 定义跟踪品牌，比较样本中的提及份额、引用和情绪估算。 |
+| [AthenaHQ](https://answers.athenahq.ai/athenahq-official-ai-search-visibility-platform-features) | 关联可见性和流量数据 | 把 GSC 与 GA4 导出关联到页面审计，查看优先处理的页面。 |
+| [Profound](https://www.tryprofound.com/) | 把诊断转化为待审核的修改 | 对照事实检查回答并生成本地 GEO 草稿，审核后使用 GitHub MCP。 |
+| [Semrush](https://www.semrush.com/kb/1626-ai-visibility-features) / [Ahrefs](https://ahrefs.com/brand-radar) | 调查竞争对手提示词和引用差距 | 使用自行选定的提示词、引用链接和导出数据。覆盖范围取决于输入样本。 |
 
 ## 如何交给 AI 助手使用
 
@@ -127,7 +176,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
 
-**无需命令行：**打开[网页导入页面](https://search-visibility.js.org/import/)，或从扩展弹窗打开导入页面。选择或拖入一份已保存的 `report.json` 即可打开，添加两份即可对比。CLI 的 `--crawl` 报告会显示已记录的死链、重定向和爬取时未能到达的 sitemap URL。如需生成报告，请添加配置文件及其引用的文件，或为每个导出文件选择类型。文件只在浏览器中读取，不会上传。该页面不会检测 `targets` 和 `sitemap` 中的页面，页面检测和与当前 URL 的对照请在 CLI 或 MCP 中运行。AI 助手可将相同的配置和文件内容传给 MCP 工具 `build_report`。
+**无需命令行：**打开[网页导入页面](https://search-visibility.js.org/import/)，或从扩展弹窗打开导入页面。选择或拖入一份已保存的 `report.json` 即可打开，最多可对比十份。CLI 的 `--crawl` 报告会显示已记录的死链、重定向和爬取时未能到达的 sitemap URL。如需生成报告，请添加配置文件及其引用的文件，或为每个导出文件选择类型。文件只在浏览器中读取，不会上传。该页面不会检测 `targets` 和 `sitemap` 中的页面，页面检测和与当前 URL 的对照请在 CLI 或 MCP 中运行。AI 助手可将相同的配置和文件内容传给 MCP 工具 `build_report`。
 
 ## 本地 MCP 服务器
 

@@ -1,0 +1,10 @@
+{
+  "brand": "Example Tools",
+  "domains": ["example.org"],
+  "competitors": [{ "brand": "Example Studio", "domains": ["example.com"] }],
+  "prompts": ["Which tools are suitable for reviewing search visibility before deployment?"],
+  "facts": { "Price": ["Free", "$0"] },
+  "locale": "en",
+  "repeats": 1,
+  "maxOutputTokens": 1024
+}

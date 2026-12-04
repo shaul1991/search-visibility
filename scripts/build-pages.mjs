@@ -23,7 +23,7 @@ const importPage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <title>Import &amp; compare · Search Visibility</title>
-  <meta name="description" content="Build a search visibility report from your own export files, open one saved report.json, or compare two reports. Files are processed in your browser and are not uploaded." />
+  <meta name="description" content="Build a search visibility report from your own export files, open one saved report.json, or compare up to ten reports. Files are processed in your browser and are not uploaded." />
   <link rel="canonical" href="${ORIGIN}/import/" />
 </head>
 <body>
@@ -43,9 +43,11 @@ const importPage = `<!doctype html>
 
 // CSP가 인라인 스크립트를 막으므로 시작 코드를 파일로 둔다.
 const importMain = `import { mountImportApp } from "./lib/import-app.mjs";
+import { mountRoadmapImport } from "./lib/roadmap-import.mjs";
 
 const root = document.getElementById("app");
 mountImportApp(root, { homeHref: root.dataset.home });
+mountRoadmapImport(root);
 `;
 
 async function workerText(path) {

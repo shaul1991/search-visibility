@@ -6,8 +6,20 @@ import { analyzeObservations } from "./observations.mjs";
 import { buildReport } from "./report-input.mjs";
 import { run } from "./seo-check.mjs";
 import { auditSite, PAGE_BYTES, TIMEOUT_MS } from "./site-audit.mjs";
-import { compareReports } from "./visibility-comparison.mjs";
-import { CI_RULES, evaluateCiGate, evaluateSiteCiGate, validateCiRules } from "./ci-gate.mjs";
+import { compareHistory, compareReports } from "./visibility-comparison.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, evaluateSiteCiGate, scoreCiPages, scoreCiSite, validateCiRules } from "./ci-gate.mjs";
+import { renderSavedReport } from "./visibility-report.mjs";
+import { generateGeoAssets, GENERATION_HTML_BYTES, GENERATION_TARGETS, pageEvidenceFromHtml } from "./generate-assets.mjs";
+import { collectGenerationPages } from "./generate-command.mjs";
+import { analyzeCrawlerLog, LOG_FORMATS } from "./crawler-logs.mjs";
+import { collectProbe } from "./probe.mjs";
+import { crawlSite } from "./internal-crawl.mjs";
+import { dirname, join, relative } from "node:path";
+import { ECOSYSTEM_GOALS, ecosystemPrompt, ecosystemPrompts } from "./mcp-ecosystem.mjs";
+import { checkEcosystem, ecosystemResources, projectPath, readEcosystemResource, readProjectText, rememberReport, writeProjectJson } from "./mcp-local.mjs";
+import { analyzeCrawlerLogFiles } from "./crawler-logs-cli.mjs";
+import { writeGeneratedAssets } from "./generate-command.mjs";
+import { mergeReportInputs } from "./merge-input.mjs";
 
 const versions = ["2025-11-25", "2025-06-18"];
 const object = { type: "object" };
@@ -17,13 +29,17 @@ const boolean = { type: "boolean" };
 const array = (items, maxItems) => ({ type: "array", items, maxItems });
 const failOnSchema = { ...array({ type: "string", enum: CI_RULES }, CI_RULES.length), minItems: 1, uniqueItems: true,
   description: "Optional CI gate rules. ciGate reports pass, fail or unverified using audit evidence." };
+const minScoreSchema = { type: "integer", minimum: 0, maximum: 100 };
+const severitySchema = { type: "string", enum: CI_SEVERITIES };
+const data = { anyOf: [string, object, array(object, 50000)] };
+const records = { anyOf: [object, array(object, 100)] };
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
-function tool(name, description, required, properties, runTool, openWorldHint = false) {
+function tool(name, description, required, properties, runTool, openWorldHint = false, readOnlyHint = true) {
   return {
     definition: {
       name, description, inputSchema: { type: "object", required, properties, additionalProperties: false },
-      annotations: { readOnlyHint: true, openWorldHint },
+      annotations: { readOnlyHint, openWorldHint },
     },
     runTool,
   };
@@ -63,40 +79,137 @@ function reportFromInline({ config, files = {} }) {
 
 const tools = new Map([
   tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps and counterpart pages are not checked (use audit_site).", ["url"],
-    { url, expectIndexable: boolean, expectExcluded: boolean, failOn: failOnSchema }, async args => {
+    { url, expectIndexable: boolean, expectExcluded: boolean, failOn: failOnSchema, minScore: minScoreSchema, severity: severitySchema, sarif: boolean }, async args => {
       if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
       const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);
+      const minScore = args.minScore ?? (args.severity ? 80 : undefined);
+      if (args.sarif && !rules && minScore === undefined) throw new Error(t("SARIF에는 CI 게이트가 필요합니다.", "SARIF requires a CI gate."));
       const page = await run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) } });
-      if (rules) page.ciGate = evaluateCiGate(rules, [{ ...page, target: page.finalUrl ?? page.target }]);
+      const pages = [{ ...page, target: page.finalUrl ?? page.target }];
+      if (rules || minScore !== undefined) page.ciGate = evaluateCiGate(rules ?? [], pages, { score: scoreCiPages(pages), minScore });
+      if (args.severity) page.ciGate = applyCiSeverity(page.ciGate, ciPageFindings(page), args.severity);
+      if (args.sarif) page.sarif = ciGateSarif(page.ciGate);
       return page;
     }, true),
-  tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL.", [],
-    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean, intentionallyExcluded: array(url, 100), failOn: failOnSchema },
+  tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL. Set crawl to follow internal links from one target and return crawl topology and observed readiness signals.", [],
+    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean,
+      intentionallyExcluded: array(url, 100), failOn: failOnSchema, minScore: minScoreSchema, severity: severitySchema, sarif: boolean, crawl: boolean,
+      maxPages: { type: "integer", minimum: 1, maximum: 100 } },
     async args => {
       if (!args.targets?.length && !args.sitemap) throw new Error(t("targets 또는 sitemap을 지정하세요.", "Provide targets or sitemap."));
       const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);
-      const site = await auditSite(args);
-      if (rules) site.ciGate = evaluateSiteCiGate(rules, site);
+      const minScore = args.minScore ?? (args.severity ? 80 : undefined);
+      if (args.sarif && !rules && minScore === undefined) throw new Error(t("SARIF에는 CI 게이트가 필요합니다.", "SARIF requires a CI gate."));
+      if (args.maxPages !== undefined && !args.crawl) throw new Error(t("maxPages에는 crawl이 필요합니다.", "maxPages requires crawl."));
+      if (args.crawl && args.targets?.length !== 1) throw new Error(t("crawl에는 targets에 시작 URL 하나가 필요합니다.", "crawl requires one start URL in targets."));
+      const crawlScope = args.crawl ? await crawlSite(args.targets[0], args.maxPages ?? 40, {
+        expectIndexable: args.expectIndexable ?? false, intentionallyExcluded: args.intentionallyExcluded, sitemap: args.sitemap,
+      }) : undefined;
+      const site = await auditSite({ ...args, crawlScope });
+      if (crawlScope) site.crawl = crawlScope.report;
+      site.score = scoreCiSite(site);
+      if (rules || minScore !== undefined) site.ciGate = evaluateSiteCiGate(rules ?? [], site, minScore);
+      if (args.severity) site.ciGate = applyCiSeverity(site.ciGate, site.pages.flatMap(ciPageFindings), args.severity, site.ciGate.reason === "audit-error");
+      if (args.sarif) site.sarif = ciGateSarif(site.ciGate);
       return site;
     }, true),
   tool("build_report", "Build a Search Visibility report.json from the CLI config settings, with each referenced file passed as text in files. Covers Search Console CSV, Google generative AI performance, Bing AI Performance, Naver Search Advisor, URL Inspection, AI answers and AI referrals, plus audits of HTTP(S) targets or a sitemap. Set config.failOn to evaluate a CI gate. Pass the result to compare_reports.", ["config"],
     { config: object, files: object }, reportFromInline, true),
   tool("compare_reports", "Compare two inline Search Visibility report.json objects (from build_report or the CLI). Changes are null, with reasons, when collection conditions differ or are not recorded. Inputs that are not compared are listed in notCompared.", ["before", "after"],
     { before: object, after: object }, ({ before, after }) => compareReports(before, after)),
+  tool("compare_report_history", "Compare 2–10 Search Visibility reports in supplied order. Each adjacent pair respects the same comparison conditions.", ["reports"],
+    { reports: array(object, 10) }, ({ reports }) => compareHistory(reports)),
+  tool("render_report", "Return self-contained HTML for a saved Search Visibility v1 report.", ["report"],
+    { report: object, lang: { type: "string", enum: ["ko", "en"] } }, ({ report, lang }) => ({ html: renderSavedReport(report, lang) })),
+  tool("generate_geo_assets", "Generate local-review drafts from a site URL or inline pages. Provide pages as objects with html, url, and optionally observed X-Robots-Tag lines in robotsHeaders. Provide robotsText for inline robots rules. robotsPolicy accepts search/training/grounding/user set to allow or block.", [],
+    { url, pages: array(object, 100), targets: array({ type: "string", enum: GENERATION_TARGETS }, GENERATION_TARGETS.length),
+      robotsText: string, robotsPolicy: object, maxPages: { type: "integer", minimum: 1, maximum: 100 } }, async args => {
+      if (args.url !== undefined && args.pages !== undefined) throw new Error(t("url 또는 pages 중 하나만 지정하세요.", "Provide either url or pages."));
+      if (Buffer.byteLength(args.robotsText ?? "") > MAX_FILE_BYTES) throw new Error(t("robotsText 크기가 상한을 초과합니다.", "robotsText exceeds the size limit."));
+      const source = args.url ? await collectGenerationPages(args.url, { maxPages: args.maxPages }) : {
+        pages: (args.pages ?? []).map(page => {
+          if (!isWebAddress(page.url) || typeof page.html !== "string" || Buffer.byteLength(page.html) > GENERATION_HTML_BYTES) {
+            throw new Error(t("pages에는 URL과 크기 상한 이하의 HTML이 필요합니다.", "Each inline page needs an HTTP(S) URL and HTML within the size limit."));
+          }
+          const { robotsHeaders } = page;
+          if (robotsHeaders !== undefined && (!Array.isArray(robotsHeaders) || robotsHeaders.length > 128 ||
+            robotsHeaders.some(line => typeof line !== "string" || Buffer.byteLength(line) > 16 * 1024))) {
+            throw new Error(t("robotsHeaders에 관측한 X-Robots-Tag 헤더 문자열을 지정하세요.",
+              "robotsHeaders must contain observed X-Robots-Tag header lines."));
+          }
+          return pageEvidenceFromHtml(page.html, page.url, { headersObserved: robotsHeaders !== undefined, robotsHeaders });
+        }),
+        robotsText: args.robotsText,
+      };
+      const result = generateGeoAssets({ ...args, ...source });
+      result.warnings.unshift(...(source.warnings ?? []));
+      return result;
+    }, true),
+  tool("probe_ai_answers", "Plan or collect paid AI search API observations with local environment keys. Dry run by default; execute=true makes provider calls. Review the plan and request limit before executing.", ["config"],
+    { config: object, execute: boolean, maxRequests: { type: "integer", minimum: 1, maximum: 200 } }, async ({ config, execute, maxRequests }) => {
+      const result = await collectProbe(config, { dryRun: execute !== true, maxRequests });
+      if (result.config) result.report = await buildReport(result.config, { lang: currentLocale() });
+      return result;
+    }, true, false),
+  tool("analyze_crawler_logs", "Summarize inline access logs locally. UA matches are unverified; historical 403 responses can be compared with the supplied robots snapshot.", ["text"],
+    { text: string, format: { type: "string", enum: LOG_FORMATS }, robots: object }, ({ text, format, robots }) => {
+      if (Buffer.byteLength(text) > MAX_FILE_BYTES) throw new Error(t("큰 로그 파일은 CLI에서 분석하세요.", "Use the CLI to analyze large log files."));
+      return analyzeCrawlerLog(text, { format, robots });
+    }),
   tool("analyze_observations", "Analyze recorded AI answers for brand mentions, citations and competitor gaps.", ["observations"],
     { brand: string, aliases: array(string, 100), domains: array(string, 100), ownedUrlPrefixes: array(string, 100),
       competitors: array({ ...object, description: "Each competitor has brand and optional aliases, domains and ownedUrlPrefixes." }, 100),
       observations: array({ ...object, description: "Each record has engine, query, observedAt, answer and sources (HTTP(S) URL array). Comparisons also need mode, locale, region and run (repetition number). status failed or no-answer records an attempt without answer and sources." }, 10000) }, analyzeObservations),
+  tool("check_ecosystem", "Check project-local integration files and return opt-in MCP setup recipes without reading credential contents.", [],
+    { projectDir: string, goal: { type: "string", enum: ECOSYSTEM_GOALS } }, checkEcosystem),
+  tool("merge_external_signals", "Merge project-local GSC/GA4 exports or inline data and compare supplied rendered HTML. With an auditReportPath, write merged-report.json alongside it unless save=false. Supply a new outputPath to choose another project-local destination.", [],
+    { auditReportPath: string, gscDataPath: string, ga4DataPath: string, renderedHtmlPath: string, staticHtmlPath: string,
+      renderedUrl: url, ga4Origin: url, outputPath: string, save: boolean, report: object, gsc: data, ga4: data,
+      rendered: records }, async args => {
+      if (Boolean(args.auditReportPath) === Boolean(args.report) || (args.staticHtmlPath && !args.renderedHtmlPath)) {
+        throw new Error(t("auditReportPath 또는 report 중 하나를 지정하세요.", "Provide one of auditReportPath or report."));
+      }
+      const report = await mergeReportInputs(args, readProjectText);
+      const name = args.outputPath ?? (args.auditReportPath && join(dirname(args.auditReportPath), "merged-report.json"));
+      if (!name || args.save === false) return { report };
+      const outputPath = await writeProjectJson(name, report);
+      await rememberReport(outputPath);
+      return { report, outputPath };
+    }, false, false),
+  tool("generate_geo_patches", "Write review drafts to a project-local output folder. Existing files are preserved unless force=true. Use sourceDir with siteUrl for a local build, or supply a site URL.", ["outDir"],
+    { url, sourceDir: string, siteUrl: url, outDir: string, force: boolean,
+      targets: array({ type: "string", enum: GENERATION_TARGETS }, GENERATION_TARGETS.length), robotsPolicy: object,
+      maxPages: { type: "integer", minimum: 1, maximum: 100 } }, async args => {
+      if (Boolean(args.url) === Boolean(args.sourceDir)) throw new Error(t("url 또는 sourceDir 중 하나를 지정하세요.", "Provide one of url or sourceDir."));
+      const input = args.url ?? await projectPath(args.sourceDir);
+      const output = await projectPath(args.outDir, { create: true });
+      const source = await collectGenerationPages(input, { siteUrl: args.siteUrl, maxPages: args.maxPages });
+      const result = generateGeoAssets({ ...args, ...source });
+      result.warnings.unshift(...(source.warnings ?? []));
+      const files = await writeGeneratedAssets(result, output, { force: args.force });
+      return { ...result, files: files.map(file => relative(process.cwd(), file)) };
+    }, true, false),
+  tool("parse_bot_logs", "Stream one project-local access log and optionally compare HTTP failures with a project-local robots.txt snapshot.", ["logPath"],
+    { logPath: string, format: { type: "string", enum: LOG_FORMATS }, robotsFilePath: string, robotsUrl: url }, async args => {
+      if (Boolean(args.robotsFilePath) !== Boolean(args.robotsUrl)) {
+        throw new Error(t("robotsFilePath와 robotsUrl을 함께 지정하세요.", "Provide robotsFilePath and robotsUrl together."));
+      }
+      if (/[?*]/.test(args.logPath)) throw new Error(t("MCP 로그 분석에는 파일 하나를 지정하세요.", "Pass a single log file to MCP."));
+      const robots = args.robotsFilePath ? { url: args.robotsUrl, text: await readProjectText(args.robotsFilePath) } : undefined;
+      const path = await projectPath(args.logPath);
+      return analyzeCrawlerLogFiles(path, { format: args.format, robots });
+    }),
 ].map(entry => [entry.definition.name, entry]));
 
 function matches(value, schema) {
+  if (schema.anyOf) return schema.anyOf.some(choice => matches(value, choice));
   switch (schema.type) {
     case "object": return isObject(value);
     case "boolean": return typeof value === "boolean";
     case "integer": return Number.isInteger(value) && value >= schema.minimum && value <= schema.maximum;
     case "array": return Array.isArray(value) && value.length <= schema.maxItems && value.every(item => matches(item, schema.items));
     case "string": {
-      if (typeof value !== "string") return false;
+      if (typeof value !== "string" || (schema.enum && !schema.enum.includes(value))) return false;
       if (schema !== url) return true;
       if (!/^https?:\/\/[^/\\\s?#]/.test(value)) return false;
       try {
@@ -141,9 +254,28 @@ export async function serveMcp() {
         return rpcError(-32602, "Invalid initialization params");
       }
       negotiated = versions.includes(params.protocolVersion) ? params.protocolVersion : versions[0];
-      return { result: { protocolVersion: negotiated, capabilities: { tools: {} }, serverInfo: { name: "search-visibility", version } } };
+      return { result: { protocolVersion: negotiated, capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: "search-visibility", version } } };
     }
     if (!initialized) return rpcError(-32000, "Server not initialized");
+    if (method === "resources/list") return { result: { resources: ecosystemResources() } };
+    if (method === "resources/templates/list") return { result: { resourceTemplates: [] } };
+    if (method === "resources/read") {
+      if (typeof params?.uri !== "string") return rpcError(-32602, "A resource URI is required");
+      try {
+        const resource = await readEcosystemResource(params.uri);
+        return resource ? { result: { contents: [resource] } } : rpcError(-32002, "Unknown resource");
+      } catch (error) { return rpcError(-32002, error.message); }
+    }
+    if (method === "prompts/list") return { result: { prompts: ecosystemPrompts() } };
+    if (method === "prompts/get") {
+      const args = params?.arguments ?? {};
+      if (typeof params?.name !== "string" || !isObject(args) || Object.keys(args).some(key => key !== "target") ||
+          (args.target !== undefined && (typeof args.target !== "string" || args.target.length > 2048))) {
+        return rpcError(-32602, "Invalid prompt arguments");
+      }
+      const prompt = ecosystemPrompt(params.name, args.target);
+      return prompt ? { result: prompt } : rpcError(-32602, "Unknown prompt");
+    }
     if (method === "tools/list") return { result: { tools: [...tools.values()].map(entry => entry.definition) } };
     if (method !== "tools/call") return rpcError(-32601, "Method not found");
     if (typeof params?.name !== "string" || (params.arguments !== undefined && !isObject(params.arguments))) {

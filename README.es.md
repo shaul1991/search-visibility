@@ -50,7 +50,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
 | Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
 | Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`), **URLs seleccionadas al arrastrar** o clic derecho en enlaces con interruptores y prompt IA en [`extension/`](extension/) |
-| Importar informes en el navegador y MCP | Crea informes con datos medidos en el navegador o con `build_report` de MCP. Abre un informe guardado o compara dos en la [página web de importación](https://search-visibility.js.org/import/) o en la extensión. Los archivos se procesan en el navegador |
+| Importar informes en el navegador y MCP | Crea informes con datos medidos en el navegador o con `build_report` de MCP. Abre un informe guardado o compara hasta diez en la [página web de importación](https://search-visibility.js.org/import/) o en la extensión. Los archivos se procesan en el navegador |
 
 ```sh
 # Enviar alertas de auditoría a Discord, Telegram o Slack
@@ -79,6 +79,55 @@ Selecciona las mismas reglas en el panel de CI de la lista web o de la extensió
 La página de importación del navegador no puede consultar las páginas indicadas en la configuración. Usa la CLI o MCP para verificar la política en esas páginas. Si robots.txt es inaccesible, el HTML está truncado o no se observan las cabeceras de respuesta, una comprobación puede quedar sin verificar. La extensión puede confirmar una directiva de bloqueo en el DOM de la pestaña actual. Para verificar la ausencia de directivas en las cabeceras se necesita auditar la respuesta HTTP. [Cobertura y límites de cada canal](docs/channel-parity.md)
 
 El código de salida `0` indica que la auditoría terminó sin infracciones de las reglas seleccionadas, `1` indica una infracción y `2` indica un error de entrada, recopilación o escritura, o un control sin verificar. Para comprobar todos los FAIL, ejecuta `--ci` sin una política de reglas o usa `--fail-on-findings`. La auditoría genera `report.json` e `index.html` como siempre. Usa `--format json` para un resumen legible por máquinas o `--format markdown` para el resumen de un paso de GitHub Actions.
+
+Usa `--min-score 80` para exigir al menos 80 de 100 puntos en las tres reglas compartidas de CI. Si faltan datos, la puntuación queda sin verificar. `--format sarif` está disponible con un control por reglas o puntuación.
+
+`--ci --fail-on warning --ci-format github-annotations` combina gravedad y puntuación. La política de despliegue usa por defecto 80 puntos y falla con errores. También puedes elegir `text` o `json`. `--init-ci` crea `.github/workflows/search-visibility.yml` y conserva cualquier archivo existente. Define la URL de auditoría en la variable del repositorio `SEARCH_VISIBILITY_URL`.
+
+## Exporta informes y recopila más datos
+
+```bash
+npx search-visibility render before/report.json --output audit.html --lang en
+npx search-visibility compare before/report.json middle/report.json after/report.json --output trend.html --lang en
+npx search-visibility https://example.org --generate llms.txt,json-ld --out-dir drafts --lang en
+npx search-visibility --probe prompts.json --dry-run --max-requests 8 --lang en
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
+```
+
+- **Informe HTML.** `--output` guarda una auditoría, un informe guardado o una comparación en un único HTML que funciona sin conexión. Compara de 2 a 10 informes. La web y la extensión permiten abrir uno o comparar hasta diez en el navegador. Los informes de rastreo nuevos incluyen el árbol de descubrimiento y las comprobaciones observadas en las páginas recuperadas.
+- **Borradores de archivos.** Elige `llms.txt`, `llms-full.txt`, `json-ld`, `robots-ai` o `all`. Para un directorio HTML local, indica su URL base pública con `--site-url`. Elige una política para robots con `--robots-policy search=allow,training=block`. Usa `--force` para sustituir archivos existentes. Revisa los borradores antes de aplicarlos.
+- **Consultas de IA.** Prepara un JSON como `{"brand":"Example","domains":["example.org"],"prompts":["¿Qué herramientas debería evaluar?"],"facts":{"precio":"Gratis"}}`. El proceso local usa las variables disponibles `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` y `PERPLEXITY_API_KEY`. La simulación muestra el número de solicitudes y los tokens estimados. Una ejecución real exporta las observaciones de API en `observations.config.json` para importarlas en el navegador. Las citas y las estimaciones de sentimiento y discrepancias ayudan a revisar las respuestas. `locale` y `region` etiquetan la ejecución para compararla; no configuran la ubicación de la API. Consulta las [preguntas de ejemplo](examples/probe/prompts.json).
+- **Registros de rastreadores.** Admite `nginx`, `clf`, `cloudflare-json` y `vercel`. Para contrastar respuestas HTTP 403 con una copia de robots.txt, pasa `--robots-file robots.txt --robots-url https://example.org/robots.txt`. La clasificación se basa en el bot declarado por el User-Agent. La web y la extensión pueden analizar archivos locales en el navegador.
+
+El servidor MCP local ofrece `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers` y `analyze_crawler_logs`. Las consultas de IA en MCP se simulan por defecto.
+
+`--html` genera `report.html` o `comparison.html`. Usa `--output` para elegir el nombre. `--generate` sin argumento acepta `--format llms|jsonld|all` y escribe en `./search-visibility-patches` por defecto. El HTML y Markdown locales aportan títulos, descripciones y datos estructurados compatibles. `robots-ai-patch.txt` muestra los cambios en la política de rastreo para su revisión. Usa `--out` al generar borradores o analizar registros para guardar un informe estándar que puedas importar.
+
+La configuración acepta `queries` como alternativa a `prompts` y nombres de competidores como cadenas. Usa `--facts facts.json` para un archivo de hechos separado. Los reintentos tras HTTP 429 cuentan en `--max-requests`. Si no tienes una clave de API, importa observaciones manuales.
+
+```sh
+npx search-visibility --compare before/report.json after/report.json --html
+npx search-visibility ./dist --site-url https://example.org/ --generate --format all --robots-policy search=allow,training=block --out reports/drafts
+npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-run --max-requests 8
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
+npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
+```
+
+## Recetas de integración con MCP
+
+Usa `check_ecosystem` para revisar los archivos del proyecto y obtener una configuración de Playwright, Google Analytics y GitHub. Usa una exportación de Search Console o un MCP de confianza configurado por separado. `merge_external_signals` vincula métricas de GSC y GA4 con las páginas auditadas y compara capturas del navegador con la evidencia estática. `generate_geo_patches` guarda borradores revisables y `parse_bot_logs` procesa un registro del proyecto en streaming. El servidor MCP ofrece dos recursos y cuatro prompts. [Recetas y configuración de MCP (en inglés)](docs/mcp-ecosystem.en.md)
+
+## Flujos locales para tareas de plataformas comerciales
+
+La CLI y la importación local son de código abierto. Las llamadas a modelos con BYOK y los hosts externos pueden generar costes. Estos flujos usan datos que recopilas o entregas.
+
+| Plataforma | Tarea | Uso de Search Visibility |
+| --- | --- | --- |
+| [Otterly.AI](https://help.otterly.ai/prompt-detail-analysis) | Seguimiento de prompts y citas | Repite sondeos BYOK locales o importa observaciones manuales y compara muestras compatibles. |
+| [Peec AI](https://help.peec.ai/article/what-is-share-of-voice-and-how-is-it-calculated) | Comparación de cuota de voz | Define marcas y compara cuota de menciones, citas y sentimiento estimado. |
+| [AthenaHQ](https://answers.athenahq.ai/athenahq-official-ai-search-visibility-platform-features) | Unión de visibilidad y tráfico | Cruza exportaciones de GSC y GA4 con auditorías para priorizar las páginas observadas. |
+| [Profound](https://www.tryprofound.com/) | Preparación de cambios para su revisión | Contrasta respuestas con hechos y genera borradores GEO locales. Usa GitHub MCP tras revisarlos. |
+| [Semrush](https://www.semrush.com/kb/1626-ai-visibility-features) / [Ahrefs](https://ahrefs.com/brand-radar) | Investigación de prompts y brechas de citas | Usa tus propios prompts, URLs citadas y exportaciones. La cobertura depende de la muestra. |
 
 ## Cómo pedirlo a tu agente de IA
 
@@ -127,7 +176,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano.
 
-**Sin línea de comandos:** abre la [página web de importación](https://search-visibility.js.org/import/) o la página de importación desde la ventana de la extensión. Selecciona o arrastra un `report.json` guardado para abrirlo, o dos para compararlos. Un informe de la CLI con `--crawl` muestra los enlaces rotos, las redirecciones y las URL del sitemap a las que no llegó el rastreo. Para crear un informe, añade la configuración con los archivos que referencia o elige el tipo de cada exportación. Los archivos se leen en tu navegador y no se suben. Allí no se auditan las páginas de `targets` ni `sitemap`: ejecuta las auditorías de páginas y la comparación con las URL actuales en la CLI o MCP. Los asistentes de IA pueden pasar la misma configuración y el contenido de los archivos a la herramienta MCP `build_report`.
+**Sin línea de comandos:** abre la [página web de importación](https://search-visibility.js.org/import/) o la página de importación desde la ventana de la extensión. Selecciona o arrastra un `report.json` guardado para abrirlo, o hasta diez para compararlos. Un informe de la CLI con `--crawl` muestra los enlaces rotos, las redirecciones y las URL del sitemap a las que no llegó el rastreo. Para crear un informe, añade la configuración con los archivos que referencia o elige el tipo de cada exportación. Los archivos se leen en tu navegador y no se suben. Allí no se auditan las páginas de `targets` ni `sitemap`: ejecuta las auditorías de páginas y la comparación con las URL actuales en la CLI o MCP. Los asistentes de IA pueden pasar la misma configuración y el contenido de los archivos a la herramienta MCP `build_report`.
 
 ## Servidor MCP local
 

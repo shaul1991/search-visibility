@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { t, currentLocale, withLocale } from "./locale.mjs";
-import { checkCiRules } from "./ci-gate.mjs";
+import { checkCiRules, scoreCiPages } from "./ci-gate.mjs";
 // seo-check: 단일 페이지의 검색·공유 마크업 점검 (Google, 네이버, Open Graph, X, JSON-LD).
 // 의존성 없음. Node 18+.
 //   node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable]
@@ -11,6 +11,7 @@ import { parseArgs } from "node:util";
 import { isCliEntry } from "./cli-entry.mjs";
 
 import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./html.mjs";
+import { renderingEvidence } from "./rendering-evidence.mjs";
 import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
 import { indexingRules, reportIndexing } from "./indexing.mjs";
@@ -368,13 +369,17 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   }
   const declarations = pageDeclarations({ html: parsed.alternates, linkHeader, page: pageUrl ?? target });
   const canonical = canonicalDeclarations(parsed, baseUrl, linkHeader);
+  const ciRules = checkCiRules({ indexing, canonical, crawlers: robots?.crawlers });
   const result = {
     target, finalUrl: baseUrl, checkedAt: new Date().toISOString(), results, status,
     hreflang: { url: pageUrl, alternates: hreflangSummary(declarations), declarations },
     robots, llms, structuredData,
     indexing,
     canonical,
-    ciRules: checkCiRules({ indexing, canonical, crawlers: robots?.crawlers }),
+    ...(status === undefined || (status >= 200 && status < 300)
+      ? { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) } : {}),
+    ciRules,
+    ciScore: scoreCiPages([{ ciRules }]),
   };
   if (!deferHreflang) {
     // 사이트 감사와 달리 한 페이지만 보므로 웹 결과처럼 읽지 않은 범위를 밝힌다.

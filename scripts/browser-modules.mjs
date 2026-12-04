@@ -7,7 +7,9 @@ export const JUDGEMENT_MODULES = ["robots.mjs", "index-status.mjs", "structured-
 // 가져온 자료로 보고서를 만들고 비교하는 모듈
 export const REPORT_MODULES = ["report-input.mjs", "observations.mjs", "search-performance.mjs", "ai-referrals.mjs", "scope.mjs", "ai-performance.mjs",
   "naver-advisor.mjs", "url-inspection.mjs", "comparison-pairs.mjs", "report-html.mjs", "report-sources.mjs", "crawl-report.mjs",
-  "visibility-report.mjs", "visibility-comparison.mjs"];
+  "visibility-report.mjs", "visibility-comparison.mjs", "probe-evidence.mjs", "html.mjs", "generate-assets.mjs", "generate-assets-ui.mjs",
+  "crawler-logs.mjs", "crawler-logs-ui.mjs", "roadmap-copy.mjs", "roadmap-import.mjs", "rendering-evidence.mjs",
+  "external-signals.mjs", "external-signals-ui.mjs", "mcp-ecosystem.mjs"];
 
 // 파일 이름 → 저장소 안의 원본 경로. locale.mjs는 브라우저용 원본을 쓴다.
 export const BROWSER_SOURCES = new Map([

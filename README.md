@@ -78,7 +78,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
 | Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
 | Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with crawler On/Off toggles & AI fix prompt |
-| Import reports in the browser and MCP | Create reports from measured data with `build_report` or in the browser. Open one saved report or compare two on the [web import page](https://search-visibility.js.org/import/) and in the extension. Browser files stay local |
+| Import reports in the browser and MCP | Create reports from measured data with `build_report` or in the browser. Open one saved report or compare up to ten on the [web import page](https://search-visibility.js.org/import/) and in the extension. Browser files stay local |
 
 ### Send audit alerts to Discord, Telegram, or Slack
 
@@ -108,6 +108,55 @@ Choose the same rules in the web checklist or Chrome extension CI gate panel. Th
 The browser import page cannot fetch configured target pages, so use the CLI or MCP to verify the policy on those targets. An unreadable robots.txt, truncated HTML, or missing response headers can leave a selected check unverified. The current-tab extension can confirm a blocking DOM directive, while absence of response-header directives requires a response audit. [Channel coverage and limits](docs/channel-parity.md)
 
 Exit code `0` indicates completion without a selected violation, `1` indicates a violation, and `2` indicates an input, collection, or write error or an unverified gate. For the existing all-FAIL behavior, run `--ci` without a rule policy or use `--fail-on-findings`. The audit writes `report.json` and `index.html` as usual. Use `--format json` for a machine-readable summary or `--format markdown` for a GitHub Actions step summary.
+
+Set `--min-score 80` to require at least 80/100 on the three shared CI rules. Missing evidence leaves the score unverified. Use `--format sarif` with a rule or score gate for integrations that consume SARIF.
+
+Use `--ci --fail-on warning --ci-format github-annotations` to apply severity and score together. The deployment policy defaults to a score of 80 and failure on errors. Select `text` or `json` for other output. Run `--init-ci` to create `.github/workflows/search-visibility.yml` without replacing an existing file. Set the repository variable `SEARCH_VISIBILITY_URL` to the URL the runner should audit.
+
+## Export reports and collect additional evidence
+
+```bash
+npx search-visibility render before/report.json --output audit.html --lang en
+npx search-visibility compare before/report.json middle/report.json after/report.json --output trend.html --lang en
+npx search-visibility https://example.org --generate llms.txt,json-ld --out-dir drafts --lang en
+npx search-visibility --probe prompts.json --dry-run --max-requests 8 --lang en
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
+```
+
+- **Report HTML.** Use `--output` for a single offline HTML file from an audit, saved report or comparison. Compare 2–10 reports. The web and extension import pages open one report or compare up to ten locally. New crawl reports include the internal link discovery tree and observed readiness checks for fetched pages.
+- **Asset drafts.** Choose `llms.txt`, `llms-full.txt`, `json-ld`, `robots-ai` or `all`. For a local HTML directory, supply the published base URL with `--site-url`. Choose a robots policy such as `--robots-policy search=allow,training=block`. Use `--force` to replace existing output files. Review the drafts against your site before applying them.
+- **AI probes.** Start with JSON such as `{"brand":"Example","domains":["example.org"],"prompts":["Which tools should I evaluate?"],"facts":{"price":"Free"}}`. The local process uses available `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `PERPLEXITY_API_KEY` environment variables. Dry run previews request counts and token estimates. A live run records API observations and exports `observations.config.json` for browser import. Use the API sample, citation evidence and heuristic sentiment and fact flags for review. The optional `locale` and `region` fields label the run; they do not set the API's location. See [sample prompts](examples/probe/prompts.json).
+- **Crawler logs.** Analyze `nginx`, `clf`, `cloudflare-json` or `vercel` format. To compare observed 403 responses with a robots.txt snapshot, pass `--robots-file robots.txt --robots-url https://example.org/robots.txt` together. User-agent strings indicate claimed bot identities. The web and extension import pages analyze local files in the browser.
+
+The local MCP server offers `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers` and `analyze_crawler_logs`. Probe collection uses the local process and defaults to a dry run in MCP.
+
+The `--html` shortcut writes `report.html` or `comparison.html`. Choose `--output` to name the file. A zero-argument `--generate` accepts `--format llms|jsonld|all` and defaults to `./search-visibility-patches`. Local HTML and Markdown can supply titles, descriptions and supported structured data. Confirmed crawler policy changes produce a review diff in `robots-ai-patch.txt`. Use `--out` with generation or log analysis to save a standard report for the import page.
+
+The probe config accepts `queries` as an alternative to `prompts` and competitor names as strings. `--facts facts.json` supplies a separate facts file. Requests retried after HTTP 429 count toward `--max-requests`. If you have no API key, import manually collected observations.
+
+```sh
+npx search-visibility --compare before/report.json after/report.json --html
+npx search-visibility ./dist --site-url https://example.org/ --generate --format all --robots-policy search=allow,training=block --out reports/drafts
+npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-run --max-requests 8
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
+npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
+```
+
+## MCP ecosystem recipes
+
+Run `check_ecosystem` for a project inventory and a combined configuration for Playwright, Google Analytics and GitHub. Use Search Console exports or a separately configured trusted MCP. `merge_external_signals` joins observed GSC and GA4 metrics to audited pages and compares captured browser HTML with static evidence. `generate_geo_patches` saves review drafts, and `parse_bot_logs` streams a project log file. The server exposes two resources and four workflow prompts. [MCP recipes and configuration](docs/mcp-ecosystem.en.md)
+
+## Local workflows for common platform tasks
+
+The CLI and local import features are open source. BYOK model calls and external hosts can incur charges. The workflows below use the evidence you collect or supply.
+
+| Platform | Workflow | Search Visibility approach |
+| --- | --- | --- |
+| [Otterly.AI](https://help.otterly.ai/prompt-detail-analysis) | Track prompts and citations | Repeat a local BYOK probe or import observed answers. Compare saved samples with matching conditions. |
+| [Peec AI](https://help.peec.ai/article/what-is-share-of-voice-and-how-is-it-calculated) | Compare competitor share of voice | Define tracked brands and compare mention share, citations and estimated sentiment in the sample. |
+| [AthenaHQ](https://answers.athenahq.ai/athenahq-official-ai-search-visibility-platform-features) | Connect visibility and traffic evidence | Combine your GSC and GA4 exports with page audits and review the highest-priority matches. |
+| [Profound](https://www.tryprofound.com/) | Move from findings to reviewable changes | Compare facts and observed answers, generate local GEO drafts and use the GitHub MCP after review. |
+| [Semrush](https://www.semrush.com/kb/1626-ai-visibility-features) / [Ahrefs](https://ahrefs.com/brand-radar) | Explore competitor prompts and citation gaps | Use your own prompts, source URLs and measured exports. Coverage depends on the supplied sample. |
 
 ## How to prompt your AI agent
 
@@ -210,7 +259,7 @@ npm run visibility -- examples/bing-ai/performance.config.json --lang en
 npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
 ```
 
-**Without the command line:** open the [web import page](https://search-visibility.js.org/import/) or the import page from the extension popup. Choose or drop one saved `report.json` to open it, or two to compare them. A CLI `--crawl` report includes the recorded broken links, redirects and sitemap URLs not reached by the crawl. To create a report, add a config file with the files it names or choose a type for each export. Files are read in your browser and are not uploaded. Pages in `targets` and `sitemap` are not audited there, so run page audits and current-URL comparisons in the CLI or MCP. AI assistants can pass the same config and file contents to the MCP `build_report` tool.
+**Without the command line:** open the [web import page](https://search-visibility.js.org/import/) or the import page from the extension popup. Choose or drop one saved `report.json` to open it, or up to ten to compare them. A CLI `--crawl` report includes the recorded broken links, redirects and sitemap URLs not reached by the crawl. To create a report, add a config file with the files it names or choose a type for each export. Files are read in your browser and are not uploaded. Pages in `targets` and `sitemap` are not audited there, so run page audits and current-URL comparisons in the CLI or MCP. AI assistants can pass the same config and file contents to the MCP `build_report` tool.
 
 ## Platform and workflow guides
 
