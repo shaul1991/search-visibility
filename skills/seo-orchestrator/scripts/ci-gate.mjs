@@ -1,6 +1,7 @@
 import { CRAWLERS } from "./robots.mjs";
 import { isSearchScope } from "./index-status.mjs";
 import { t } from "./locale.mjs";
+import { pageAccessIssue } from "./page-access.mjs";
 
 export const CI_RULES = ["noindex", "missing-canonical", "blocked-ai-bots"];
 export const CI_SEVERITIES = ["error", "warning"];
@@ -74,10 +75,11 @@ function checkSearchBots(crawlers) {
   return check("pass", "no-crawler-block");
 }
 
-export function checkCiRules({ indexing, canonical, crawlers, bodyComplete = true }) {
-  const status = indexing?.httpStatus;
-  if (status != null && (status < 200 || status >= 300)) {
-    return Object.fromEntries(CI_RULES.map(rule => [rule, check("unverified", "page-http-error", [String(status)])]));
+export function checkCiRules({ indexing, canonical, crawlers, bodyComplete = true, pageAccess }) {
+  const issue = pageAccess ?? pageAccessIssue({ httpStatus: indexing?.httpStatus });
+  if (issue) {
+    const values = issue.httpStatus == null ? [] : [String(issue.httpStatus)];
+    return Object.fromEntries(CI_RULES.map(rule => [rule, check("unverified", issue.reason, values)]));
   }
   return {
     noindex: checkNoindex(indexing),

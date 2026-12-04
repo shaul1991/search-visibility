@@ -3,6 +3,7 @@ import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, 
 import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
 import { LLMS_STATUS_COPY, llmsHttpFinding, llmsPromptLine, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
@@ -256,6 +257,11 @@ function renderHtml(origin) {
     const llmsHttpFinding = ${llmsHttpFinding.toString()};
     const llmsPromptLine = ${llmsPromptLine.toString()};
     const localizeLlmsItems = ${localizeLlmsItems.toString()};
+    const PAGE_ACCESS_COPY = ${JSON.stringify(PAGE_ACCESS_COPY)};
+    const pageAccessIssue = ${pageAccessIssue.toString()};
+    const normalizePageAccessReport = ${normalizePageAccessReport.toString()};
+    const describePageAccess = ${describePageAccess.toString()};
+    const pageAccessPrompt = ${pageAccessPrompt.toString()};
     const ROADMAP_COPY = ${JSON.stringify(ROADMAP_COPY)};
     const CI_RULES = ${JSON.stringify(CI_RULES)};
     const CI_SEVERITIES = ${JSON.stringify(CI_SEVERITIES)};
@@ -695,14 +701,17 @@ function renderHtml(origin) {
     }
 
     function buildAiPrompt(data, currentLang) {
+      const gate = data.ciGate;
+      const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules, gate?.minScore, gate?.severity);
+      const issue = data.pageAccess ?? pageAccessIssue({ httpStatus: data.status ?? data.indexing?.httpStatus });
+      if (issue) return pageAccessPrompt(data.finalUrl, issue, currentLang, verifyCmd);
+
       const llms = data.llms || [];
       const issues = localizeLlmsItems(data.items || [], llms, currentLang).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => ["search", "ai-search", "ai-user"].includes(b.role) && b.allowed === false);
       const unreadBots = (data.crawlerUnverified || []).length > 0;
       const llmsHint = llmsPromptLine(llms, currentLang);
       const changes = getBotChanges(data);
-      const gate = data.ciGate;
-      const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules, gate?.minScore, gate?.severity);
 
       const P = {
         en: {
@@ -860,8 +869,10 @@ function renderHtml(origin) {
         '<p>' + esc((indexing.intent === "exclude" ? c.excludeNote + " " : "") + c.indexNote) + '</p></section>';
     }
 
-    function renderReport(data) {
+    function renderReport(report) {
+      const data = normalizePageAccessReport(report, lang);
       const c = COPY[lang] || COPY.en;
+      const accessCopy = PAGE_ACCESS_COPY[lang] || PAGE_ACCESS_COPY.en;
       const results = document.getElementById("results");
       document.getElementById("empty-guide").classList.add("hidden");
       results.classList.remove("hidden");
@@ -922,10 +933,12 @@ function renderHtml(origin) {
       }).join("");
 
       const unread = (data.crawlerUnverified || []).length > 0;
+      const score = data.pageAccess ? esc(accessCopy.scoreUnavailable)
+        : esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span>';
       results.innerHTML =
-        indexingBanner(data, c) +
+        (data.pageAccess ? '' : indexingBanner(data, c)) +
         '<div class="summary-grid">' +
-          '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + '</div><div class="stat-value">' + esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span></div>' +
+          '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + '</div><div class="stat-value">' + score + '</div>' +
             '<div class="badges">' +
               '<span class="badge badge-PASS">PASS ' + esc(data.counts.PASS) + '</span>' +
               '<span class="badge badge-WARN">WARN ' + esc(data.counts.WARN) + '</span>' +
@@ -935,7 +948,7 @@ function renderHtml(origin) {
           '</div>' +
           '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + '</div>' +
             '<div style="font-size:16px;font-weight:700;word-break:break-all">' + esc(data.finalUrl) + '</div>' +
-            '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.preview?.title || "") + '</div>' +
+            '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.pageAccess ? accessCopy[data.pageAccess.reason] : data.preview?.title || "") + '</div>' +
             (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
@@ -944,10 +957,10 @@ function renderHtml(origin) {
           '</div>' +
         '</div>' +
         renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap) +
-        renderDrafts(data.generation, roadmap, esc) +
+        (data.pageAccess ? '' : renderDrafts(data.generation, roadmap, esc)) +
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
-          '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>' +
+          (data.pageAccess ? '' : '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>') +
           '<pre class="prompt-box" id="ai-prompt-text">' + esc(currentPrompt) + '</pre>' +
         '</section>' +
         '<section class="card">' +
@@ -1228,7 +1241,7 @@ export default {
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
       const cacheUrl = new URL("/api/audit", origin);
-      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, schema: "3",
+      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, schema: "4",
         ...(failOn && { failOn: failOn.join(",") }), ...(minScore !== undefined && { minScore }),
         ...(severity && { severity }),
         ...(sarif && { format: "sarif" }), ...(generation && { generation: JSON.stringify(generation) }) });

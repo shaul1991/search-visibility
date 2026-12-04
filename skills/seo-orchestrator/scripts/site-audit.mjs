@@ -276,6 +276,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
 function checkHreflang(audited, sitemapHreflang, truncated) {
   const records = audited.map(([source, page]) => {
     const requested = /^https?:/i.test(source) ? comparableUrl(source) : null;
+    if (page.pageAccess) return hreflangRecord(page, requested);
     // 리다이렉트된 페이지는 요청 URL에 적힌 선언도 보존한다.
     const urls = page.hreflang?.url ? new Set([page.hreflang.url, requested].filter(Boolean)) : [];
     const declared = [...urls].flatMap(url => sitemapHreflang.get(url) ?? []);

@@ -231,6 +231,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 
 ## 판정 기준
 
+- **페이지 접근.** 최종 응답이 HTTP 오류를 반환하거나 알려진 접근 확인 화면(챌린지)이 감지되면 페이지 콘텐츠 점검과 전체 점수는 미확인입니다. 관측한 페이지 HTTP 상태와 별도로 수집한 robots.txt·`llms.txt` 근거는 보고서에 표시합니다. 웹과 확장의 AI 수정 프롬프트는 접근 문제부터 확인하도록 안내합니다. 해당 페이지의 CI 규칙은 미확인이며, `--fail-on error`처럼 심각도를 명시한 정책은 관측된 HTTP 접근 오류로 실패할 수 있습니다. 확장의 현재 탭 점검은 DOM에 나타난 챌린지 신호를 확인할 수 있으며, 페이지 HTTP 상태와 응답 헤더는 미관측으로 표시합니다.
 - **robots.txt** 규칙은 최종 URL의 경로와 쿼리에 적용합니다. robots.txt를 읽지 못하면(429·5xx·타임아웃·네트워크 오류) 크롤러 접근은 **미확인**이며 "허용"으로 표시하지 않습니다. 웹 체크리스트와 확장은 토글을 없애고 AI 프롬프트도 robots.txt 변경을 지시하지 않습니다. JSON은 `"decision": "unknown"`, `"allowed": null`입니다(웹 API는 이 봇을 `crawlerMatrix`가 아닌 `crawlerUnverified`에 담습니다). 404는 문서화된 "제한 규칙 없음" 근거를 표시합니다.
 - **Kimi·DeepSeek.** `Kimi-SearchBot`(검색)과 `Kimi-User`(사용자 요청)를 차단하는 규칙은 WARN입니다. Kimi는 사용자 요청에는 robots.txt가 직접 적용되지 않을 수 있다고 설명합니다. 학습용 `KimiBot` 차단은 INFO입니다. DeepSeek 검색 문서에는 크롤러 이름과 robots.txt 처리 방식이 없어 접근 여부를 판정할 수 없습니다.
 - **색인 차단**(robots 메타·`X-Robots-Tag`의 `noindex`·`none`·날짜가 지난 `unavailable_after`, 해석할 수 없는 날짜는 판정하지 않음)은 대상 봇·출처·지시값과 함께 점수 위에 표시합니다. 의도적으로 제외한 페이지는 `intentionallyExcluded`, `--expect-excluded` 또는 웹·확장 체크박스로 지정합니다. 확장의 현재 탭 점검은 HTTP 상태와 헤더를 미관측으로 표시합니다. 결과가 아주 많으면 차단 근거는 50건, JSON-LD 블록 상세는 200개까지 표시하고 생략한 수를 알립니다.

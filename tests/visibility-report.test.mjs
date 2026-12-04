@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
+import { renderReport, renderSavedReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { analyzeObservations } from "../skills/seo-orchestrator/scripts/observations.mjs";
 
 function emptyReport() {
@@ -20,6 +20,52 @@ test("empty report is offline HTML, showing unobserved AI metrics separately fro
   assert.match(html, /기록한 답변이 없습니다/);
   assert.match(html, /측정 안 됨/);
   assert.doesNotMatch(html, /\b0%|<link\b|<iframe\b|<img\b/i);
+});
+
+test("saved legacy reports keep access evidence and withhold diagnostics from the error page", () => {
+  const report = emptyReport();
+  const target = "https://example.org/blocked";
+  const finalUrl = "https://example.org/final";
+  const staleNoindex = { level: "FAIL", item: "robots meta", channel: "General", detail: "stale noindex evidence" };
+  const status = { level: "FAIL", item: "HTTP status", channel: "General", detail: "403" };
+  report.site.pages = [
+    {
+      target, finalUrl, status: 403,
+      indexing: {
+        intent: "index", verdict: "unintended-block", httpStatus: 403,
+        blocks: [{ source: "meta", scope: "robots", directive: "noindex", raw: "stale noindex evidence" }],
+      },
+      robots: {
+        path: "/final", fetch: { status: 403, state: "no-file" },
+        crawlers: [{ agent: "OAI-SearchBot", purpose: "search", decision: "allowed", allowed: true }],
+      },
+      llms: [{
+        url: "https://example.org/llms.txt", status: 200, contentType: "text/plain",
+        findings: [{ level: "INFO", detail: "Independent Markdown response" }], samples: [],
+      }],
+      results: [
+        status, staleNoindex,
+        { level: "INFO", item: "<title>", channel: "General", detail: "stale challenge title" },
+        { level: "INFO", item: "robots.txt", channel: "General", detail: "stale robots permission" },
+      ],
+    },
+    { target: "https://example.org/ok", status: 200, results: [
+      { level: "INFO", item: "<title>", channel: "General", detail: "Healthy page title" },
+    ] },
+  ];
+  report.ciGate = { status: "fail", rules: [], checks: [], findings: [
+    { ...staleNoindex, target: finalUrl }, { ...status, target: finalUrl },
+  ] };
+  const original = JSON.stringify(report);
+  const output = renderSavedReport(report, "en");
+  assert.match(output, /Pages audited<\/dt><dd>1<small>2 targets · 0 audit errors · 1 with unavailable page content/);
+  assert.match(output, /Indexing directives unverified — the page returned HTTP 403/);
+  assert.match(output, /Access restriction left robots\.txt rules unverified/);
+  assert.match(output, /Independent Markdown response/);
+  assert.match(output, /Healthy page title/);
+  assert.match(output, /HTTP status · 403/);
+  assert.doesNotMatch(output, /stale noindex evidence|stale challenge title|stale robots permission/);
+  assert.equal(JSON.stringify(report), original);
 });
 
 test("report preserves partial coverage, warnings, failures and action skills", () => {

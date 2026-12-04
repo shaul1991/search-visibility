@@ -6,6 +6,7 @@ import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, ind
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
 import { llmsHttpFinding } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { currentLocale, t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
+import { describePageAccess, pageAccessIssue } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import {
   blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
@@ -151,7 +152,7 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
       const headers = {};
       for (const [k, v] of res.headers.entries()) headers[k.toLowerCase()] = v;
       const metadata = { url: current.href, status: res.status, headers, chain };
-      if (skipErrorBody && !res.ok) {
+      if (skipErrorBody && pageAccessIssue({ httpStatus: res.status, cfMitigated: headers["cf-mitigated"] })) {
         res.body?.cancel().catch(() => {});
         return { ...metadata, body: "", bytes: 0, truncated: false };
       }
@@ -164,12 +165,13 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
   throw new Error("Redirect ended without response");
 }
 
-async function fetchRobots(origin, fetchImpl) {
+async function fetchRobots(origin, fetchImpl, pageAccess) {
   const url = `${origin}/robots.txt`;
   try {
     // 공용 상한보다 조금 더 읽어, 잘린 마지막 줄을 버리는 처리를 공용 모듈에 맡긴다.
-    const res = await fetchSafe(url, { maxBytes: ROBOTS_BYTES + 1024, fetchImpl });
-    return readRobots({ url, status: res.status, body: res.body, contentType: res.headers["content-type"] || "", truncated: res.truncated });
+    const res = await fetchSafe(url, { maxBytes: ROBOTS_BYTES + 1024, fetchImpl, skipErrorBody: true });
+    return readRobots({ url, status: res.status, body: res.body, contentType: res.headers["content-type"] || "",
+      truncated: res.truncated, pageAccess, cfMitigated: res.headers["cf-mitigated"] });
   } catch (error) {
     const timeout = error?.name === "AbortError" || error?.name === "TimeoutError";
     return readRobots({ url, error: String(error?.message || error).slice(0, 120), errorKind: timeout ? "timeout" : "network" });
@@ -224,6 +226,43 @@ function parsePage(body, truncated) {
   };
 }
 
+function reportRobots(robots, evaluated, robotsPath, locale, pushItem, { privatePage, pageAccess }) {
+  const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map((agent) => describeRobotsHandling(robots, robotsEngine(agent), locale)))].filter(Boolean).join(" · ");
+  const state = robots.fetch.state;
+  const inspected = t(`검사 경로 ${robotsPath}`, `Inspected path ${robotsPath}`);
+  if (state === "read") {
+    const detail = `${describeRobotsFetch(robots, locale)} · ${t(`규칙 그룹 ${robots.groups.length}개`, `${robots.groups.length} rule groups`)} · ${inspected}`;
+    pushItem("crawlers", robots.fetch.html ? "WARN" : "PASS", "robots.txt",
+      robots.fetch.html ? `${detail} · ${t("HTML로 응답함. text/plain 권장", "Returned HTML. Use text/plain")}` : detail);
+    if (robots.sitemaps.length > 0) {
+      pushItem("crawlers", "PASS", "Sitemap", robots.sitemaps.join(", "));
+    } else {
+      pushItem("crawlers", "WARN", "Sitemap", t("robots.txt에 Sitemap 선언이 없습니다", "No Sitemap directive in robots.txt"));
+    }
+  } else if (state === "no-file") {
+    pushItem("crawlers", "INFO", "robots.txt", `${describeRobotsFetch(robots, locale)} · ${inspected} · ${handling}`);
+  } else {
+    pushItem("crawlers", state === "server-error" ? "FAIL" : "WARN", "robots.txt",
+      `${describeRobotsFetch(robots, locale)} · ${inspected} · ${t("봇의 허용·차단 여부 미확인. 이전 캐시와 실제 봇의 접근은 미관측", "Bot access is unverified. Cached copies and actual bot access were not observed")} · ${handling}`);
+  }
+
+  const botAccess = (roles, label, allowedText) => {
+    const blocked = blockedCrawlers(evaluated, roles, { privatePage });
+    if (blocked.level) {
+      return [blocked.level, label, t(`차단된 봇: ${blocked.agents.join(", ")} (${inspected})`, `Blocked bots: ${blocked.agents.join(", ")} (${inspected})`)];
+    }
+    if (blocked.privateAgents.length) return ["INFO", label, `${describePrivateAccess(blocked.privateAgents, locale)} (${inspected})`];
+    if (evaluated.some((b) => roles.includes(b.role) && b.decision === "unknown")) {
+      return ["INFO", label, t("미확인 — robots.txt 규칙을 읽지 못해 허용 여부를 판정하지 않았습니다", "Unverified — robots.txt rules were not read, so access was not judged")];
+    }
+    if (pageAccess) return ["INFO", label, t("robots.txt에서 차단 규칙을 찾지 못했습니다. 봇의 실제 접근 여부는 미확인입니다", "No robots.txt blocking rule was found. Actual bot access is unverified")];
+    return ["PASS", label, state === "no-file" ? `${allowedText} · ${t("robots.txt가 없어 제한 규칙 없음", "No restriction rules because robots.txt is missing")} (HTTP ${robots.fetch.status})` : allowedText];
+  };
+  pushItem("crawlers", ...botAccess(["search", "ai-search", "ai-user", "ai-grounding"], t("검색·AI 검색 크롤러", "Search & AI search crawlers"),
+    t("점검한 검색·AI 검색·AI 사용자 요청·AI 그라운딩 봇이 모두 허용되어 있습니다", "Checked search, AI search, AI user-request and AI grounding bots are allowed")));
+  return botAccess;
+}
+
 export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", failOn, minScore, severity, sarif, generation, fetchImpl = fetch } = {}) {
   const locale = lang === "en" ? "en" : "ko";
   const goal = intent === "exclude" ? "exclude" : "index";
@@ -236,15 +275,17 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     if (minScore !== undefined) validateMinScore(minScore);
     if (sarif && !selectedRules.length && minScore === undefined) throw new Error(t("SARIF에는 CI 게이트가 필요합니다.", "SARIF requires a CI gate."));
     const startUrl = validatePublicUrl(inputUrl);
-    const pageRes = await fetchSafe(startUrl.href, { maxBytes: MAX_HTML_BYTES, fetchImpl });
+    const pageRes = await fetchSafe(startUrl.href, { maxBytes: MAX_HTML_BYTES, fetchImpl, skipErrorBody: true });
     const finalUrl = new URL(pageRes.url);
     const origin = finalUrl.origin;
+    const pageAccess = pageAccessIssue({ httpStatus: pageRes.status, cfMitigated: pageRes.headers["cf-mitigated"],
+      emptyBody: !pageRes.body.trim() });
 
     const fetchLlms = path => fetchSafe(`${origin}${path}`, {
       maxBytes: MAX_TEXT_BYTES, fetchImpl, skipErrorBody: true,
     }).catch(() => null);
     const [robots, llmsRes, llmsFullRes] = await Promise.all([
-      fetchRobots(origin, fetchImpl),
+      fetchRobots(origin, fetchImpl, pageAccess),
       fetchLlms("/llms.txt"),
       fetchLlms("/llms-full.txt"),
     ]);
@@ -253,6 +294,19 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     const pushItem = (category, level, label, detail) => {
       items.push({ category, level, label, detail });
     };
+    const llms = [inspectLlms("/llms.txt", llmsRes), inspectLlms("/llms-full.txt", llmsFullRes)];
+    const pushLlmsFindings = () => {
+      for (const entry of llms) pushItem("llms", entry.level, entry.path, entry.detail);
+    };
+    const robotsPath = robotsPathFor(finalUrl.href);
+    const evaluated = CRAWLERS.map((bot) => ({
+      agent: bot.agent,
+      role: bot.role,
+      level: bot.level,
+      label: locale === "ko" ? bot.ko : bot.en,
+      ...(bot.labels && { labels: bot.labels }),
+      ...evaluateRobots(robots, bot.agent, robotsPath),
+    }));
 
     const truncated = pageRes.truncated;
     const cutDetail = t("미확인(페이지 잘림): 읽은 범위에서는 찾지 못했습니다", "Unverified, page truncated: not found in the part that was read");
@@ -262,11 +316,11 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     const pushTag = (category, label, value, level, detail) => (value ? pushItem(category, "PASS", label, value) : pushAbsent(category, level, label, detail));
 
     // 1. Access & Redirects
-    if (pageRes.status >= 200 && pageRes.status < 300) {
+    if (!pageAccess) {
       pushItem("access", "PASS", t("HTTP 상태 코드", "HTTP status"), `HTTP ${pageRes.status}`);
     } else {
       const level = pageRes.status >= 300 && pageRes.status < 400 ? "WARN" : "FAIL";
-      pushItem("access", level, t("HTTP 상태 코드", "HTTP status"), t(`HTTP ${pageRes.status} (200 OK 필요)`, `HTTP ${pageRes.status} (expected 200 OK)`));
+      pushItem("access", level, t("HTTP 상태 코드", "HTTP status"), describePageAccess(pageAccess, locale));
     }
 
     if (finalUrl.protocol === "https:") {
@@ -284,6 +338,64 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       pushItem("access", "INFO", t("리다이렉트", "Redirects"), t(`1회 리다이렉트 → ${finalUrl.href}`, `1 redirect → ${finalUrl.href}`));
     } else {
       pushItem("access", "WARN", t("리다이렉트", "Redirects"), t(`${hops}홉 리다이렉트 체인 감지 → ${finalUrl.href}`, `${hops}-hop redirect chain → ${finalUrl.href}`));
+    }
+
+    function finishAudit({ indexing, canonical, hreflang, structuredData, preview, rendering, draftPage }) {
+      const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
+      for (const item of items) counts[item.level]++;
+      // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
+      for (const [level, count] of Object.entries(structuredData?.omittedLevels ?? {})) counts[level] += count;
+      if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
+      const total = counts.PASS + counts.WARN + counts.FAIL;
+      const score = pageAccess ? null : Math.round(((counts.PASS + counts.WARN * 0.5) / total) * 100);
+      const ciRules = checkCiRules({ indexing, canonical, crawlers: evaluated, bodyComplete: !truncated, pageAccess });
+      const ciPages = [{ target: finalUrl.href, ciRules }];
+      const ciScore = scoreCiPages(ciPages);
+      let ciGate = selectedRules.length || minScore !== undefined
+        ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore }) : undefined;
+      if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ finalUrl: finalUrl.href, items }), severity);
+      const drafts = generation && generateGeoAssets({ ...generation, robots, pages: draftPage ? [draftPage] : [] });
+      const indexingText = pageAccess ? { title: describePageAccess(pageAccess, locale), notes: [] } : describeIndexing(indexing, locale);
+      return {
+        locale,
+        checkedAt: new Date().toISOString(),
+        inputUrl: startUrl.href,
+        finalUrl: finalUrl.href,
+        host: finalUrl.host,
+        status: pageRes.status,
+        ...(pageAccess && { pageAccess }),
+        truncated,
+        counts,
+        score,
+        items,
+        ciRules,
+        ciScore,
+        ...(rendering && { renderingEvidence: rendering }),
+        ...(ciGate && { ciGate }),
+        ...(sarif && { sarif: ciGateSarif(ciGate) }),
+        ...(drafts && { generation: drafts }),
+        indexing: { ...indexing, ...indexingText, evidence: [...indexing.blocks.map((block) => describeBlock(block, locale)), ...(indexing.omitted ? [`… +${indexing.omitted}`] : [])] },
+        robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
+        crawlerMatrix: evaluated.filter((b) => b.decision !== "unknown"),
+        crawlerUnverified: evaluated.filter((b) => b.decision === "unknown"),
+        canonical,
+        hreflang,
+        structuredData,
+        llms,
+        preview,
+      };
+    }
+
+    if (pageAccess) {
+      reportRobots(robots, evaluated, robotsPath, locale, pushItem, { pageAccess });
+      pushLlmsFindings();
+      return finishAudit({
+        indexing: indexingStatus({ rules: [], intent: goal, httpStatus: pageRes.status, headersObserved: false, bodyComplete: false }),
+        canonical: { html: [], header: [] },
+        hreflang: { ...keptDeclarations([]), findings: [], sourcesRead: [], sitemapRead: false },
+        structuredData: null,
+        preview: null,
+      });
     }
 
     if (truncated) {
@@ -320,15 +432,6 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       pushItem("indexing", "INFO", "<h1>", t(`<h1>이 ${page.h1.length}개 있습니다`, `${page.h1.length} <h1> headings found`));
     }
 
-    const robotsPath = robotsPathFor(finalUrl.href);
-    const evaluated = CRAWLERS.map((bot) => ({
-      agent: bot.agent,
-      role: bot.role,
-      level: bot.level,
-      label: locale === "ko" ? bot.ko : bot.en,
-      ...(bot.labels && { labels: bot.labels }),
-      ...evaluateRobots(robots, bot.agent, robotsPath),
-    }));
     // Fetch API는 반복된 헤더를 쉼표로 합친다. 판정 근거에 원문을 함께 남긴다.
     const xRobots = pageRes.headers["x-robots-tag"] ? [pageRes.headers["x-robots-tag"]] : [];
     const rules = indexingRules(page.metaTags, xRobots, { mergedHeaders: true });
@@ -390,47 +493,9 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       for (const finding of judgedHreflang) pushItem("indexing", finding.level, finding.item, describeHreflang(finding, locale));
     }
 
-    // 3. robots.txt & AI Crawlers
-    const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map((agent) => describeRobotsHandling(robots, robotsEngine(agent), locale)))].filter(Boolean).join(" · ");
-    const state = robots.fetch.state;
-    const inspected = t(`검사 경로 ${robotsPath}`, `Inspected path ${robotsPath}`);
-    if (state === "read") {
-      const detail = `${describeRobotsFetch(robots, locale)} · ${t(`규칙 그룹 ${robots.groups.length}개`, `${robots.groups.length} rule groups`)} · ${inspected}`;
-      pushItem("crawlers", robots.fetch.html ? "WARN" : "PASS", "robots.txt",
-        robots.fetch.html ? `${detail} · ${t("HTML로 응답함. text/plain 권장", "Returned HTML. Use text/plain")}` : detail);
-      if (robots.sitemaps.length > 0) {
-        pushItem("crawlers", "PASS", "Sitemap", robots.sitemaps.join(", "));
-      } else {
-        pushItem("crawlers", "WARN", "Sitemap", t("robots.txt에 Sitemap 선언이 없습니다", "No Sitemap directive in robots.txt"));
-      }
-    } else if (state === "no-file") {
-      pushItem("crawlers", "INFO", "robots.txt", `${describeRobotsFetch(robots, locale)} · ${inspected} · ${handling}`);
-    } else {
-      pushItem("crawlers", state === "server-error" ? "FAIL" : "WARN", "robots.txt",
-        `${describeRobotsFetch(robots, locale)} · ${inspected} · ${t("봇의 허용·차단 여부 미확인. 이전 캐시와 실제 봇의 접근은 미관측", "Bot access is unverified. Cached copies and actual bot access were not observed")} · ${handling}`);
-    }
-
-    // CLI와 같이 색인 대상이 아닌 noindex 페이지의 * 차단은 공개 의도 확인으로 안내한다.
     const privatePage = goal !== "index" && indexing.blocks.some((block) => block.scope === "robots");
-    const botAccess = (roles, label, allowedText) => {
-      const blocked = blockedCrawlers(evaluated, roles, { privatePage });
-      if (blocked.level) {
-        return [blocked.level, label, t(`차단된 봇: ${blocked.agents.join(", ")} (${inspected})`, `Blocked bots: ${blocked.agents.join(", ")} (${inspected})`)];
-      }
-      if (blocked.privateAgents.length) return ["INFO", label, `${describePrivateAccess(blocked.privateAgents, locale)} (${inspected})`];
-      if (evaluated.some((b) => roles.includes(b.role) && b.decision === "unknown")) {
-        return ["INFO", label, t("미확인 — robots.txt 규칙을 읽지 못해 허용 여부를 판정하지 않았습니다", "Unverified — robots.txt rules were not read, so access was not judged")];
-      }
-      return ["PASS", label, state === "no-file" ? `${allowedText} · ${t("robots.txt가 없어 제한 규칙 없음", "No restriction rules because robots.txt is missing")} (HTTP ${robots.fetch.status})` : allowedText];
-    };
-    pushItem("crawlers", ...botAccess(["search", "ai-search", "ai-user", "ai-grounding"], t("검색·AI 검색 크롤러", "Search & AI search crawlers"),
-      t("점검한 검색·AI 검색·AI 사용자 요청·AI 그라운딩 봇이 모두 허용되어 있습니다", "Checked search, AI search, AI user-request and AI grounding bots are allowed")));
-
-    // 4. llms.txt & llms-full.txt
-    const llms = [inspectLlms("/llms.txt", llmsRes), inspectLlms("/llms-full.txt", llmsFullRes)];
-    for (const entry of llms) {
-      pushItem("llms", entry.level, entry.path, entry.detail);
-    }
+    const botAccess = reportRobots(robots, evaluated, robotsPath, locale, pushItem, { privatePage });
+    pushLlmsFindings();
 
     // 5. Social & Messenger Preview (Telegram, Discord, Threads, X, Slack, Kakao, LinkedIn)
     const ogTitle = page.meta["og:title"]?.trim();
@@ -505,48 +570,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       t("meta 소유 확인 태그 없음 (DNS TXT 또는 HTML 파일 인증 시 정상)", "No meta verification tags (fine if verified via DNS TXT or file)")
     );
 
-    const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
-    for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;
-    // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
-    for (const [level, count] of Object.entries(structuredData.omittedLevels ?? {})) counts[level] += count;
-    if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
-    const scoredTotal = counts.PASS + counts.WARN + counts.FAIL;
-    const score = scoredTotal > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scoredTotal) * 100) : 100;
-    const ciRules = checkCiRules({ indexing, canonical, crawlers: evaluated, bodyComplete: !truncated });
-    const ciPages = [{ target: finalUrl.href, ciRules }];
-    const ciScore = scoreCiPages(ciPages);
-    let ciGate = selectedRules.length || minScore !== undefined
-      ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore }) : undefined;
-    if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ finalUrl: finalUrl.href, items }), severity);
-    const drafts = generation && generateGeoAssets({ ...generation, robots, pages: pageRes.status >= 200 && pageRes.status < 300
-      ? [pageEvidenceFromHtml(pageRes.body, finalUrl.href, { robotsHeaders: xRobots, mergedHeaders: true, bodyComplete: !truncated, parsed: page })]
-      : [] });
-
-    return {
-      locale,
-      checkedAt: new Date().toISOString(),
-      inputUrl: startUrl.href,
-      finalUrl: finalUrl.href,
-      host: finalUrl.host,
-      status: pageRes.status,
-      // true면 HTML의 앞부분만 읽었다. 없음을 근거로 한 결과는 INFO(미확인)이다.
-      truncated,
-      counts,
-      score,
-      items,
-      ciRules,
-      ciScore,
-      ...(pageRes.status >= 200 && pageRes.status < 300 ? {
-        renderingEvidence: renderingEvidence(htmlSource, { parsed: page, structuredData, bodyComplete: !truncated }),
-      } : {}),
-      ...(ciGate && { ciGate }),
-      ...(sarif && { sarif: ciGateSarif(ciGate) }),
-      ...(drafts && { generation: drafts }),
-      indexing: { ...indexing, ...indexingText, evidence: [...indexing.blocks.map((block) => describeBlock(block, locale)), ...(indexing.omitted ? [`… +${indexing.omitted}`] : [])] },
-      robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
-      // allowed가 boolean인 봇만 담는다. 규칙을 읽지 못한 봇은 이전 클라이언트가 차단으로 읽지 않게 분리한다.
-      crawlerMatrix: evaluated.filter((b) => b.decision !== "unknown"),
-      crawlerUnverified: evaluated.filter((b) => b.decision === "unknown"),
+    return finishAudit({
+      indexing,
       canonical,
       hreflang: {
         ...keptDeclarations(declarations),
@@ -554,13 +579,16 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
         sourcesRead: ["html", "http-header"], sitemapRead: false,
       },
       structuredData,
-      llms,
       preview: {
         title: ogTitle || page.title || finalUrl.host,
         description: ogDesc || desc || "",
         image: ogImage || null,
         url: finalUrl.href,
       },
-    };
+      rendering: renderingEvidence(htmlSource, { parsed: page, structuredData, bodyComplete: !truncated }),
+      draftPage: generation ? pageEvidenceFromHtml(pageRes.body, finalUrl.href, {
+        robotsHeaders: xRobots, mergedHeaders: true, bodyComplete: !truncated, parsed: page,
+      }) : undefined,
+    });
   });
 }

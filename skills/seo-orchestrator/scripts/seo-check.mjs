@@ -14,6 +14,7 @@ import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./htm
 import { renderingEvidence } from "./rendering-evidence.mjs";
 import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
+import { describePageAccess, pageAccessIssue } from "./page-access.mjs";
 import { indexingRules, reportIndexing } from "./indexing.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingStatus, normalizeIntent, unreadableExclusions } from "./index-status.mjs";
 import { analyzeJsonLd, describeBlockResult, describeCheck, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
@@ -211,7 +212,8 @@ export function hreflangRecord(page, requested) {
   const canonicals = [...(page.canonical?.html ?? []), ...(page.canonical?.header ?? [])]
     .map(({ url }) => url && comparableUrl(url)).filter(Boolean);
   return {
-    url: page.hreflang?.url ?? null, requested, status: page.status, error: page.error,
+    url: page.hreflang?.url ?? null, requested, status: page.status,
+    error: page.error ?? (page.status === 200 ? page.pageAccess?.reason : undefined),
     noindex: Boolean(page.indexing?.blocks.some(({ scope }) => scope === "robots" || scope === "googlebot")),
     canonicals: [...new Set(canonicals)], declarations: page.hreflang?.declarations ?? [],
   };
@@ -242,14 +244,16 @@ const ROBOTS_FETCH_BYTES = 16 * 1024 * 1024;
 
 // robots.txt는 요청 정책 자체를 읽는 요청이다. 페이지의 출처 제한과 robots 차단 규칙을 적용하지 않고
 // 다른 출처로의 리다이렉트도 리다이렉트 한도 안에서 따라간다. CLI의 점검과 크롤링이 함께 쓴다.
-export async function fetchRobots(url, { signal } = {}) {
+export async function fetchRobots(url, { signal, pageAccess } = {}) {
   const location = new URL("/robots.txt", url);
   try {
     const res = await fetchResource(location, UA, {
-      signal, maxBytes: ROBOTS_FETCH_BYTES, accept: "*/*", readBody: ({ status }) => status >= 200 && status < 300,
+      signal, maxBytes: ROBOTS_FETCH_BYTES, accept: "*/*",
+      readBody: ({ status, headers }) => !pageAccessIssue({ httpStatus: status, cfMitigated: headers["cf-mitigated"] }),
     });
     const body = res.bytes ? new TextDecoder().decode(res.bytes) : "";
-    return readRobots({ url: location.href, status: res.status, body, contentType: res.headers["content-type"] || "" });
+    return readRobots({ url: location.href, status: res.status, body, contentType: res.headers["content-type"] || "",
+      cfMitigated: res.headers["cf-mitigated"], pageAccess });
   } catch (error) {
     const timeout = ["AbortError", "TimeoutError"].includes(error.name) || error.code === "ABORT_ERR";
     return readRobots({ url: location.href, error: String(error.message).slice(0, 120), errorKind: timeout ? "timeout" : "network" });
@@ -259,8 +263,8 @@ export async function fetchRobots(url, { signal } = {}) {
 // 크롤러의 용도(role)를 보고서의 분류로 바꾼다.
 const PURPOSES = { search: "search", "ai-search": "search", "ai-user": "user-request", "ai-grounding": "grounding", "ai-training": "training", social: "preview" };
 
-async function checkRobots(url, add, pageNoindex = false, intent = "unspecified", network) {
-  const source = await fetchRobots(url, { signal: network?.signal });
+async function checkRobots(url, add, pageNoindex, intent, network, pageAccess) {
+  const source = await fetchRobots(url, { signal: network?.signal, pageAccess });
   const { fetch: result, groups, sitemaps } = source;
   const target = robotsPathFor(url);
   const locale = currentLocale();
@@ -320,17 +324,30 @@ async function checkRobots(url, add, pageNoindex = false, intent = "unspecified"
 export async function run(target, { expectIndexable = false, expectExcluded = false, network, llmsByOrigin = new Map(), fetchedPage, deferHreflang = false } = {}) {
   const results = [];
   const add = (level, channel, item, detail, skill) => results.push({ level, channel, item, detail, skill });
-  let html, baseUrl = null, robots, status, llms, parsed, checked, structuredData;
-  let linkHeader = [];
+  let page = null;
   if (/^https?:\/\//i.test(target)) {
-    const page = fetchedPage ?? await fetchPage(target, UA, network);
-    const { chain, finalUrl } = page;
-    status = page.status;
-    baseUrl = finalUrl;
+    page = fetchedPage ?? await fetchPage(target, UA, {
+      ...network,
+      readBody: ({ status, headers }) => !pageAccessIssue({ httpStatus: status, cfMitigated: headers["cf-mitigated"] }),
+    });
+  }
+  const html = page ? page.html : await readFile(target, "utf8");
+  const status = page?.status;
+  const baseUrl = page?.finalUrl ?? null;
+  const pageAccess = page && pageAccessIssue({
+    httpStatus: status, cfMitigated: page.headers["cf-mitigated"], emptyBody: !html.trim(),
+  });
+  let robots, llms;
+  if (page) {
+    const { chain } = page;
     if (chain.length > 1) add("INFO", t("공통", "General"), t("리다이렉트", "Redirect"), chain.map((c) => `${c.status} ${c.url}`).join(" → ") + ` → ${status}`, "google-search");
     if (chain.some((c) => c.status === 302 || c.status === 307)) add("INFO", t("공통", "General"), t("리다이렉트", "Redirect"), t("임시 리다이렉트(302/307) 포함 — 영구 이전이면 301", "Includes a temporary redirect (302/307). Use 301 for a permanent move"), "naver-search");
     if (status !== 200) add(status >= 400 ? "FAIL" : "WARN", t("공통", "General"), t("HTTP 상태", "HTTP status"), `${status}`, "naver-search");
-    html = page.html;
+  }
+  if (pageAccess) {
+    const level = status < 400 && pageAccess.reason !== "page-http-error" ? "FAIL" : "INFO";
+    add(level, t("공통", "General"), t("페이지 본문", "Page content"), describePageAccess(pageAccess, currentLocale()), "seo-orchestrator");
+  } else if (page) {
     const enc = page.headers["content-encoding"] || "";
     if (!/gzip|deflate|br/i.test(enc)) add("INFO", t("공유", "Sharing"), t("압축", "Compression"), t("HTML 응답에 gzip/deflate 없음 — Meta 크롤러는 gzip·deflate 지원 요구", "HTML response lacks gzip or deflate. Meta crawlers require gzip or deflate support"), "social-preview");
     let lastOgIndex = -1;
@@ -338,14 +355,26 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     const lastOgByte = lastOgIndex < 0 ? 0 : Buffer.byteLength(html.slice(0, lastOgIndex));
     if (lastOgByte > 1024 * 1024) add("WARN", t("공유", "Sharing"), t("og 위치", "Open Graph position"), (currentLocale() === "en" ? `Open Graph tag at ${Math.round(lastOgByte / 1024)} KB in HTML. Meta reads the first 1 MB` : `og 태그가 HTML ${Math.round(lastOgByte / 1024)}KB 지점 — Meta는 첫 1MB만 읽음`), "social-preview");
     if (/http-equiv\s*=\s*["']?refresh/i.test(html)) add("WARN", t("네이버", "Naver"), "meta refresh", t("있음 — 네이버 소유 확인·수집에서 해석하지 않음. HTTP 리다이렉트 사용", "Present. Naver does not interpret this for verification or crawling. Use an HTTP redirect"), "naver-search");
-    parsed = parseHtml(html);
-    linkHeader = parseLinkHeader(page.linkHeaders ?? [], baseUrl);
-    checked = checkPage(parsed, add, baseUrl, { robotsHeaders: page.robotsHeaders, linkHeader, expectIndexable, expectExcluded, httpStatus: status });
-    structuredData = checkJsonLd(parsed.jsonLd, add);
-    const { ogImage, pageNoindex, intent } = checked;
+  }
+  const parsed = parseHtml(pageAccess ? "" : html);
+  const linkHeader = page && !pageAccess ? parseLinkHeader(page.linkHeaders ?? [], baseUrl) : [];
+  const intent = expectExcluded ? "exclude" : normalizeIntent(expectIndexable);
+  const checked = pageAccess
+    ? { indexing: indexingStatus({ rules: [], intent, headersObserved: false, httpStatus: status }), pageNoindex: false }
+    : checkPage(parsed, add, baseUrl, { robotsHeaders: page?.robotsHeaders, linkHeader, expectIndexable, expectExcluded, httpStatus: status });
+  const structuredData = pageAccess ? analyzeJsonLd([]) : checkJsonLd(parsed.jsonLd, add);
+  if (pageAccess && expectExcluded) {
+    if (pageAccess.reason === "page-http-error") reportIndexing([], add, intent, checked.indexing);
+    else {
+      add("INFO", t("공통", "General"), t("색인 제외 의도", "Exclusion intent"),
+        t("페이지에서 의도한 색인 제외 지시를 확인하지 못했습니다.", "The intended exclusion directive is unverified."), "google-search");
+    }
+  }
+  if (page) {
+    const { ogImage, pageNoindex } = checked;
     if (ogImage && /^https?:/i.test(ogImage)) await checkImage(ogImage, add, network);
     const final = new URL(baseUrl);
-    robots = await checkRobots(final, add, pageNoindex, intent, network);
+    robots = await checkRobots(final, add, pageNoindex, intent, network, pageAccess);
     if (!llmsByOrigin.has(final.origin)) {
       llmsByOrigin.set(final.origin, auditLlms(final.origin, UA, network));
     }
@@ -354,10 +383,6 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
       for (const { level, detail } of file.findings) add(level, t("AI 검색", "AI search"), file.path, detail, "ai-crawlers");
     }
   } else {
-    html = await readFile(target, "utf8");
-    parsed = parseHtml(html);
-    checked = checkPage(parsed, add, null, { expectIndexable, expectExcluded });
-    structuredData = checkJsonLd(parsed.jsonLd, add);
     add("INFO", t("공통", "General"), t("범위", "Scope"), t("로컬 파일: HTTP 헤더·robots.txt·리다이렉트·이미지 응답은 확인하지 않음", "Local file. HTTP headers, robots.txt, redirects and image responses were skipped"), "seo-orchestrator");
   }
   const pageUrl = baseUrl && comparableUrl(baseUrl);
@@ -369,19 +394,18 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   }
   const declarations = pageDeclarations({ html: parsed.alternates, linkHeader, page: pageUrl ?? target });
   const canonical = canonicalDeclarations(parsed, baseUrl, linkHeader);
-  const ciRules = checkCiRules({ indexing, canonical, crawlers: robots?.crawlers });
+  const ciRules = checkCiRules({ indexing, canonical, crawlers: robots?.crawlers, pageAccess });
   const result = {
     target, finalUrl: baseUrl, checkedAt: new Date().toISOString(), results, status,
     hreflang: { url: pageUrl, alternates: hreflangSummary(declarations), declarations },
     robots, llms, structuredData,
     indexing,
     canonical,
-    ...(status === undefined || (status >= 200 && status < 300)
-      ? { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) } : {}),
+    ...(pageAccess ? { pageAccess } : { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) }),
     ciRules,
     ciScore: scoreCiPages([{ ciRules }]),
   };
-  if (!deferHreflang) {
+  if (!deferHreflang && !pageAccess) {
     // 사이트 감사와 달리 한 페이지만 보므로 웹 결과처럼 읽지 않은 범위를 밝힌다.
     add("INFO", t("다국어", "International"), "hreflang scope", baseUrl
       ? t("확인 범위: 이 URL 응답의 HTML <head>와 HTTP Link 헤더. 사이트맵과 상대 페이지는 확인하지 않음",
@@ -396,7 +420,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   return result;
 }
 
-function toMarkdown({ target, checkedAt, results, indexing, robots }) {
+function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess }) {
   const icon = { FAIL: "❌", WARN: "⚠️", INFO: "ℹ️" };
   const order = { FAIL: 0, WARN: 1, INFO: 2 };
   const grouped = new Map();
@@ -411,7 +435,7 @@ function toMarkdown({ target, checkedAt, results, indexing, robots }) {
     `## seo-check: ${target}`,
     (currentLocale() === "en" ? `Checked at ${checkedAt} · ❌ ${count("FAIL")} · ⚠️ ${count("WARN")} · ℹ️ ${count("INFO")}` : `확인 시각 ${checkedAt} · ❌ ${count("FAIL")} · ⚠️ ${count("WARN")} · ℹ️ ${count("INFO")}`),
     "",
-    ...(indexing?.blocks.length || indexing?.intent === "exclude" ? [
+    ...(pageAccess ? [`**${describePageAccess(pageAccess, currentLocale())}**`, ""] : indexing?.blocks.length || indexing?.intent === "exclude" ? [
       `**${describeIndexing(indexing, currentLocale()).title}**`,
       ...indexing.blocks.map(block => `- ${describeBlock(block, currentLocale())}`),
       ...(indexing.omitted ? [`- … +${indexing.omitted}`] : []),

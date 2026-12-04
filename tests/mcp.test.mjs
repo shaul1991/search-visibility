@@ -230,6 +230,60 @@ test("MCP audits distinguish an inaccessible llms file from absent optional file
   await rpc.close();
 });
 
+test("MCP audits withhold page metadata and assets when the response is an access challenge", async t => {
+  let gatewayImageRequests = 0;
+  const body = `<head><title>Challenge fixture</title><meta name="robots" content="noindex">
+    <link rel="canonical" href="/gateway"><link rel="alternate" hreflang="ko" href="/gateway-ko">
+    <script type="application/ld+json">{"@type":"WebSite","name":"Challenge"}</script></head>`;
+  const { origin, tcp } = await startHttpFixture(t, url => {
+    if (url.pathname === "/robots.txt") return { status: 403 };
+    if (url.pathname === "/llms.txt") return { headers: { "content-type": "text/plain" }, body: "# Independent file\n\n> A description." };
+    if (["/blocked", "/challenge", "/ok"].includes(url.pathname)) return {
+      status: url.pathname === "/blocked" ? 403 : 200,
+      headers: {
+        "content-type": "text/html", "x-robots-tag": "noindex",
+        link: '</gateway>; rel="canonical"',
+        ...(url.pathname !== "/ok" && { "cf-mitigated": "challenge" }),
+      },
+      body: body.replace("</head>", `<meta property="og:image" content="${url.origin}/gateway.png"></head>`),
+    };
+    if (url.pathname === "/gateway.png") gatewayImageRequests++;
+    return { status: 404 };
+  });
+  if (!tcp) return t.skip("MCP child processes require the TCP transport");
+  const rpc = client(t, "en");
+  await rpc.initialize("2025-11-25");
+  const failOn = ["noindex", "missing-canonical", "blocked-ai-bots"];
+  for (const [path, status, reason] of [
+    ["/blocked", 403, "page-http-error"], ["/challenge", 200, "page-access-challenge"],
+  ]) {
+    const url = origin + path;
+    const page = await rpc.result("audit_url", { url, expectIndexable: true, failOn, minScore: 80 });
+    const site = await rpc.result("audit_site", { targets: [url], expectIndexable: true, failOn, minScore: 80 });
+    for (const result of [page, site.pages[0]]) {
+      assert.deepEqual(result.pageAccess, { reason, httpStatus: status });
+      assert.equal(result.status, status);
+      assert.equal(result.indexing.verdict, "unverified");
+      assert.deepEqual([result.canonical.html, result.canonical.header, result.hreflang.declarations, result.structuredData.types], [[], [], [], []]);
+      assert.equal(result.robots.fetch.state, "access-denied");
+      assert.equal(result.robots.fetch.status, 403);
+      assert.equal(result.robots.crawlers[0].decision, "unknown");
+      assert.equal(result.llms[0].status, 200);
+      assert.equal(result.renderingEvidence, undefined);
+      assert.ok(!result.results.some(({ item }) => ["<title>", "robots meta", "X-Robots-Tag", "og:image"].includes(item)));
+    }
+    assert.equal(site.score.value, null);
+    assert.equal(page.ciGate.status, "unverified");
+    assert.deepEqual(page.ciGate.checks.map(({ reason }) => reason), [reason, reason, reason]);
+  }
+  assert.equal(gatewayImageRequests, 0);
+  const available = await rpc.result("audit_url", { url: origin + "/ok", expectIndexable: true });
+  assert.equal(available.pageAccess, undefined);
+  assert.equal(available.indexing.verdict, "unintended-block");
+  assert.ok(available.canonical.html.length > 0);
+  await rpc.close();
+});
+
 test("Kimi search, user fetch and training rules have the same verdict and evidence in every channel", async t => {
   const html = "<html><head><title>Kimi fixture</title></head><body><h1>Docs</h1></body></html>";
   const rules = "User-agent: Kimi-SearchBot\nDisallow: /\nUser-agent: Kimi-User\nDisallow: /\nUser-agent: KimiBot\nDisallow: /\n";

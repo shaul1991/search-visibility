@@ -1,7 +1,8 @@
-import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { buildExtensionPrompt, evaluatePageSnapshot, evaluateSelectedAudit, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "./ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
 import { localizeLlmsItems } from "./llms-status.mjs";
+import { describePageAccess, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 
 import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
@@ -185,7 +186,19 @@ function esc(s) {
 }
 
 // Executed inside the active tab to inspect DOM and same-origin robots.txt / llms.txt
-async function collectInPage() {
+async function collectInPage(draftsOnly = false) {
+  const title = document.title || "";
+  const challengeDom = Boolean(
+    (/\bCloudflare\b/i.test(title) && document.querySelector("#cf-error-details")) ||
+    (document.querySelector('script[src^="/cdn-cgi/challenge-platform/"], script[src^="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/"]') &&
+      document.querySelector("#challenge-running, #cf-challenge-running, #challenge-form, #challenge-stage")),
+  );
+  if (draftsOnly) {
+    if (challengeDom) return { url: location.href, challengeDom };
+    const source = document.documentElement.outerHTML;
+    const limit = 512 * 1024;
+    return { url: location.href, challengeDom, draftHtml: source.slice(0, limit), draftTruncated: source.length > limit };
+  }
   const meta = {};
   for (const el of document.querySelectorAll("meta")) {
     const key = (el.getAttribute("property") || el.getAttribute("name") || "").trim().toLowerCase();
@@ -209,7 +222,8 @@ async function collectInPage() {
   async function safeText(path, { limit = 200000, skipErrorBody = false } = {}) {
     try {
       const res = await fetch(new URL(path, location.origin).href, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-      const metadata = { status: res.status, redirected: res.redirected, contentType: res.headers.get("content-type") || "" };
+      const metadata = { status: res.status, redirected: res.redirected, contentType: res.headers.get("content-type") || "",
+        cfMitigated: res.headers.get("cf-mitigated") };
       if (skipErrorBody && !res.ok) {
         res.body?.cancel().catch(() => {});
         return { ...metadata, body: "" };
@@ -231,7 +245,8 @@ async function collectInPage() {
   return {
     url: location.href,
     selectedText: window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "",
-    title: document.title || "",
+    title,
+    challengeDom,
     meta,
     metaTags,
     canonicalLinks,
@@ -267,27 +282,7 @@ async function fetchRemoteAudit(targetUrl, drafts = false) {
   const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}${excludeIntent ? "&index=exclude" : ""}${drafts ? "&generate=" + draftTargets.join(",") : ""}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Failed to audit selected URL");
-  return {
-    url: data.finalUrl || targetUrl,
-    host: data.host,
-    isPublic: true,
-    score: data.score,
-    counts: data.counts,
-    items: data.items,
-    ciRules: data.ciRules,
-    ciScore: data.ciScore,
-    generation: data.generation,
-    renderingEvidence: data.renderingEvidence,
-    crawlerMatrix: data.crawlerMatrix,
-    crawlerUnverified: data.crawlerUnverified,
-    llms: data.llms,
-    indexing: data.indexing,
-    robots: data.robots,
-    canonical: data.canonical,
-    hreflang: data.hreflang,
-    structuredData: data.structuredData,
-    truncated: data.truncated,
-  };
+  return evaluateSelectedAudit(data, targetUrl, lang);
 }
 
 function indexingBanner(indexing, t, truncated = false) {
@@ -312,17 +307,21 @@ function render() {
     : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang, { intent: excludeIntent ? "exclude" : "index",
       generation: rawSnapshot.draftHtml ? { targets: draftTargets } : undefined }) : null);
   if (!report) return;
+  const accessCopy = PAGE_ACCESS_COPY[lang] ?? PAGE_ACCESS_COPY.en;
 
   const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
   const minScore = minimum ?? (severity ? 80 : undefined);
+  const auditError = mode === "tab" && report.pageAccess?.httpStatus === null;
   let gate = selectedRules.length || minScore !== undefined
-    ? evaluateCiGate(selectedRules, [{ target: report.url, ciRules: report.ciRules }], { minScore, score: report.ciScore }) : undefined;
-  if (severity) gate = applyCiSeverity(gate, ciPageFindings(report), severity);
+    ? evaluateCiGate(selectedRules, [{ target: report.url, ciRules: report.ciRules }], {
+      minScore, score: report.ciScore, auditError,
+    }) : undefined;
+  if (severity) gate = applyCiSeverity(gate, ciPageFindings(report), severity, auditError);
   const roadmap = ROADMAP_COPY[lang] || ROADMAP_COPY.en;
   const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
   const focusedRule = document.activeElement?.getAttribute?.("data-ci-rule");
   const prompt = buildExtensionPrompt(report, overrides, lang, gate);
-  const changedCount = report.crawlerMatrix.filter((b) =>
+  const changedCount = report.pageAccess ? 0 : report.crawlerMatrix.filter((b) =>
     typeof b.allowed === "boolean" && Object.prototype.hasOwnProperty.call(overrides, b.agent) && overrides[b.agent] !== b.allowed).length;
 
   const bots = [...(report.crawlerMatrix || []), ...(report.crawlerUnverified || [])];
@@ -335,13 +334,13 @@ function render() {
         <div class="bot-sub"><span>${esc(b.labels?.[lang] || b.label)}</span><span class="badge badge-INFO">${esc(t.unknown)}</span></div>
       </div>`;
     }
-    const desired = Object.prototype.hasOwnProperty.call(overrides, b.agent) ? overrides[b.agent] : b.allowed;
+    const desired = !report.pageAccess && Object.prototype.hasOwnProperty.call(overrides, b.agent) ? overrides[b.agent] : b.allowed;
     const isChanged = desired !== b.allowed;
     return `
       <div class="bot-pill${isChanged ? " changed" : ""}">
         <div class="bot-top">
           <span class="bot-agent">${esc(b.agent)}</span>
-          <label class="sw"><input type="checkbox" data-bot="${esc(b.agent)}" aria-label="${esc(b.agent)}"${desired ? " checked" : ""} /><span class="sl"></span></label>
+          ${report.pageAccess ? "" : `<label class="sw"><input type="checkbox" data-bot="${esc(b.agent)}" aria-label="${esc(b.agent)}"${desired ? " checked" : ""} /><span class="sl"></span></label>`}
         </div>
         <div class="bot-sub">
           <span>${esc(b.labels?.[lang] || b.label)}</span>
@@ -376,11 +375,12 @@ function render() {
 
   app.innerHTML = `
     ${modeBanner}
-    ${indexingBanner(report.indexing, t, report.truncated)}${report.truncated ? `<p class="card banner banner-WARN">${esc(t.truncatedNote)}</p>` : ""}
+    ${report.pageAccess ? `<p class="card banner banner-WARN">${esc(describePageAccess(report.pageAccess, lang))}</p>` : indexingBanner(report.indexing, t, report.truncated)}
+    ${!report.pageAccess && report.truncated ? `<p class="card banner banner-WARN">${esc(t.truncatedNote)}</p>` : ""}
     <section class="card">
       <div class="score-row">
         <div>
-          <div class="score">${esc(report.score)}<span style="font-size:13px;color:var(--muted)"> / 100</span></div>
+          ${report.score == null ? `<div class="score">${esc(accessCopy.scoreUnavailable)}</div>` : `<div class="score">${esc(report.score)}<span style="font-size:13px;color:var(--muted)"> / 100</span></div>`}
           <div class="url-line">${esc(report.url)}</div>
         </div>
       </div>
@@ -400,7 +400,7 @@ function render() {
     </section>
 
     ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap)}
-    ${renderDrafts(report.generation, roadmap, esc)}
+    ${report.pageAccess ? "" : renderDrafts(report.generation, roadmap, esc)}
 
     <section class="card">
       <div class="section-head">
@@ -483,11 +483,7 @@ function render() {
     try {
       if (mode === "selected" && selectedUrl) remoteReport = await fetchRemoteAudit(selectedUrl, true);
       else {
-        const [{ result: draft }] = await chrome.scripting.executeScript({ target: { tabId: activeTabId }, func: () => {
-          const source = document.documentElement.outerHTML;
-          const limit = 512 * 1024;
-          return { url: location.href, draftHtml: source.slice(0, limit), draftTruncated: source.length > limit };
-        } });
+        const [{ result: draft }] = await chrome.scripting.executeScript({ target: { tabId: activeTabId }, func: collectInPage, args: [true] });
         if (draft.url !== rawSnapshot.url) throw new Error(roadmap.noDrafts);
         Object.assign(rawSnapshot, draft);
       }

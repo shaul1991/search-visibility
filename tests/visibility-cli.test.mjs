@@ -200,7 +200,11 @@ test("selected CI rules gate URLs and configs, retain artifacts, and preserve ap
   const unavailable = await audit("unavailable", [origin + "/unavailable", "--fail-on", "missing-canonical,blocked-ai-bots", "--format", "json"]);
   assert.equal(unavailable.code, 2, unavailable.stderr);
   const [unavailablePage] = unavailable.artifact.site.pages;
-  assert.equal(unavailablePage.canonical.html[0].url, origin + "/unavailable");
+  assert.deepEqual(unavailablePage.pageAccess, { reason: "page-http-error", httpStatus: 503 });
+  assert.deepEqual(unavailablePage.canonical.html, []);
+  assert.ok(!unavailablePage.results.some(({ detail }) => detail.includes("Temporarily unavailable")));
+  assert.equal(unavailable.artifact.site.score.value, null);
+  assert.match(await readFile(join(cwd, "unavailable", "index.html"), "utf8"), /1 with unavailable page content/);
   assert.equal(unavailablePage.robots.fetch.state, "read");
   assert.equal(unavailable.artifact.ciGate.status, "unverified");
   assert.deepEqual(unavailable.artifact.ciGate.checks.map(({ reason, values }) => [reason, values]), [

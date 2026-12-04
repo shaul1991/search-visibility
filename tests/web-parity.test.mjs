@@ -7,6 +7,7 @@ import { CI_GATE_COPY } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mj
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { describeIndexing, indexingStatus } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { LLMS_STATUS_COPY } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { PAGE_ACCESS_COPY } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
@@ -167,6 +168,69 @@ test("the checklist shows access denial without suggesting an llms.txt file when
     const absentPrompt = context.buildAiPrompt(served(absent), language);
     assert.ok(absentPrompt.includes(copy.addOptional), language);
     assert.ok(!absentPrompt.includes(copy.checkAccess), language);
+  }
+});
+
+test("unavailable page responses never supply content findings or an overall score", async () => {
+  const html = '<title>Attention Required! | Cloudflare</title><meta name="robots" content="noindex"><h1>Only the gateway blocked this request</h1>';
+  const blocked = await runWebAudit(url, {
+    lang: "en", failOn: ["noindex", "missing-canonical", "blocked-ai-bots"], severity: "error",
+    fetchImpl: async requested => requested === url ? new Response(html, {
+      status: 403, headers: { "content-type": "text/html", "x-robots-tag": "noindex", link: '<https://fixture.example/>; rel="canonical"' },
+    }) : new Response(null, { status: 403 }),
+  });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.score, null);
+  assert.deepEqual(blocked.pageAccess, { reason: "page-http-error", httpStatus: 403 });
+  assert.deepEqual(blocked.indexing.blocks, []);
+  assert.deepEqual(blocked.canonical, { html: [], header: [] });
+  assert.deepEqual(blocked.hreflang.sourcesRead, []);
+  assert.equal(blocked.preview, null);
+  assert.equal(blocked.structuredData, null);
+  assert.equal(blocked.robots.fetch.state, "access-denied");
+  assert.equal(blocked.robots.fetch.status, 403);
+  assert.ok(blocked.crawlerUnverified.every(bot => bot.allowed === null));
+  assert.equal(blocked.crawlerMatrix.length, 0);
+  assert.deepEqual(blocked.llms.map(file => file.status), [403, 403]);
+  assert.ok(blocked.items.every(({ category }) => ["access", "crawlers", "llms"].includes(category)));
+  assert.equal(blocked.ciGate.score.value, null);
+  assert.equal(blocked.ciGate.status, "fail");
+  assert.ok(blocked.ciGate.checks.every(({ status }) => status === "unverified"));
+  assert.deepEqual(blocked.ciGate.findings.map(({ detail }) => detail), ["HTTP 403 · The page content could not be verified"]);
+
+  const healthy = await audit(html);
+  assert.ok(Number.isInteger(healthy.score));
+  assert.equal(healthy.preview.title, "Attention Required! | Cloudflare");
+  assert.equal(healthy.indexing.blocks[0].directive, "noindex");
+  for (const status of [404, 429, 503]) {
+    const response = await audit(html, { page: () => new Response(html, { status }) });
+    assert.equal(response.status, status);
+    assert.equal(response.score, null);
+    assert.equal(response.preview, null);
+    assert.deepEqual(response.indexing.blocks, []);
+  }
+  const challenge = await audit(html, { page: () => new Response(html, { headers: { "cf-mitigated": "challenge" } }) });
+  assert.equal(challenge.pageAccess.reason, "page-access-challenge");
+  assert.equal(challenge.score, null);
+  assert.equal(challenge.ciRules.noindex.status, "unverified");
+  const empty = await audit("", { page: () => new Response(null, { status: 204 }) });
+  assert.equal(empty.pageAccess.reason, "page-content-unavailable");
+  assert.equal(empty.score, null);
+
+  // Pages can briefly be ahead of the Worker. Its old 403 shape also contained error HTML findings.
+  const old = { ...healthy, status: 403 };
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language });
+    for (const report of [blocked, old]) {
+      const copy = PAGE_ACCESS_COPY[language];
+      context.renderReport(served(report));
+      const screen = element("results").innerHTML;
+      assert.ok(screen.includes(copy.scoreUnavailable), language);
+      assert.doesNotMatch(screen, /\/ 100|Attention Required!|Only the gateway blocked this request|noindex, nofollow/);
+      const prompt = context.buildAiPrompt(served(report), language);
+      assert.ok(prompt.includes(copy.retry), language);
+      assert.doesNotMatch(prompt.split("\n").slice(0, -1).join("\n"), /Attention Required!|Only the gateway blocked this request|noindex|\/100/);
+    }
   }
 });
 

@@ -1,6 +1,6 @@
 import { fetchResource } from "./fetch-page.mjs";
 import { canonicalDeclarations, parseHtml } from "./html.mjs";
-import { t } from "./locale.mjs";
+import { currentLocale, t } from "./locale.mjs";
 import { crawlLines, crawlSummary } from "./crawl-report.mjs";
 import { CRAWLERS, evaluateRobots, robotsPathFor } from "./robots.mjs";
 import { checkCiRules } from "./ci-gate.mjs";
@@ -9,6 +9,7 @@ import { parseLinkHeader } from "./link-header.mjs";
 import { fetchRobots, UA } from "./seo-check.mjs";
 import { discoverCrawlSitemaps } from "./site-audit.mjs";
 import { renderingEvidence } from "./rendering-evidence.mjs";
+import { describePageAccess, pageAccessIssue } from "./page-access.mjs";
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_HOPS = 5;
@@ -79,8 +80,9 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
   const sources = new Map();
   const responses = new Map();
   const terminal = new Map();
-  const isHtml = ({ status, headers }) =>
-    status >= 200 && status < 300 && /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(headers["content-type"] ?? "");
+  const canReadHtml = ({ status, headers }) =>
+    !pageAccessIssue({ httpStatus: status, cfMitigated: headers["cf-mitigated"] }) &&
+    /^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(headers["content-type"] ?? "");
 
   while (queue.length && report.visited.length < maxPages && Date.now() < deadline) {
     const entry = queue.shift();
@@ -102,7 +104,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
       reachable.add(url.href);
       let response;
       try {
-        if (!responses.has(url.href)) responses.set(url.href, await request(url, { followRedirects: false, readBody: isHtml }));
+        if (!responses.has(url.href)) responses.set(url.href, await request(url, { followRedirects: false, readBody: canReadHtml }));
         response = responses.get(url.href);
       } catch (error) {
         report.errors.push({ url: url.href, error: error.message });
@@ -116,12 +118,18 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
         continue;
       }
       terminal.set(entry, { url: entry, finalUrl: url.href, status });
-      if (entry === seed.href && bytes) {
-        seedPage = { ...response, chain: [...chain], html: new TextDecoder().decode(bytes) };
+      const html = bytes ? new TextDecoder().decode(bytes) : undefined;
+      const pageAccess = pageAccessIssue({
+        httpStatus: status, cfMitigated: headers["cf-mitigated"], emptyBody: html !== undefined && !html.trim(),
+      });
+      if (pageAccess && pageAccess.reason !== "page-http-error" && (entry === seed.href || html !== undefined || pageAccess.reason === "page-access-challenge")) {
+        report.errors.push({ url: url.href, error: describePageAccess(pageAccess, currentLocale()) });
       }
-      if (bytes && !parsed.has(url.href)) {
+      if (!pageAccess && html !== undefined && entry === seed.href) {
+        seedPage = { ...response, chain: [...chain], html };
+      }
+      if (!pageAccess && html !== undefined && !parsed.has(url.href)) {
         parsed.add(url.href);
-        const html = new TextDecoder().decode(bytes);
         const page = parseHtml(html);
         const { anchors, baseHref } = page;
         const indexing = indexingStatus({
