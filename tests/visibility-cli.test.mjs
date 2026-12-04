@@ -143,6 +143,101 @@ test("language help and validation work before collecting inputs", async t => {
   assert.match(run(cwd, "config.json", "--lang", "ko").stderr, /CSV 파일 경로가 필요합니다/);
 });
 
+test("selected CI rules gate URLs and configs, retain artifacts, and preserve application-error exits", { timeout: 30000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "visibility-ci-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  let robotsReadable = true;
+  const { origin, tcp } = await startHttpFixture(t, url => {
+    if (url.pathname === "/robots.txt") return robotsReadable
+      ? { headers: { "content-type": "text/plain" }, body: "User-agent: GPTBot\nDisallow: /\nUser-agent: ChatGPT-User\nDisallow: /" }
+      : { status: 503 };
+    if (url.pathname === "/guide") return {
+      headers: { "content-type": "text/html", link: `<${url.href}>; rel="canonical"` },
+      body: '<title>CI Fixture</title><meta name="robots" content="none">',
+    };
+    if (url.pathname === "/no-canonical") return {
+      headers: { "content-type": "text/html" }, body: "<title>CI Fixture</title>",
+    };
+    if (url.pathname === "/unavailable") return {
+      status: 503, headers: { "content-type": "text/html" },
+      body: `<head><title>Temporarily unavailable</title><link rel="canonical" href="${url.href}"></head>`,
+    };
+    return { status: 404 };
+  });
+  if (!tcp) return t.skip("CLI child process requires the TCP transport");
+
+  const url = origin + "/guide";
+  async function audit(out, args) {
+    const result = await exec(process.execPath, [cli, ...args, "--out", out, "--lang", "en"], { cwd, timeout: 15000 })
+      .then(output => ({ ...output, code: 0 }), error => {
+        if (typeof error.code !== "number") throw error;
+        return error;
+      });
+    const artifact = JSON.parse(await readFile(join(cwd, out, "report.json"), "utf8"));
+    return { ...result, artifact };
+  }
+
+  const pass = await audit("selected-pass", [url, "--fail-on", "missing-canonical,blocked-ai-bots", "--format", "json"]);
+  assert.equal(pass.code, 0, pass.stderr);
+  assert.equal(pass.artifact.ciGate.status, "pass");
+  assert.deepEqual(JSON.parse(pass.stdout), pass.artifact.ciGate);
+  assert.ok(pass.artifact.site.pages[0].results.some(finding => finding.level === "FAIL"));
+  assert.equal(pass.artifact.site.pages[0].ciRules.noindex.status, "fail");
+
+  const legacy = await audit("legacy-ci", [url, "--ci"]);
+  assert.equal(legacy.code, 1, legacy.stderr);
+
+  const missing = await audit("missing", [origin + "/no-canonical", "--ci", "--fail-on", "missing-canonical", "--format", "markdown"]);
+  assert.equal(missing.code, 1, missing.stderr);
+  assert.equal(missing.artifact.ciGate.status, "fail");
+  assert.match(missing.stdout, /missing-canonical/);
+  assert.match(missing.stdout, /no-canonical/);
+
+  const excluded = await audit("excluded", [url, "--expect-excluded", "--fail-on", "noindex", "--format", "json"]);
+  assert.equal(excluded.code, 0, excluded.stderr);
+  assert.equal(excluded.artifact.ciGate.checks[0].status, "skipped");
+
+  const unavailable = await audit("unavailable", [origin + "/unavailable", "--fail-on", "missing-canonical,blocked-ai-bots", "--format", "json"]);
+  assert.equal(unavailable.code, 2, unavailable.stderr);
+  const [unavailablePage] = unavailable.artifact.site.pages;
+  assert.equal(unavailablePage.canonical.html[0].url, origin + "/unavailable");
+  assert.equal(unavailablePage.robots.fetch.state, "read");
+  assert.equal(unavailable.artifact.ciGate.status, "unverified");
+  assert.deepEqual(unavailable.artifact.ciGate.checks.map(({ reason, values }) => [reason, values]), [
+    ["page-http-error", ["503"]],
+    ["page-http-error", ["503"]],
+  ]);
+
+  await writeFile(join(cwd, "config.json"), JSON.stringify({ targets: [url], failOn: ["blocked-ai-bots"] }));
+  robotsReadable = false;
+  const unknown = await audit("unknown", ["config.json", "--ci", "--format", "json"]);
+  assert.equal(unknown.code, 2, unknown.stderr);
+  assert.equal(unknown.artifact.ciGate.status, "unverified");
+  assert.deepEqual(JSON.parse(unknown.stdout), unknown.artifact.ciGate);
+
+  await writeFile(join(cwd, "config.json"), JSON.stringify({ targets: ["missing.html"], failOn: ["noindex"] }));
+  const partial = await audit("partial", ["config.json", "--ci", "--format", "json"]);
+  assert.equal(partial.code, 2, partial.stderr);
+  assert.equal(partial.artifact.ciGate.status, "unverified");
+  assert.ok(partial.artifact.site.pages[0].error);
+});
+
+test("invalid CI flags and configured rule IDs are rejected before creating reports", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "visibility-ci-invalid-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "config.json"), JSON.stringify({ failOn: ["unknown-check"] }));
+  for (const [input, ...options] of [
+    ["config.json"],
+    ["https://example.invalid/", "--fail-on", "noindex,unknown-check"],
+    ["https://example.invalid/", "--ci", "--format", "sarif"],
+  ]) {
+    const result = run(cwd, input, ...options, "--out", "invalid", "--lang", "en");
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /failOn|fail-on|sarif|format/i);
+    await assert.rejects(readFile(join(cwd, "invalid", "index.html")), { code: "ENOENT" });
+  }
+});
+
 test("URL audit modes follow redirects and publish the same findings as a config", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "visibility-url-"));
   t.after(() => rm(cwd, {recursive: true, force: true}));

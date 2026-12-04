@@ -1,4 +1,4 @@
-// 가져온 자료로 보고서를 만들고 두 report.json을 비교하는 화면. 웹 가져오기 화면과 확장이 함께 쓴다.
+// 자료로 보고서를 만들고 저장한 report.json을 열거나 비교한다. 웹 가져오기 화면과 확장이 함께 쓴다.
 // 파일은 이 브라우저에서만 읽어 어디에도 보내지 않으며, 판정과 보고서는 CLI와 같은 공용 모듈이 만든다.
 // 한 폴더(extension/, import/lib/)에 복사해 읽으므로 옆의 모듈만 가져온다.
 import { parseGoogleAiPerformance } from "./ai-performance.mjs";
@@ -19,13 +19,13 @@ const SINGLE_INPUTS = ["searchConsole", "googleAiPerformance", "bingAiPerformanc
 export const IMPORT_COPY = {
   en: {
     title: "Import & compare",
-    intro: "Build a report from your own export files, or compare two report.json files.",
+    intro: "Build a report from export files, open a saved report, or compare two reports.",
     privacy: "Files are read in this browser and are not uploaded.",
     back: "Back to the checklist",
     language: "Language",
     filesTitle: "Files",
     filesLabel: "Add files",
-    filesHelp: "Add a CLI config (JSON) with the files it names, individual exports, or two report.json files. Up to 16 MiB per file.",
+    filesHelp: "Choose or drop files here. Open one report.json or compare two. For a new report, add a CLI config with its referenced files or individual exports. Up to 16 MiB per file.",
     selected: "Selected files",
     none: "No files selected.",
     reading: "Reading files…",
@@ -49,9 +49,12 @@ export const IMPORT_COPY = {
     swap: "Swap before and after",
     create: "Create report",
     compare: "Compare reports",
+    open: "Open report",
     working: "Creating the report…",
     ready: "The report is ready.",
     failed: "The report could not be created.",
+    openFailed: "The report could not be opened.",
+    invalidReport: "{name} could not be opened as a v1 Search Visibility report.",
     pages: "Pages in targets and sitemap are not audited in the browser. Run page audits in the CLI or MCP.",
     isConfig: "Config file for this run.",
     usedAs: "Used by the config as: {types}",
@@ -70,12 +73,12 @@ export const IMPORT_COPY = {
       urlInspection: "Google URL Inspection (JSON)",
       observations: "AI answer observations (JSON)",
       aiReferrals: "AI referrals (CSV or access log)",
-      report: "report.json (to compare)",
+      report: "report.json (saved report)",
       ignore: "Not used",
     },
     problems: {
       "no-input": "Choose a type for at least one file.",
-      "audit-result": "{name} is a web checklist or extension audit result, not a report.json. Comparisons need a report.json from the CLI, the MCP build_report tool or this screen.",
+      "audit-result": "{name} is a single-page web or extension audit. Open or compare a report.json from the CLI, MCP build_report, or this screen.",
       "pages-only": "{name} only lists pages in targets or sitemap, which the browser cannot audit. Add a data file, or run this config in the CLI or MCP.",
       "multiple-configs": "Keep only one config file: {names}",
       "invalid-json": "{name} is not valid JSON: {message}",
@@ -86,21 +89,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} is larger than 16 MiB. Remove it or use a smaller export.",
       unreadable: "{name} could not be read: {message}",
       "duplicate-type": "Choose only one file as {type}: {names}",
-      "need-two-reports": "Add a second report.json to compare.",
-      "too-many-reports": "Compare exactly two report.json files: {names}",
-      "mixed-compare": "A comparison uses only two report.json files. Set the other files to “Not used” or remove them.",
+      "too-many-reports": "Keep at most two report.json files ({names}).",
+      "mixed-compare": "To open or compare saved reports, remove the other files or mark them “Not used”.",
       "brand-required": "Enter a brand name to analyse AI answers.",
     },
   },
   ko: {
     title: "가져오기와 비교",
-    intro: "직접 내려받은 자료로 보고서를 만들거나 report.json 두 개를 비교합니다.",
+    intro: "내려받은 자료로 보고서를 만들거나, 저장한 보고서를 열거나, 보고서 두 개를 비교합니다.",
     privacy: "파일은 이 브라우저에서만 읽으며 업로드하지 않습니다.",
     back: "체크리스트로 돌아가기",
     language: "언어",
     filesTitle: "파일",
     filesLabel: "파일 추가",
-    filesHelp: "CLI 설정(JSON)과 설정에 적힌 파일, 개별 내보내기 파일 또는 report.json 두 개를 추가하세요. 파일당 최대 16 MiB입니다.",
+    filesHelp: "파일을 선택하거나 여기로 끌어다 놓으세요. report.json 한 개를 열거나 두 개를 비교할 수 있습니다. 새 보고서에는 CLI 설정과 그 설정이 가리키는 파일 또는 개별 내보내기 파일을 추가하세요. 파일당 최대 16 MiB입니다.",
     selected: "선택한 파일",
     none: "선택한 파일이 없습니다.",
     reading: "파일을 읽는 중입니다…",
@@ -124,9 +126,12 @@ export const IMPORT_COPY = {
     swap: "변경 전·후 바꾸기",
     create: "보고서 만들기",
     compare: "보고서 비교",
+    open: "보고서 열기",
     working: "보고서를 만드는 중입니다…",
     ready: "보고서를 만들었습니다.",
     failed: "보고서를 만들지 못했습니다.",
+    openFailed: "보고서를 열지 못했습니다.",
+    invalidReport: "{name} 파일을 Search Visibility v1 보고서로 열 수 없습니다.",
     pages: "targets·sitemap의 페이지는 브라우저에서 점검하지 않습니다. 페이지 점검은 CLI 또는 MCP에서 실행하세요.",
     isConfig: "이번 실행의 설정 파일입니다.",
     usedAs: "설정에서 사용: {types}",
@@ -145,12 +150,12 @@ export const IMPORT_COPY = {
       urlInspection: "Google URL 검사(JSON)",
       observations: "AI 답변 관측(JSON)",
       aiReferrals: "AI 유입(CSV 또는 액세스 로그)",
-      report: "report.json(비교용)",
+      report: "report.json(저장한 보고서)",
       ignore: "사용 안 함",
     },
     problems: {
       "no-input": "파일의 종류를 하나 이상 선택하세요.",
-      "audit-result": "{name}은 report.json이 아니라 웹 체크리스트나 확장의 점검 결과입니다. 비교에는 CLI, MCP의 build_report 또는 이 화면에서 만든 report.json이 필요합니다.",
+      "audit-result": "{name} 파일은 웹 또는 확장의 단일 페이지 점검 결과입니다. 보고서를 열거나 비교하려면 CLI, MCP의 build_report 또는 이 화면에서 만든 report.json을 추가하세요.",
       "pages-only": "{name}에는 targets·sitemap의 페이지만 있으며 브라우저에서는 점검할 수 없습니다. 자료 파일을 추가하거나 CLI 또는 MCP에서 실행하세요.",
       "multiple-configs": "설정 파일은 하나만 남기세요: {names}",
       "invalid-json": "올바른 JSON이 아닙니다 ({name}): {message}",
@@ -161,21 +166,20 @@ export const IMPORT_COPY = {
       "too-large": "16 MiB보다 큰 파일입니다 ({name}). 삭제하거나 더 작은 내보내기를 사용하세요.",
       unreadable: "파일을 읽지 못했습니다 ({name}): {message}",
       "duplicate-type": "{type} 파일은 하나만 선택하세요: {names}",
-      "need-two-reports": "비교할 report.json을 하나 더 추가하세요.",
-      "too-many-reports": "report.json은 정확히 두 개를 비교합니다: {names}",
-      "mixed-compare": "비교에는 report.json 두 개만 사용합니다. 다른 파일은 ‘사용 안 함’으로 바꾸거나 삭제하세요.",
+      "too-many-reports": "report.json을 최대 두 개만 남겨 주세요 ({names}).",
+      "mixed-compare": "저장한 보고서를 열거나 비교하려면 다른 파일을 ‘사용 안 함’으로 바꾸거나 삭제하세요.",
       "brand-required": "AI 답변을 분석하려면 브랜드 이름을 입력하세요.",
     },
   },
   ja: {
     title: "インポートと比較",
-    intro: "書き出したファイルからレポートを作成するか、2つの report.json を比較します。",
+    intro: "書き出したファイルからレポートを作成したり、保存したレポートを開いたり、2つのレポートを比較したりできます。",
     privacy: "ファイルはこのブラウザー内でのみ読み込み、アップロードしません。",
     back: "チェックリストに戻る",
     language: "言語",
     filesTitle: "ファイル",
     filesLabel: "ファイルを追加",
-    filesHelp: "CLI 設定（JSON）と設定が参照するファイル、個別のエクスポート、または2つの report.json を追加してください。1ファイルにつき最大 16 MiB です。",
+    filesHelp: "ファイルを選択するか、ここにドロップしてください。report.json を1つ開くか、2つ比較できます。新規作成には CLI 設定と参照先ファイル、または個別の書き出しファイルを追加してください。1ファイルにつき最大 16 MiB です。",
     selected: "選択中のファイル",
     none: "ファイルが選択されていません。",
     reading: "ファイルを読み込んでいます…",
@@ -199,9 +203,12 @@ export const IMPORT_COPY = {
     swap: "変更前と変更後を入れ替える",
     create: "レポートを作成",
     compare: "レポートを比較",
+    open: "レポートを開く",
     working: "レポートを作成しています…",
     ready: "レポートを作成しました。",
     failed: "レポートを作成できませんでした。",
+    openFailed: "レポートを開けませんでした。",
+    invalidReport: "{name} を Search Visibility v1 レポートとして開けませんでした。",
     pages: "targets・sitemap のページはブラウザーでは診断しません。ページ診断は CLI または MCP で実行してください。",
     isConfig: "今回の実行で使う設定ファイルです。",
     usedAs: "設定での用途: {types}",
@@ -220,12 +227,12 @@ export const IMPORT_COPY = {
       urlInspection: "Google URL 検査（JSON）",
       observations: "AI 回答の観測（JSON）",
       aiReferrals: "AI からの流入（CSV またはアクセスログ）",
-      report: "report.json（比較用）",
+      report: "report.json（保存したレポート）",
       ignore: "使用しない",
     },
     problems: {
       "no-input": "少なくとも1つのファイルの種類を選択してください。",
-      "audit-result": "{name} は report.json ではなく、Web チェックリストまたは拡張機能の診断結果です。比較には CLI、MCP の build_report、またはこの画面で作成した report.json が必要です。",
+      "audit-result": "{name} は Web または拡張機能の単一ページ診断です。CLI、MCP の build_report、またはこの画面で作成した report.json を開くか比較してください。",
       "pages-only": "{name} には targets・sitemap のページしかなく、ブラウザーでは診断できません。データファイルを追加するか、CLI か MCP で実行してください。",
       "multiple-configs": "設定ファイルは1つだけにしてください: {names}",
       "invalid-json": "{name} は正しい JSON ではありません: {message}",
@@ -236,21 +243,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} は 16 MiB を超えています。削除するか、小さいエクスポートを使ってください。",
       unreadable: "{name} を読み込めませんでした: {message}",
       "duplicate-type": "{type} には1つのファイルだけを選択してください: {names}",
-      "need-two-reports": "比較する report.json をもう1つ追加してください。",
-      "too-many-reports": "report.json はちょうど2つを比較します: {names}",
-      "mixed-compare": "比較には2つの report.json だけを使います。他のファイルは「使用しない」にするか削除してください。",
+      "too-many-reports": "report.json は2つまでにしてください（{names}）。",
+      "mixed-compare": "保存したレポートを開くか比較するには、他のファイルを「使用しない」にするか削除してください。",
       "brand-required": "AI 回答を分析するにはブランド名を入力してください。",
     },
   },
   es: {
     title: "Importar y comparar",
-    intro: "Crea un informe con tus propios archivos exportados o compara dos archivos report.json.",
+    intro: "Crea un informe a partir de exportaciones, abre un informe guardado o compara dos informes.",
     privacy: "Los archivos se leen en este navegador y no se suben.",
     back: "Volver a la lista de verificación",
     language: "Idioma",
     filesTitle: "Archivos",
     filesLabel: "Añadir archivos",
-    filesHelp: "Añade una configuración de la CLI (JSON) con los archivos que menciona, exportaciones sueltas o dos archivos report.json. Máximo 16 MiB por archivo.",
+    filesHelp: "Selecciona archivos o arrástralos aquí. Abre un report.json o compara dos. Para crear un informe, añade una configuración de la CLI con los archivos que referencia o exportaciones sueltas. Máximo de 16 MiB por archivo.",
     selected: "Archivos seleccionados",
     none: "No hay archivos seleccionados.",
     reading: "Leyendo archivos…",
@@ -274,9 +280,12 @@ export const IMPORT_COPY = {
     swap: "Intercambiar antes y después",
     create: "Crear informe",
     compare: "Comparar informes",
+    open: "Abrir informe",
     working: "Creando el informe…",
     ready: "El informe está listo.",
     failed: "No se pudo crear el informe.",
+    openFailed: "No se pudo abrir el informe.",
+    invalidReport: "No se pudo abrir {name} como informe de Search Visibility v1.",
     pages: "Las páginas de targets y sitemap no se auditan en el navegador. Audita las páginas con la CLI o MCP.",
     isConfig: "Archivo de configuración de esta ejecución.",
     usedAs: "La configuración lo usa como: {types}",
@@ -295,12 +304,12 @@ export const IMPORT_COPY = {
       urlInspection: "Inspección de URL de Google (JSON)",
       observations: "Observaciones de respuestas de IA (JSON)",
       aiReferrals: "Tráfico desde IA (CSV o log de acceso)",
-      report: "report.json (para comparar)",
+      report: "report.json (informe guardado)",
       ignore: "No usar",
     },
     problems: {
       "no-input": "Elige el tipo de al menos un archivo.",
-      "audit-result": "{name} es el resultado de la lista web o de la extensión, no un report.json. Para comparar se necesita un report.json de la CLI, de la herramienta MCP build_report o de esta pantalla.",
+      "audit-result": "{name} es una auditoría de una sola página de la web o la extensión. Abre o compara un report.json de la CLI, de build_report de MCP o de esta pantalla.",
       "pages-only": "{name} solo indica páginas en targets o sitemap, que el navegador no puede auditar. Añade un archivo de datos o ejecuta esta configuración en la CLI o MCP.",
       "multiple-configs": "Deja un solo archivo de configuración: {names}",
       "invalid-json": "{name} no es un JSON válido: {message}",
@@ -311,21 +320,20 @@ export const IMPORT_COPY = {
       "too-large": "{name} supera los 16 MiB. Quítalo o usa una exportación más pequeña.",
       unreadable: "No se pudo leer {name}: {message}",
       "duplicate-type": "Elige un solo archivo como {type}: {names}",
-      "need-two-reports": "Añade un segundo report.json para comparar.",
-      "too-many-reports": "Compara exactamente dos archivos report.json: {names}",
-      "mixed-compare": "La comparación usa solo dos archivos report.json. Marca los demás como «No usar» o quítalos.",
+      "too-many-reports": "Conserva como máximo dos archivos report.json ({names}).",
+      "mixed-compare": "Para abrir o comparar informes guardados, quita los demás archivos o márcalos como «No usar».",
       "brand-required": "Introduce un nombre de marca para analizar respuestas de IA.",
     },
   },
   zh: {
     title: "导入与对比",
-    intro: "使用您导出的文件生成报告，或对比两个 report.json。",
+    intro: "使用导出的文件生成报告，打开已保存的报告，或对比两份报告。",
     privacy: "文件仅在此浏览器中读取，不会上传。",
     back: "返回检查清单",
     language: "语言",
     filesTitle: "文件",
     filesLabel: "添加文件",
-    filesHelp: "添加 CLI 配置（JSON）及其引用的文件、单独的导出文件，或两个 report.json。每个文件最大 16 MiB。",
+    filesHelp: "选择文件或将其拖到这里。可以打开一份 report.json 或对比两份。如需生成新报告，请添加 CLI 配置及其引用的文件，或单独的导出文件。每个文件最多 16 MiB。",
     selected: "已选文件",
     none: "尚未选择文件。",
     reading: "正在读取文件…",
@@ -349,9 +357,12 @@ export const IMPORT_COPY = {
     swap: "交换变更前后",
     create: "生成报告",
     compare: "对比报告",
+    open: "打开报告",
     working: "正在生成报告…",
     ready: "报告已生成。",
     failed: "无法生成报告。",
+    openFailed: "无法打开报告。",
+    invalidReport: "无法将 {name} 作为 Search Visibility v1 报告打开。",
     pages: "浏览器中不会检查 targets 和 sitemap 中的页面。请使用 CLI 或 MCP 检查页面。",
     isConfig: "本次运行使用的配置文件。",
     usedAs: "配置中用作：{types}",
@@ -370,12 +381,12 @@ export const IMPORT_COPY = {
       urlInspection: "Google 网址检查（JSON）",
       observations: "AI 回答观测记录（JSON）",
       aiReferrals: "AI 引荐流量（CSV 或访问日志）",
-      report: "report.json（用于对比）",
+      report: "report.json（已保存的报告）",
       ignore: "不使用",
     },
     problems: {
       "no-input": "请至少为一个文件选择类型。",
-      "audit-result": "{name} 是网页清单或扩展的检测结果，不是 report.json。对比需要由 CLI、MCP 的 build_report 或本页面生成的 report.json。",
+      "audit-result": "{name} 是网页或扩展的单页审计结果。请打开或对比由 CLI、MCP 的 build_report 或此页面生成的 report.json。",
       "pages-only": "{name} 只列出了 targets 或 sitemap 中的页面，浏览器无法检测。请添加数据文件，或在 CLI 或 MCP 中运行该配置。",
       "multiple-configs": "只保留一个配置文件：{names}",
       "invalid-json": "{name} 不是有效的 JSON：{message}",
@@ -386,9 +397,8 @@ export const IMPORT_COPY = {
       "too-large": "{name} 超过 16 MiB。请移除或使用更小的导出文件。",
       unreadable: "无法读取 {name}：{message}",
       "duplicate-type": "{type} 只能选择一个文件：{names}",
-      "need-two-reports": "请再添加一个用于对比的 report.json。",
-      "too-many-reports": "只能对比两个 report.json：{names}",
-      "mixed-compare": "对比只使用两个 report.json。请将其他文件设为“不使用”或移除。",
+      "too-many-reports": "最多保留两份 report.json（{names}）。",
+      "mixed-compare": "如需打开或对比已保存的报告，请移除其他文件或将其设为“不使用”。",
       "brand-required": "要分析 AI 回答，请输入品牌名称。",
     },
   },
@@ -474,6 +484,7 @@ export async function readFileEntry(file) {
     ...(jsonError && { jsonError }),
     ...(isAuditResult(value) && { auditResult: true }),
     ...(typeof value?.generatedAt === "string" && { generatedAt: value.generatedAt }),
+    ...(type === "report" && ["ko", "en"].includes(value.locale) && { reportLocale: value.locale }),
   };
 }
 
@@ -564,12 +575,12 @@ function configPlan(entries, configs) {
   return planned({ ...plan, ...resolved, config, configEntry, unaudited, problems: pagesOnly ? [...resolved.problems, { code: "pages-only", name: configEntry.name }] : resolved.problems });
 }
 
-// 생성 시각이 앞선 보고서를 변경 전으로 둔다. 시각을 알 수 없으면 선택한 순서를 따른다.
-function comparisonPlan(assigned, problems, swap) {
+function savedReportPlan(assigned, problems, swap) {
   const reports = assigned.filter((entry) => entry.type === "report");
   if (assigned.length > reports.length) problems.push({ code: "mixed-compare" });
-  if (reports.length < 2) problems.push({ code: "need-two-reports" });
+  if (reports.length === 1) return planned({ mode: "view", reportEntry: reports[0], problems });
   if (reports.length > 2) problems.push({ code: "too-many-reports", names: reports.map((entry) => entry.name) });
+  // 생성 시각이 앞선 보고서를 변경 전으로 둔다. 시각을 알 수 없으면 선택한 순서를 따른다.
   if (reports.length === 2) {
     const [first, last] = reports.map((entry) => Date.parse(entry.generatedAt));
     if (last < first) reports.reverse();
@@ -579,12 +590,12 @@ function comparisonPlan(assigned, problems, swap) {
 }
 
 /**
- * 선택한 파일로 할 일을 정한다. 설정 파일이 있으면 설정대로, report.json을 고르면 비교, 그 밖에는 고른 종류대로 보고서를 만든다.
+ * 설정이나 개별 자료로 보고서를 만들고 저장한 report.json은 열거나 비교한다.
  * 문제는 문구 대신 code로 돌려줘 화면 언어로 표시한다.
  */
 export function planImport(entries, { brand = "", domains = "", swap = false } = {}) {
   const plan = planEntries(entries, { brand, domains, swap });
-  const incomplete = plan.problems.some(({ code }) => code === "no-input" || code === "need-two-reports");
+  const incomplete = plan.problems.some(({ code }) => code === "no-input");
   const results = incomplete ? entries.filter((entry) => entry.auditResult && entry.type === "ignore") : [];
   return results.length ? planned({ ...plan, problems: [...plan.problems, ...results.map(({ name }) => ({ code: "audit-result", name }))] }) : plan;
 }
@@ -594,7 +605,7 @@ function planEntries(entries, { brand, domains, swap }) {
   if (configs.length) return configPlan(entries, configs);
   const assigned = entries.filter((entry) => entry.type !== "ignore" && !entry.error);
   const problems = entries.filter((entry) => entry.error).map(fileProblem);
-  if (assigned.some((entry) => entry.type === "report")) return comparisonPlan(assigned, problems, swap);
+  if (assigned.some((entry) => entry.type === "report")) return savedReportPlan(assigned, problems, swap);
   const { config, files } = buildFileConfig(assigned, { brand, domains });
   for (const type of SINGLE_INPUTS) {
     const names = assigned.filter((entry) => entry.type === type).map((entry) => entry.name);
@@ -605,9 +616,9 @@ function planEntries(entries, { brand, domains, swap }) {
   return planned({ mode: "files", config, files, problems });
 }
 
-/** 보고서 언어의 기본값. 설정의 locale이 있으면 따르고, 없으면 화면 언어가 한국어일 때만 한국어. */
+/** 보고서나 설정에 기록한 언어가 있으면 따르고, 없으면 화면 언어가 한국어일 때만 한국어. */
 export function defaultReportLang(plan, uiLang) {
-  const configured = plan?.config?.locale;
+  const configured = plan?.config?.locale ?? plan?.reportEntry?.reportLocale;
   if (configured === "ko" || configured === "en") return configured;
   return uiLang === "ko" ? "ko" : "en";
 }
@@ -621,8 +632,8 @@ function parseJson(text, name) {
 }
 
 // 문제가 남은 선택은 일부 파일만 읽은 결과가 되므로 실행하지 않는다.
-function requireReady(plan, lang) {
-  if (plan.ready) return;
+function requireReady(plan, lang, mode = plan.mode) {
+  if (plan.ready && plan.mode === mode) return;
   withLocale(lang, () => {
     throw new Error(t("파일 선택의 문제를 먼저 해결하세요.", "Resolve the file selection problems first."));
   });
@@ -640,9 +651,36 @@ export async function runImport(plan, { lang } = {}) {
   return { kind: "report", report, html: renderReport(report) };
 }
 
+function isSavedReport(report) {
+  if (report?.schemaVersion !== 1 || typeof report.generatedAt !== "string" || !Array.isArray(report.site?.pages) ||
+      !report.site.pages.every((page) => typeof page?.target === "string" && Array.isArray(page.results)) ||
+      !Number.isSafeInteger(report.ai?.sampleSize) || report.ai.sampleSize < 0 || !Array.isArray(report.ai.byEngine)) return false;
+  const crawl = report.site.crawl;
+  if (crawl == null) return true;
+  const lists = ["visited", "blocked", "brokenLinks", "redirectChains", "orphanPages", "errors"];
+  return lists.every((key) => Array.isArray(crawl[key])) && Array.isArray(crawl.sitemap?.warnings) &&
+    typeof crawl.orphanCheckComplete === "boolean";
+}
+
+/** 저장한 점검 데이터를 다시 수집하지 않고 공용 HTML 렌더러로 표시한다. */
+export function runView(plan, { lang, uiLang = lang ?? "en" } = {}) {
+  const reportLang = lang ?? defaultReportLang(plan, uiLang);
+  requireReady(plan, reportLang, "view");
+  const { name, text } = plan.reportEntry;
+  try {
+    const report = JSON.parse(withoutBom(text));
+    if (isSavedReport(report)) {
+      return { kind: "report", report, json: text, html: renderReport({ ...report, locale: reportLang }) };
+    }
+  } catch {
+    // 중첩된 결과 구조를 읽지 못한 경우에도 같은 파일 오류를 표시한다.
+  }
+  throw new Error(fill((IMPORT_COPY[uiLang] ?? IMPORT_COPY.en).invalidReport, { name }));
+}
+
 /** CLI의 compare와 같은 비교 결과와 HTML을 만든다. */
 export function runComparison(plan, { lang = "ko" } = {}) {
-  requireReady(plan, lang);
+  requireReady(plan, lang, "compare");
   return withLocale(lang, () => {
     const [before, after] = plan.reports.map((entry) => parseJson(entry.text, entry.name));
     const report = compareReports(before, after);
@@ -676,7 +714,9 @@ body { margin: 0; background: #f6f6f2; }
 .sv-import p { margin: .35rem 0; }
 .sv-import a { color: var(--link); }
 .sv-import .card { background: var(--card); border: 1px solid var(--line); border-radius: .75rem; padding: 1rem; margin-top: 1rem; }
+.sv-import .drop { border: 1px dashed var(--line); border-radius: .5rem; margin-top: .75rem; padding: .75rem; }
 .sv-import label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
+.sv-import .drop label { margin-top: 0; }
 .sv-import input, .sv-import select, .sv-import button, .sv-import .button { font: inherit; min-height: 2.75rem; max-width: 100%; border: 1px solid var(--line); border-radius: .5rem; }
 .sv-import input, .sv-import select { width: 100%; color: var(--ink); background: var(--card); padding: .4rem .6rem; }
 .sv-import button, .sv-import .button { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: .45rem .9rem; font-weight: 600; text-decoration: none; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
@@ -744,13 +784,14 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   const filesLabel = make("label", { for: "sv-files" });
   const input = make("input", { id: "sv-files", type: "file", multiple: "", "aria-describedby": "sv-files-help" });
   const filesHelp = make("p", { id: "sv-files-help", class: "help" });
+  const drop = make("div", { id: "sv-drop", class: "drop" }, filesLabel, input, filesHelp);
   const selectedTitle = make("h3", { id: "sv-selected" });
   const empty = make("p", { class: "help" });
   const reading = make("p", { class: "help", role: "status" });
   const list = make("ul", { class: "files", "aria-labelledby": "sv-selected" });
   const clear = make("button", { type: "button", class: "secondary" });
   const filesCard = make("section", { class: "card", "aria-labelledby": "sv-files-title" },
-    filesTitle, filesLabel, input, filesHelp, selectedTitle, empty, reading, list, clear);
+    filesTitle, drop, selectedTitle, empty, reading, list, clear);
 
   const settingsTitle = make("h2", { id: "sv-settings-title" });
   const brandLabel = make("label", { for: "sv-brand" });
@@ -832,11 +873,11 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     if (messages.join("\n") !== [...problems.children].map((item) => item.textContent).join("\n")) {
       problems.replaceChildren(...messages.map((message) => text(make("li"), message)));
     }
-    run.textContent = plan.mode === "compare" ? copy().compare : copy().create;
+    run.textContent = plan.mode === "compare" ? copy().compare : plan.mode === "view" ? copy().open : copy().create;
     run.disabled = state.busy || state.reading > 0 || !plan.ready;
     status.textContent = state.busy ? copy().working : state.done ? copy().ready : "";
     failure.hidden = state.failure === null;
-    failureTitle.textContent = copy().failed;
+    failureTitle.textContent = plan.mode === "view" ? copy().openFailed : copy().failed;
     failureText.textContent = state.failure ?? "";
     resultCard.hidden = !state.done;
     for (const [entry, note] of notes) {
@@ -916,10 +957,10 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     return queue;
   }
 
-  function showResult({ kind, report, html }) {
+  function showResult({ kind, report, json, html }) {
     const base = kind === "comparison" ? "comparison" : "report";
     state.downloads = [
-      [`${base}.json`, `${JSON.stringify(report, null, 2)}\n`, "application/json"],
+      [`${base}.json`, json ?? `${JSON.stringify(report, null, 2)}\n`, "application/json"],
       [`${base}.html`, html, "text/html;charset=utf-8"],
     ].map(([file, body, type]) => {
       const url = view.URL.createObjectURL(new view.Blob([body], { type }));
@@ -937,7 +978,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   async function execute() {
     const plan = currentPlan();
     if (state.busy || state.reading || !plan.ready) return;
-    const options = { lang: reportLang.value };
+    const options = { lang: reportLang.value, uiLang: lang };
     clearResult();
     const revision = state.revision;
     state.busy = true;
@@ -945,7 +986,9 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     try {
       // 큰 파일을 처리하기 전에 진행 상태를 먼저 그린다.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const output = plan.mode === "compare" ? runComparison(plan, options) : await runImport(plan, options);
+      const output = plan.mode === "compare" ? runComparison(plan, options)
+        : plan.mode === "view" ? runView(plan, options)
+        : await runImport(plan, options);
       if (revision === state.revision) showResult(output);
     } catch (error) {
       if (revision === state.revision) state.failure = error.message;
@@ -978,6 +1021,17 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     const pending = addFiles(input.files ?? []);
     input.value = "";
     return pending;
+  });
+  drop.addEventListener("dragover", (event) => {
+    if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  });
+  drop.addEventListener("drop", (event) => {
+    const files = event.dataTransfer?.files;
+    if (!files?.length) return;
+    event.preventDefault();
+    return addFiles(files);
   });
   clear.addEventListener("click", () => {
     state.entries = [];

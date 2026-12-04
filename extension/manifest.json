@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Search Visibility — Live SEO & AI Checklist",
   "short_name": "Search Visibility",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "1-click SEO, AI crawler (robots.txt), llms.txt, social preview, and JSON-LD audit for the current tab — including localhost — with tailored AI fix prompts.",
   "permissions": ["activeTab", "scripting", "contextMenus"],
   "background": {

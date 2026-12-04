@@ -6,6 +6,7 @@ import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sour
 import { rowsOutsidePeriod } from "./scope.mjs";
 import { describeBlock, describeIndexing } from "./index-status.mjs";
 import { describeRobotsDecision, describeRobotsFetch } from "./robots.mjs";
+import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 
 export { html };
 
@@ -416,6 +417,18 @@ export function renderReport(report) {
   return withLocale(report.locale ?? "ko", () => renderLocalizedReport(report));
 }
 
+function ciGateSection(gate) {
+  if (!gate) return "";
+  const copy = CI_GATE_COPY[currentLocale()];
+  return `<section aria-labelledby="ci-gate"><h2 id="ci-gate">${copy.title}</h2>
+    <p><strong>${html(copy.status[gate.status])}</strong>${gate.reason ? ` · <code>${html(gate.reason)}</code>` : ""}</p>
+    <p>${gate.rules.map(rule => `<code>${html(rule)}</code>`).join(", ")}</p>
+    ${gate.status === "unverified" ? `<p>${copy.unverified}</p>` : ""}
+    ${gate.checks.length ? `<ul>${gate.checks.map(({ rule, target, status, reason, values }) =>
+      `<li><code>${html(rule)}</code> · ${html(target)} · ${html(copy.status[status])} · <code>${html(reason)}</code>${values.length ? ` · ${html(values.join(", "))}` : ""}</li>`).join("")}</ul>` : ""}
+    </section>`;
+}
+
 function renderLocalizedReport(report) {
   const { brand, generatedAt, site, ai, searchPerformance, aiReferrals, sample = false } = report;
   const failedPages = site.pages.filter((p) => p.error).length;
@@ -448,5 +461,5 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <div class="controls" id="report-actions" hidden><button type="button" id="copy-overview">${t("요약 복사", "Copy overview")}</button><button type="button" id="print-report">${t("인쇄 / PDF 저장", "Print / save PDF")}</button></div>
 <textarea id="share-summary" aria-label="${t("공유할 점검 요약", "Shareable overview")}" rows="8" readonly hidden>${summary.join("\n")}</textarea>
 <p id="copy-status" role="status" data-copied="${t("요약을 복사했습니다.", "Overview copied.")}" data-manual="${t("선택된 요약을 복사하세요.", "Copy the selected overview.")}"></p>
-</section>${siteSection(site)}${searchSection(searchPerformance)}${aiPerformanceSection(report.aiPerformance, searchPerformance, ai)}${naverSection(report.naverSearchAdvisor)}${inspectionSection(report.urlInspection)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
+</section>${ciGateSection(report.ciGate)}${siteSection(site)}${searchSection(searchPerformance)}${aiPerformanceSection(report.aiPerformance, searchPerformance, ai)}${naverSection(report.naverSearchAdvisor)}${inspectionSection(report.urlInspection)}${observationSection(ai)}${competitionSection(ai.competition)}${referralSection(aiReferrals, ai)}</main><script>${interactions}</script></body></html>\n`;
 }

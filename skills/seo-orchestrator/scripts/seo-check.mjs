@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { t, currentLocale, withLocale } from "./locale.mjs";
+import { checkCiRules } from "./ci-gate.mjs";
 // seo-check: 단일 페이지의 검색·공유 마크업 점검 (Google, 네이버, Open Graph, X, JSON-LD).
 // 의존성 없음. Node 18+.
 //   node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable]
@@ -366,12 +367,14 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     add("WARN", t("공통", "General"), t("색인 제외 의도", "Exclusion intent"), describeCrawlBlock(crawlBlocked, currentLocale()), "google-search");
   }
   const declarations = pageDeclarations({ html: parsed.alternates, linkHeader, page: pageUrl ?? target });
+  const canonical = canonicalDeclarations(parsed, baseUrl, linkHeader);
   const result = {
     target, finalUrl: baseUrl, checkedAt: new Date().toISOString(), results, status,
     hreflang: { url: pageUrl, alternates: hreflangSummary(declarations), declarations },
     robots, llms, structuredData,
     indexing,
-    canonical: canonicalDeclarations(parsed, baseUrl, linkHeader),
+    canonical,
+    ciRules: checkCiRules({ indexing, canonical, crawlers: robots?.crawlers }),
   };
   if (!deferHreflang) {
     // 사이트 감사와 달리 한 페이지만 보므로 웹 결과처럼 읽지 않은 범위를 밝힌다.

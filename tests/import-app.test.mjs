@@ -9,13 +9,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   FILE_TYPES, IMPORT_COPY, MAX_FILE_BYTES, UI_LANGS, buildFileConfig, defaultReportLang, detectUiLang, guessFileType,
-  mountImportApp, planImport, previewHtml, readFileEntry, runComparison, runImport,
+  mountImportApp, planImport, previewHtml, readFileEntry, runComparison, runImport, runView,
 } from "../extension/import-app.mjs";
 import { configFileReferences } from "../extension/report-input.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { compareReports, renderComparison } from "../skills/seo-orchestrator/scripts/visibility-comparison.mjs";
 import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { collectReport } from "../skills/seo-orchestrator/scripts/visibility.mjs";
+import { startHttpFixture } from "./loopback.mjs";
 
 const examples = fileURLToPath(new URL("../examples/", import.meta.url));
 // File에서 화면이 쓰는 부분만 흉내 낸다(Node 18에는 전역 File이 없다).
@@ -71,6 +72,23 @@ test("pages in targets are reported as not audited and the other inputs still ma
   assert.match(html, /were not audited here/);
   const cli = await collectReport(join(examples, "demo/config.json"), { lang: "en" });
   assert.deepEqual(fields(report), fields(cli));
+});
+
+test("configuration import preserves a CI policy while leaving unaudited pages unverified", async () => {
+  const entries = await entriesOf([fileOf("config.json", JSON.stringify({
+    targets: ["https://docs.example/guide"],
+    expectIndexable: true,
+    failOn: ["noindex", "missing-canonical"],
+    searchConsole: "query.csv",
+  })), fileOf("query.csv", "query,clicks,impressions\nexample,1,12\n")]);
+  const plan = planImport(entries);
+  assert.equal(plan.unaudited, true);
+  assert.deepEqual(plan.problems, []);
+  const { report, html } = await runImport(plan, { lang: "en" });
+  assert.deepEqual(report.site.pages, []);
+  assert.equal(report.ciGate.status, "unverified");
+  assert.deepEqual(report.ciGate.rules, ["noindex", "missing-canonical"]);
+  assert.match(html, /noindex/);
 });
 
 test("file types are guessed from content", async () => {
@@ -245,7 +263,12 @@ test("manual selections are checked before running", async () => {
   assert.deepEqual((await plan([csv("a.csv"), csv("b.csv")])).problems, [{ code: "duplicate-type", type: "searchConsole", names: ["a.csv", "b.csv"] }]);
   assert.deepEqual(codes(await plan([answers])), ["brand-required"]);
   assert.deepEqual(codes(await plan([answers], { brand: "Example" })), []);
-  assert.deepEqual(codes(await plan([report("a.json")])), ["need-two-reports"]);
+  const single = await plan([report("a.json")]);
+  assert.deepEqual(codes(single), []);
+  assert.equal(single.mode, "view");
+  assert.equal(single.reportEntry.name, "a.json");
+  assert.throws(() => runView(single, { lang: "en" }), /a\.json could not be opened as a v1 Search Visibility report/);
+  assert.deepEqual(codes(await plan([report("a.json"), csv()])), ["mixed-compare"]);
   assert.deepEqual(codes(await plan([report("a.json"), report("b.json"), report("c.json")])), ["too-many-reports"]);
   assert.deepEqual(codes(await plan([report("a.json"), report("b.json"), csv()])), ["mixed-compare"]);
   const entries = await entriesOf([report("a.json"), report("b.json"), csv()]);
@@ -254,7 +277,6 @@ test("manual selections are checked before running", async () => {
   const duplicated = await plan([csv("a.csv"), csv("b.csv")]);
   await assert.rejects(runImport(duplicated, { lang: "en" }), /Resolve the file selection problems/);
   await assert.rejects(runImport(duplicated, { lang: "ko" }), /파일 선택의 문제/);
-  const single = await plan([report("a.json")]);
   assert.throws(() => runComparison(single, { lang: "en" }), /Resolve the file selection problems/);
 });
 
@@ -334,7 +356,7 @@ class FakeNode {
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.own = ""; this.children = nodes; }
   addEventListener(type, listener) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
-  dispatch(type) { return Promise.all((this.listeners.get(type) ?? []).map((listener) => listener({ target: this }))); }
+  dispatch(type, event = {}) { return Promise.all((this.listeners.get(type) ?? []).map((listener) => listener({ target: this, ...event }))); }
   focus() { this.ownerDocument.activeElement = this; }
 }
 
@@ -428,7 +450,8 @@ test("the screen shows parser errors, compares two reports and clears the select
   await app.button(words.create).dispatch("click");
   const [alert] = app.find((node) => node.getAttribute("role") === "alert");
   assert.equal(alert.hidden, false);
-  assert.match(alert.textContent, /could not be created\..*CSV record 2, Clicks/);
+  assert.ok(alert.textContent.startsWith(words.failed));
+  assert.match(alert.textContent, /CSV record 2, Clicks/);
   assert.equal(app.find((node) => node.tag === "iframe").length, 0);
 
   await app.find((node) => node.getAttribute("aria-label") === "Remove pages.csv")[0].dispatch("click");
@@ -455,6 +478,62 @@ test("the screen shows parser errors, compares two reports and clears the select
   assert.equal(app.find((node) => node.tag === "iframe").length, 0);
   assert.equal(app.shown(words.none), true);
   assert.equal(app.shown(words.runTitle), false);
+});
+
+test("a dropped CLI crawl report opens locally with coverage and findings and retains the JSON", async t => {
+  const { origin } = await startHttpFixture(t, url => {
+    switch (url.pathname) {
+      case "/":
+        return {
+          headers: { "content-type": "text/html" },
+          body: '<title>Crawl fixture</title><a href="/gone">Broken</a><a href="/old">Redirect</a>',
+        };
+      case "/old": return { status: 301, headers: { location: "/previous" } };
+      case "/previous": return { status: 302, headers: { location: "/present" } };
+      case "/present": return { headers: { "content-type": "text/html" }, body: "<title>Present</title>" };
+      case "/sitemap.xml":
+        return { body: `<urlset><url><loc>${url.origin}/orphan</loc></url></urlset>` };
+      default: return { status: 404 };
+    }
+  });
+  const dir = await mkdtemp(join(tmpdir(), "visibility-crawl-import-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configFile = join(dir, "config.json");
+  const hostile = '<img src=x onerror="alert(1)">';
+  await writeFile(configFile, JSON.stringify({ targets: [origin + "/"], brand: hostile, locale: "en" }));
+  const report = JSON.parse(JSON.stringify(await collectReport(configFile, { maxPages: 10 })));
+  assert.deepEqual(report.site.crawl.orphanPages, [origin + "/orphan"]);
+  assert.equal(report.site.crawl.brokenLinks.length, 1);
+  assert.equal(report.site.crawl.redirectChains.length, 1);
+  const serialized = JSON.stringify(report, null, 4) + "\r\n";
+  const file = fileOf("crawl.json", serialized);
+  const plan = planImport(await entriesOf([file]));
+  assert.match(runView(plan).html, /<html lang="en">/);
+  const localized = runView(plan, { lang: "ko" });
+  assert.equal(localized.kind, "report");
+  assert.deepEqual(localized.report, report);
+  assert.match(localized.html, /<html lang="ko">/);
+  assert.match(localized.html, /내부 링크 크롤링/);
+  assert.doesNotMatch(localized.html, /<img src=x/);
+
+  const app = screen({ languages: ["en"] });
+  const drop = app.byId("sv-drop");
+  let prevented = 0;
+  const preventDefault = () => { prevented += 1; };
+  await drop.dispatch("dragover", { dataTransfer: { types: ["text/plain"] }, preventDefault });
+  assert.equal(prevented, 0);
+  await drop.dispatch("dragover", { dataTransfer: { types: ["Files"] }, preventDefault });
+  await drop.dispatch("drop", { dataTransfer: { types: ["Files"], files: [file] }, preventDefault });
+  assert.equal(prevented, 2);
+  await app.button(IMPORT_COPY.en.open).dispatch("click");
+  const [frame] = app.find(node => node.tag === "iframe");
+  assert.equal(frame.getAttribute("sandbox"), "");
+  assert.match(frame.getAttribute("srcdoc"), /\/gone/);
+  assert.match(frame.getAttribute("srcdoc"), /\/old.*\/previous.*\/present/);
+  assert.match(frame.getAttribute("srcdoc"), /\/orphan/);
+  const [download] = app.find(node => node.getAttribute("download") === "report.json");
+  assert.equal(await resolveObjectURL(download.getAttribute("href")).text(), serialized);
+  await app.button(IMPORT_COPY.en.clear).dispatch("click");
 });
 
 test("a web or extension audit result is explained instead of silently ignored", async () => {

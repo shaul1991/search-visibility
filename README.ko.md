@@ -71,13 +71,14 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
 | `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성. 두 파일은 선택 사항이며 Google 검색은 AI 기능을 포함해 `llms.txt`를 사용하지 않습니다. [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
+| CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인 |
 | AI 크롤러 robots.txt 점검 | 최종 URL의 검색용(`Kimi-SearchBot` 등)·사용자 요청용(`Kimi-User`)·학습용(`GPTBot`, `KimiBot`) 규칙 |
 | SNS · 메신저 공유 미리보기 | 텔레그램(`TelegramBot`), 디스코드(`Discordbot` · `theme-color`), Threads/Meta, X, Slack, LinkedIn, 카카오톡 크롤러 및 HTTPS `og:image` 점검 |
 | Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
 | Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
 | Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 크롤러 On/Off 토글 · AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
-| 브라우저·MCP 자료 가져오기와 비교 | CLI의 실측 자료 입력과 `compare`를 [웹 가져오기 화면](https://search-visibility.js.org/import/), 확장의 가져오기 화면, MCP `build_report` 도구에서도 사용. 브라우저에서 고른 파일은 업로드하지 않음 |
+| 브라우저·MCP 보고서 가져오기 | 브라우저 또는 MCP `build_report`에서 실측 보고서 생성. [웹 가져오기 화면](https://search-visibility.js.org/import/)과 확장에서 저장한 보고서 한 개 열기 또는 두 개 비교. 브라우저에서 고른 파일은 기기 안에서 처리 |
 
 ### Discord · Telegram · Slack 알림 전송
 
@@ -86,6 +87,27 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang ko
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang ko
 ```
+
+## 규칙별 CI 게이트 실행
+
+미리보기 서버를 띄운 뒤 배포 전에 점검을 실행합니다.
+
+```sh
+npx search-visibility http://127.0.0.1:4321 --ci \
+  --fail-on noindex,missing-canonical,blocked-ai-bots --format markdown --lang ko
+```
+
+- `noindex`는 색인을 의도한 페이지에 알려진 검색 크롤러에 적용되는 `noindex` 또는 `none` 지시가 확인됐는지 검사합니다. URL을 직접 지정하면 색인 대상으로 간주합니다. 설정 파일에서는 `expectIndexable: true`를 지정하고 의도적으로 제외한 페이지를 `intentionallyExcluded`에 넣습니다. 색인 의도를 지정하지 않으면 미확인으로 표시하고 의도적 제외 페이지는 건너뜁니다.
+- `missing-canonical`은 HTML의 `<head>`와 HTTP `Link` 헤더에 canonical 선언이 없는지 확인합니다. 두 출처를 모두 관측해야 누락을 확정할 수 있습니다. 유효하지 않은 선언은 별도 진단에 표시합니다.
+- `blocked-ai-bots`는 최종 URL에서 알려진 AI 검색 크롤러를 차단하는 robots.txt 규칙을 확인합니다. 학습용·사용자 요청용·그라운딩 크롤러는 이 규칙의 대상에서 제외됩니다.
+
+설정 파일에 `"failOn": ["noindex", "blocked-ai-bots"]`를 지정하면 CLI나 MCP `build_report`에서 정책을 재사용할 수 있습니다. 명령줄의 `--fail-on`으로 해당 실행에서 적용할 정책을 선택합니다.
+
+웹 체크리스트와 Chrome 확장의 CI 게이트에서 같은 규칙을 선택할 수 있습니다. 웹 점검 API(`/api/audit`)는 쿼리 매개변수 `failOn=noindex,blocked-ai-bots`를 받습니다. MCP의 `audit_url`·`audit_site`는 선택 인수 `failOn` 배열을 받습니다. `audit_url`에서 색인 대상 페이지의 `noindex`를 확인하려면 `expectIndexable: true`도 지정합니다.
+
+브라우저 가져오기 화면은 설정의 대상 페이지를 가져올 수 없으므로 대상 페이지의 정책 검증은 CLI나 MCP에서 실행합니다. robots.txt를 읽지 못했거나 HTML이 잘렸거나 응답 헤더를 관측하지 못하면 선택한 검사 결과가 미확인으로 남을 수 있습니다. 확장의 현재 탭에서는 DOM의 차단 지시를 확인할 수 있으며, 헤더 지시의 부재를 확인하려면 HTTP 응답을 점검해야 합니다. [채널별 지원 범위와 제한](docs/channel-parity.md)
+
+종료 코드 `0`은 선택한 위반 없이 완료, `1`은 위반 발견, `2`는 입력·수집·쓰기 오류 또는 게이트 미확인을 뜻합니다. 전체 FAIL을 검사하려면 규칙 정책 없이 `--ci`를 실행하거나 기존 `--fail-on-findings`를 사용합니다. 점검은 기존처럼 `report.json`과 `index.html`을 생성합니다. 자동 처리용 요약은 `--format json`, GitHub Actions 단계 요약은 `--format markdown`을 사용합니다.
 
 ## AI 에이전트에게 시키는 법 (프롬프트 예시)
 
@@ -189,7 +211,7 @@ npm run visibility -- examples/bing-ai/performance.config.json
 npm run visibility -- examples/korea-search/advisor-blocked.config.json
 ```
 
-**명령줄 없이:** [웹 가져오기 화면](https://search-visibility.js.org/import/)이나 확장 팝업의 가져오기 화면을 엽니다. 설정 파일과 설정이 가리키는 파일을 함께 넣거나 파일마다 종류를 고르면 같은 보고서를 만들고, `report.json` 두 개를 넣으면 전후를 비교합니다. 파일은 브라우저에서만 읽고 업로드하지 않습니다. 이 화면은 `targets`·`sitemap`의 페이지를 점검하지 않으므로 페이지 점검과 현재 URL 대조는 CLI나 MCP에서 실행하세요. AI 도구에서는 같은 설정과 파일 내용을 MCP `build_report`에 전달합니다.
+**명령줄 없이:** [웹 가져오기 화면](https://search-visibility.js.org/import/)이나 확장 팝업의 가져오기 화면을 엽니다. `report.json` 한 개를 선택하거나 끌어다 놓으면 저장한 보고서를 열고, 두 개면 비교합니다. CLI `--crawl` 보고서에서는 기록된 깨진 링크, 리디렉션, 탐색에서 도달하지 못한 사이트맵 URL을 확인할 수 있습니다. 새 보고서를 만들려면 설정 파일과 그 설정이 가리키는 파일을 함께 넣거나 내보낸 파일마다 종류를 선택합니다. 파일은 브라우저에서만 읽고 업로드하지 않습니다. 이 화면은 `targets`·`sitemap`의 페이지를 점검하지 않으므로 페이지 점검과 현재 URL 대조는 CLI나 MCP에서 실행하세요. AI 도구에서는 같은 설정과 파일 내용을 MCP `build_report`에 전달합니다.
 
 ## 플랫폼별 가이드
 
@@ -322,8 +344,8 @@ Node.js 18 이상에서 `search-visibility mcp --lang ko`를 실행합니다. �
 
 | 도구 | 입력 |
 | --- | --- |
-| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` 또는 `expectExcluded` |
-| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25), `expectIndexable`, `intentionallyExcluded`(URL 배열) |
+| `audit_url` | HTTP(S) `url`, 선택 항목 `expectIndexable` 또는 `expectExcluded`, `failOn`(규칙 ID 배열) |
+| `audit_site` | HTTP(S) URL 배열 `targets` 또는 HTTP(S) `sitemap` (함께 지정 가능), 선택 항목 `limit` (1~100, 기본 25), `expectIndexable`, `intentionallyExcluded`(URL 배열), `failOn`(규칙 ID 배열) |
 | `build_report` | `config`(CLI 설정과 같은 항목)와 `files`(설정이 가리키는 파일의 내용 문자열). 같은 `report.json`을 반환하며 `targets`·`sitemap`은 HTTP(S) URL만 허용 |
 | `compare_reports` | 전후 `report.json` 파일의 내용을 각각 `before`와 `after` 객체로 전달 |
 | `analyze_observations` | `observations` 배열, 표본이 있으면 `brand` 필수, 선택 항목 `aliases`, `domains`, `ownedUrlPrefixes`, `competitors` |

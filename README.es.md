@@ -43,13 +43,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Auditoría técnica | Redirecciones HTTP, `robots.txt`, `noindex`, `canonical`, sitemaps, `hreflang`, tarjetas sociales y JSON-LD |
 | Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt`. Ambos archivos son opcionales. La Búsqueda de Google, incluidas sus funciones de IA, ignora `llms.txt`. [Guía de la Búsqueda de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es) |
 | Rastreo interno (`--crawl`) | Rastreo BFS respetando `robots.txt` para enlaces rotos (4xx/5xx), bucles/cadenas de redirección y páginas huérfanas |
+| Control de CI (`--fail-on`) | Comprueba antes del despliegue las reglas seleccionadas de indexación, canonical y rastreadores de búsqueda de IA |
 | Reglas de robots.txt para rastreadores de IA | Directivas para `OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`, `GPTBot`, `Kimi-SearchBot`, `Kimi-User` y `KimiBot`, entre otros |
 | Redes sociales y mensajería | Rastreadores y vistas previas de Telegram, Discord (`theme-color`), Threads/Meta, X, Slack y LinkedIn (`og:image` HTTPS) |
 | Google Search y tráfico IA | CSV multilingüe de Search Console (incluye español y delimitador `;`) + referencias de ChatGPT/Perplexity/Gemini/Claude desde GA4 o logs |
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
 | Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
 | Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`), **URLs seleccionadas al arrastrar** o clic derecho en enlaces con interruptores y prompt IA en [`extension/`](extension/) |
-| Importar y comparar en el navegador y MCP | Las entradas de datos medidos y `compare` de la CLI en la [página web de importación](https://search-visibility.js.org/import/), en la página de importación de la extensión y en la herramienta MCP `build_report`. Los archivos del navegador no se suben |
+| Importar informes en el navegador y MCP | Crea informes con datos medidos en el navegador o con `build_report` de MCP. Abre un informe guardado o compara dos en la [página web de importación](https://search-visibility.js.org/import/) o en la extensión. Los archivos se procesan en el navegador |
 
 ```sh
 # Enviar alertas de auditoría a Discord, Telegram o Slack
@@ -57,6 +58,27 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## Ejecuta un control de CI por reglas
+
+Inicia el servidor de vista previa y ejecuta la auditoría antes del despliegue.
+
+```sh
+npx search-visibility http://127.0.0.1:4321 --ci \
+  --fail-on noindex,missing-canonical,blocked-ai-bots --format markdown --lang en
+```
+
+- `noindex` detecta directivas confirmadas de `noindex` o `none` aplicables a rastreadores de búsqueda conocidos en páginas destinadas a indexarse. Una URL indicada directamente se considera destinada a indexarse. En un archivo de configuración, establece `expectIndexable: true` y añade las exclusiones deliberadas a `intentionallyExcluded`. Con una intención de indexación sin especificar, esta regla queda sin verificar. Se omite en las exclusiones deliberadas.
+- `missing-canonical` comprueba si falta una declaración canonical en el `<head>` de HTML y en la cabecera HTTP `Link`. Para confirmar la ausencia deben poder observarse ambas fuentes. El informe muestra las declaraciones no válidas en una comprobación independiente.
+- `blocked-ai-bots` comprueba si robots.txt bloquea rastreadores de búsqueda de IA conocidos en la URL final. La regla excluye los rastreadores de entrenamiento, los que acceden a petición del usuario y los de fundamentación de respuestas.
+
+Define `"failOn": ["noindex", "blocked-ai-bots"]` en la configuración para reutilizar la política en la CLI y en `build_report` de MCP. La opción `--fail-on` selecciona la política para esa ejecución.
+
+Selecciona las mismas reglas en el panel de CI de la lista web o de la extensión de Chrome. La API de auditoría web (`/api/audit`) acepta `failOn=noindex,blocked-ai-bots` como parámetro de consulta. Las herramientas de MCP `audit_url` y `audit_site` admiten una matriz opcional `failOn`. Con `audit_url`, especifica también `expectIndexable: true` para comprobar `noindex` en una página destinada a indexarse.
+
+La página de importación del navegador no puede consultar las páginas indicadas en la configuración. Usa la CLI o MCP para verificar la política en esas páginas. Si robots.txt es inaccesible, el HTML está truncado o no se observan las cabeceras de respuesta, una comprobación puede quedar sin verificar. La extensión puede confirmar una directiva de bloqueo en el DOM de la pestaña actual. Para verificar la ausencia de directivas en las cabeceras se necesita auditar la respuesta HTTP. [Cobertura y límites de cada canal](docs/channel-parity.md)
+
+El código de salida `0` indica que la auditoría terminó sin infracciones de las reglas seleccionadas, `1` indica una infracción y `2` indica un error de entrada, recopilación o escritura, o un control sin verificar. Para comprobar todos los FAIL, ejecuta `--ci` sin una política de reglas o usa `--fail-on-findings`. La auditoría genera `report.json` e `index.html` como siempre. Usa `--format json` para un resumen legible por máquinas o `--format markdown` para el resumen de un paso de GitHub Actions.
 
 ## Cómo pedirlo a tu agente de IA
 
@@ -105,7 +127,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 La CLI y los informes HTML están disponibles en inglés (`--lang en`) y coreano.
 
-**Sin línea de comandos:** abre la [página web de importación](https://search-visibility.js.org/import/) o la página de importación desde la ventana de la extensión. Añade un archivo de configuración con los archivos que nombra, o elige el tipo de cada archivo, para obtener el mismo informe; añade dos `report.json` para compararlos. Los archivos se leen en tu navegador y no se suben. Allí no se auditan las páginas de `targets` ni `sitemap`: ejecuta las auditorías de páginas y la comparación con las URL actuales en la CLI o MCP. Los asistentes de IA pueden pasar la misma configuración y el contenido de los archivos a la herramienta MCP `build_report`.
+**Sin línea de comandos:** abre la [página web de importación](https://search-visibility.js.org/import/) o la página de importación desde la ventana de la extensión. Selecciona o arrastra un `report.json` guardado para abrirlo, o dos para compararlos. Un informe de la CLI con `--crawl` muestra los enlaces rotos, las redirecciones y las URL del sitemap a las que no llegó el rastreo. Para crear un informe, añade la configuración con los archivos que referencia o elige el tipo de cada exportación. Los archivos se leen en tu navegador y no se suben. Allí no se auditan las páginas de `targets` ni `sitemap`: ejecuta las auditorías de páginas y la comparación con las URL actuales en la CLI o MCP. Los asistentes de IA pueden pasar la misma configuración y el contenido de los archivos a la herramienta MCP `build_report`.
 
 ## Servidor MCP local
 

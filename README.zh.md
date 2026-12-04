@@ -43,13 +43,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
 | `llms.txt` 检测 | `/llms.txt` 与 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链抽样校验。这两个文件均为可选。Google 搜索及其 AI 功能均不使用 `llms.txt`。 [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
+| CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则 |
 | AI 爬虫 robots.txt 检查 | 适用于 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User` 和 `KimiBot` 等的规则 |
 | 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
 | Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持爬虫开关与 AI 修复提示词复制（加载 [`extension/`](extension/) 目录） |
-| 浏览器与 MCP 导入和对比 | CLI 的实测数据输入与 `compare` 也可在[网页导入页面](https://search-visibility.js.org/import/)、扩展的导入页面和 MCP 工具 `build_report` 中使用。浏览器中选择的文件不会上传 |
+| 浏览器与 MCP 报告导入 | 在浏览器或通过 MCP 的 `build_report` 用实测数据生成报告。在[网页导入页面](https://search-visibility.js.org/import/)或扩展中打开一份已保存的报告或对比两份。文件在浏览器内处理 |
 
 ```sh
 # 将审计结果自动推送到 Discord、Telegram 或 Slack
@@ -57,6 +58,27 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## 按规则运行 CI 门禁
+
+启动预览服务器，然后在部署前运行审计。
+
+```sh
+npx search-visibility http://127.0.0.1:4321 --ci \
+  --fail-on noindex,missing-canonical,blocked-ai-bots --format markdown --lang en
+```
+
+- `noindex` 检查预期被索引的页面是否存在适用于已知搜索爬虫且已确认的 `noindex` 或 `none` 指令。直接指定 URL 时，默认该页面应被索引。使用配置文件时，设置 `expectIndexable: true`，并将有意排除的页面加入 `intentionallyExcluded`。未指定索引意图时，该规则无法验证。有意排除的页面会跳过该规则。
+- `missing-canonical` 检查 HTML 的 `<head>` 和 HTTP `Link` 响应头中是否都没有 canonical 声明。只有两处均可观测时才能确认缺失。无效的声明会在单独的检查中显示。
+- `blocked-ai-bots` 检查 robots.txt 是否禁止已知的 AI 搜索爬虫访问最终 URL。训练爬虫、按用户请求抓取的爬虫和用于为 AI 回答提供依据的爬虫不在此规则的范围内。
+
+在配置中添加 `"failOn": ["noindex", "blocked-ai-bots"]` 即可在 CLI 和 MCP 的 `build_report` 中复用同一策略，也可通过 `--fail-on` 指定本次运行的策略。
+
+可在网页清单或 Chrome 扩展的 CI 门禁面板中选择相同的规则。网页审计 API（`/api/audit`）接受查询参数 `failOn=noindex,blocked-ai-bots`。MCP 的 `audit_url` 和 `audit_site` 接受可选的 `failOn` 数组。用 `audit_url` 检查应被索引页面的 `noindex` 时，还需指定 `expectIndexable: true`。
+
+浏览器导入页面无法获取配置中指定的目标页面，请使用 CLI 或 MCP 在这些页面上验证策略。robots.txt 无法读取、HTML 被截断或响应头不可观测时，选中的检查可能无法验证。扩展可确认当前标签页 DOM 中的屏蔽指令。确认响应头没有排除指令需要审计 HTTP 响应。 [各渠道的覆盖范围和限制](docs/channel-parity.md)
+
+退出码 `0` 表示完成且没有违反选中的规则，`1` 表示存在违规，`2` 表示输入、采集或写入错误，或门禁未验证。如需检查所有 FAIL，可在未指定规则策略时使用 `--ci`，或继续使用 `--fail-on-findings`。审计照常生成 `report.json` 和 `index.html`。`--format json` 输出机器可读的摘要，`--format markdown` 可用于 GitHub Actions 步骤摘要。
 
 ## 如何交给 AI 助手使用
 
@@ -105,7 +127,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLI 和 HTML 报告支持英文（`--lang en`）和韩文。
 
-**无需命令行：**打开[网页导入页面](https://search-visibility.js.org/import/)，或从扩展弹窗打开导入页面。添加配置文件及其引用的文件，或为每个文件选择类型，即可生成相同的报告；添加两个 `report.json` 即可对比。文件只在浏览器中读取，不会上传。该页面不会检测 `targets` 和 `sitemap` 中的页面，页面检测和与当前 URL 的对照请在 CLI 或 MCP 中运行。AI 助手可将相同的配置和文件内容传给 MCP 工具 `build_report`。
+**无需命令行：**打开[网页导入页面](https://search-visibility.js.org/import/)，或从扩展弹窗打开导入页面。选择或拖入一份已保存的 `report.json` 即可打开，添加两份即可对比。CLI 的 `--crawl` 报告会显示已记录的死链、重定向和爬取时未能到达的 sitemap URL。如需生成报告，请添加配置文件及其引用的文件，或为每个导出文件选择类型。文件只在浏览器中读取，不会上传。该页面不会检测 `targets` 和 `sitemap` 中的页面，页面检测和与当前 URL 的对照请在 CLI 或 MCP 中运行。AI 助手可将相同的配置和文件内容传给 MCP 工具 `build_report`。
 
 ## 本地 MCP 服务器
 

@@ -71,13 +71,14 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
 | `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt`. Both files are optional. Google Search ignores `llms.txt`, including in its AI features. [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) |
 | Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
+| CI gate (`--fail-on`) | Require selected indexing, canonical, and AI search crawler checks to pass before deployment |
 | AI crawler robots.txt checks | Rules for search crawlers (including `Kimi-SearchBot`), user requests (`Kimi-User`) and training (`GPTBot`, `KimiBot`) on the final URL |
 | Social & messenger previews | Crawler access & card checks for Telegram, Discord (`theme-color`), Threads/Meta, X, Slack, LinkedIn, and Kakao (HTTPS `og:image`) |
 | Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
 | Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
 | Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with crawler On/Off toggles & AI fix prompt |
-| Import & compare in the browser and MCP | The CLI's measured-data inputs and `compare` on the [web import page](https://search-visibility.js.org/import/), the extension's import page and the MCP `build_report` tool. Browser files are not uploaded |
+| Import reports in the browser and MCP | Create reports from measured data with `build_report` or in the browser. Open one saved report or compare two on the [web import page](https://search-visibility.js.org/import/) and in the extension. Browser files stay local |
 
 ### Send audit alerts to Discord, Telegram, or Slack
 
@@ -86,6 +87,27 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## Run a rule-based CI gate
+
+Start your preview server, then run the audit before deploying.
+
+```sh
+npx search-visibility http://127.0.0.1:4321 --ci \
+  --fail-on noindex,missing-canonical,blocked-ai-bots --format markdown --lang en
+```
+
+- `noindex` checks for confirmed `noindex` or `none` directives for recognized search crawlers on pages intended for indexing. A direct URL audit assumes indexing is intended. In a config, set `expectIndexable: true` and list deliberate exceptions in `intentionallyExcluded`. An unspecified indexing intent leaves this rule unverified. Intentional exclusion skips the rule.
+- `missing-canonical` checks for the absence of a canonical declaration in the HTML head and HTTP `Link` header. Both sources must be observable to confirm absence. The audit reports invalid declarations separately.
+- `blocked-ai-bots` checks for robots.txt rules blocking known AI search crawlers on the final URL. Training crawlers, user-request fetchers, and grounding crawlers are outside this rule.
+
+Set `"failOn": ["noindex", "blocked-ai-bots"]` in the audit config to reuse the policy with the CLI or MCP `build_report`. A command-line `--fail-on` list selects the policy for that run.
+
+Choose the same rules in the web checklist or Chrome extension CI gate panel. The web audit API (`/api/audit`) accepts `failOn=noindex,blocked-ai-bots` as a query parameter. MCP `audit_url` and `audit_site` accept an optional `failOn` array. With `audit_url`, also set `expectIndexable: true` to check `noindex` on a page meant for search.
+
+The browser import page cannot fetch configured target pages, so use the CLI or MCP to verify the policy on those targets. An unreadable robots.txt, truncated HTML, or missing response headers can leave a selected check unverified. The current-tab extension can confirm a blocking DOM directive, while absence of response-header directives requires a response audit. [Channel coverage and limits](docs/channel-parity.md)
+
+Exit code `0` indicates completion without a selected violation, `1` indicates a violation, and `2` indicates an input, collection, or write error or an unverified gate. For the existing all-FAIL behavior, run `--ci` without a rule policy or use `--fail-on-findings`. The audit writes `report.json` and `index.html` as usual. Use `--format json` for a machine-readable summary or `--format markdown` for a GitHub Actions step summary.
 
 ## How to prompt your AI agent
 
@@ -188,7 +210,7 @@ npm run visibility -- examples/bing-ai/performance.config.json --lang en
 npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang en
 ```
 
-**Without the command line:** open the [web import page](https://search-visibility.js.org/import/) or the import page from the extension popup. Add a config file together with the files it names, or choose a type for each file, to get the same report; add two `report.json` files to compare them. Files are read in your browser and are not uploaded. Pages in `targets` and `sitemap` are not audited there, so run page audits and current-URL comparisons in the CLI or MCP. AI assistants can pass the same config and file contents to the MCP `build_report` tool.
+**Without the command line:** open the [web import page](https://search-visibility.js.org/import/) or the import page from the extension popup. Choose or drop one saved `report.json` to open it, or two to compare them. A CLI `--crawl` report includes the recorded broken links, redirects and sitemap URLs not reached by the crawl. To create a report, add a config file with the files it names or choose a type for each export. Files are read in your browser and are not uploaded. Pages in `targets` and `sitemap` are not audited there, so run page audits and current-URL comparisons in the CLI or MCP. AI assistants can pass the same config and file contents to the MCP `build_report` tool.
 
 ## Platform and workflow guides
 
@@ -321,8 +343,8 @@ Run `search-visibility mcp --lang en` with Node.js 18+. The server accepts newli
 
 | Tool | Input |
 | --- | --- |
-| `audit_url` | `url` (HTTP or HTTPS), optional `expectIndexable` or `expectExcluded` |
-| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25), `expectIndexable` and `intentionallyExcluded` (URL array) |
+| `audit_url` | `url` (HTTP or HTTPS). Optional intent via `expectIndexable` or `expectExcluded`, and optional `failOn` (rule ID array) |
+| `audit_site` | `targets` (HTTP or HTTPS URL array) and/or `sitemap` (HTTP or HTTPS URL), optional `limit` (1–100, default 25), `expectIndexable` and `intentionallyExcluded` (URL array), and `failOn` (rule ID array) |
 | `build_report` | `config` (the CLI config settings) and `files` (each file named in the config, as text). Returns the same `report.json`; `targets` and `sitemap` must be HTTP(S) URLs |
 | `compare_reports` | `before` and `after`, the contents of two `report.json` files passed as objects |
 | `analyze_observations` | `observations` array, with `brand` for nonempty samples and optional `aliases`, `domains`, `ownedUrlPrefixes` and `competitors` |

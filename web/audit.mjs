@@ -1,4 +1,5 @@
 import { canonicalDeclarations, checkCanonical, parseHtml } from "../skills/seo-orchestrator/scripts/html.mjs";
+import { checkCiRules, evaluateCiGate, validateCiRules } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, sourceName, summarizeDeclarations } from "../skills/seo-orchestrator/scripts/hreflang.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
@@ -243,10 +244,11 @@ function parsePage(body, truncated) {
   };
 }
 
-export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fetchImpl = fetch } = {}) {
+export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", failOn, fetchImpl = fetch } = {}) {
   const locale = lang === "en" ? "en" : "ko";
   const goal = intent === "exclude" ? "exclude" : "index";
   return withLocale(locale, async () => {
+    const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
     const startUrl = validatePublicUrl(inputUrl);
     const pageRes = await fetchSafe(startUrl.href, { maxBytes: MAX_HTML_BYTES, fetchImpl });
     const finalUrl = new URL(pageRes.url);
@@ -521,6 +523,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
     if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
     const scoredTotal = counts.PASS + counts.WARN + counts.FAIL;
     const score = scoredTotal > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scoredTotal) * 100) : 100;
+    const ciRules = checkCiRules({ indexing, canonical, crawlers: evaluated, bodyComplete: !truncated });
 
     return {
       locale,
@@ -534,6 +537,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fet
       counts,
       score,
       items,
+      ciRules,
+      ...(selectedRules.length && { ciGate: evaluateCiGate(selectedRules, [{ target: finalUrl.href, ciRules }]) }),
       indexing: { ...indexing, ...indexingText, evidence: [...indexing.blocks.map((block) => describeBlock(block, locale)), ...(indexing.omitted ? [`… +${indexing.omitted}`] : [])] },
       robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
       // allowed가 boolean인 봇만 담는다. 규칙을 읽지 못한 봇은 이전 클라이언트가 차단으로 읽지 않게 분리한다.

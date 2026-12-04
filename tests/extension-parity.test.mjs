@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
+import { CI_RULES, evaluateCiGate } from "../extension/ci-gate.mjs";
+import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
@@ -276,13 +278,13 @@ test("index titles exist for the same verdicts in all five languages", () => {
 });
 
 // 팝업 스크립트를 최소한의 가짜 DOM과 chrome API로 실행한다.
-async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapshot = {} } = {}) {
+async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapshot = {}, fetchImpl = async () => ({ ok: false }) } = {}) {
   const element = () => ({
     innerHTML: "", textContent: "", value: "", href: "", listeners: {}, classList: { add() {}, remove() {} },
     addEventListener(type, listener) { this.listeners[type] = listener; },
   });
   const elements = new Map();
-  const page = { grid: null, inputs: [], focused: null, activeElement: null };
+  const page = { grid: null, inputs: [], ciInputs: [], focused: null, activeElement: null };
   const app = element();
   let markup = "";
   Object.defineProperty(app, "innerHTML", {
@@ -293,14 +295,19 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
       page.inputs = [...value.matchAll(/<input type="checkbox" data-bot="([^"]+)" aria-label="[^"]+"( checked)? \/>/g)].map(([, agent, checked]) => ({
         ...element(), checked: Boolean(checked), getAttribute: () => agent, focus() { page.focused = this; },
       }));
+      page.ciInputs = [...value.matchAll(/<input type="checkbox" data-ci-rule="([^"]+)"( checked)?>/g)].map(([, rule, checked]) => ({
+        ...element(), dataset: { ciRule: rule }, checked: Boolean(checked),
+        getAttribute: (name) => name === "data-ci-rule" ? rule : null,
+        focus() { page.focused = this; },
+      }));
     },
   });
   elements.set("app", app);
   const context = vm.createContext({
-    ...evaluator, CRAWLER_SCOPE_NOTES, URL, AbortSignal, setTimeout,
+    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_GATE_COPY, evaluateCiGate, renderCiGate, URL, AbortSignal, setTimeout,
     navigator: { languages },
     localStorage: { getItem: () => null, setItem() {} },
-    fetch: async () => ({ ok: false }),
+    fetch: fetchImpl,
     chrome: {
       runtime: { getManifest: () => ({ version: "1.0.0" }) },
       tabs: { query: async () => [{ id: 1, url: tabUrl }] },
@@ -309,7 +316,7 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
     document: {
       getElementById: (id) => elements.get(id) ?? elements.set(id, element()).get(id),
       querySelector: (selector) => (selector === ".bot-grid" ? page.grid : null),
-      querySelectorAll: (selector) => (selector === "[data-bot]" ? page.inputs : []),
+      querySelectorAll: (selector) => selector === "[data-bot]" ? page.inputs : selector === "[data-ci-rule]" ? page.ciInputs : [],
       get activeElement() { return page.activeElement; },
     },
   });
@@ -365,4 +372,48 @@ test("the popup banner uses the shared index titles", async () => {
   const { app, byId } = await openPopup({ snapshot: { metaTags: [{ name: "googlebot", content: "noindex" }] } });
   await byId("exclude-intent").listeners.change({ target: { checked: true } });
   assert.ok(app.innerHTML.includes(`<strong>${INDEX_TITLES.en["intended-partial"]}</strong>`));
+});
+
+test("the popup keeps the selected CI rules while showing the DOM evidence limit in every language", async () => {
+  const { app, page, byId } = await openPopup({ snapshot: { metaTags: [{ name: "robots", content: "noindex" }] } });
+  assert.deepEqual(page.ciInputs.map(input => input.dataset.ciRule), CI_RULES);
+  for (const rule of ["noindex", "missing-canonical"]) {
+    const input = page.ciInputs.find(input => input.dataset.ciRule === rule);
+    page.activeElement = input;
+    input.checked = true;
+    input.listeners.change();
+    assert.equal(page.focused.dataset.ciRule, rule);
+  }
+  for (const lang of SUPPORTED_LANGS) {
+    await byId("lang-select").listeners.change({ target: { value: lang } });
+    const copy = CI_GATE_COPY[lang];
+    assert.ok(app.innerHTML.includes(copy.title), lang);
+    assert.ok(app.innerHTML.includes(copy.status.fail), lang);
+    assert.ok(app.innerHTML.includes(copy.status.unverified), lang);
+    assert.ok(app.innerHTML.includes(copy.prompt), lang);
+    assert.match(app.innerHTML, /--fail-on noindex,missing-canonical/);
+  }
+});
+
+test("the popup uses Worker header evidence for a selected URL and re-evaluates after switching to the tab", async () => {
+  const selected = `${origin}/selected`;
+  const report = await runWebAudit(selected, {
+    lang: "en",
+    fetchImpl: async requested => requested === selected
+      ? new Response("<title>Selected page</title>", { headers: { "x-robots-tag": "noindex" } })
+      : new Response(null, { status: 404 }),
+  });
+  const { app, page, byId } = await openPopup({
+    snapshot: { selectedText: selected },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
+      ? new Response(JSON.stringify(report))
+      : new Response(null, { status: 404 }),
+  });
+  const input = page.ciInputs.find(row => row.dataset.ciRule === "noindex");
+  input.checked = true;
+  input.listeners.change();
+  assert.match(app.innerHTML, /<code>noindex<\/code> · Fail/);
+  await byId("toggle-mode-btn").listeners.click();
+  assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified/);
+  assert.match(app.innerHTML, /data-ci-rule="noindex" checked/);
 });
