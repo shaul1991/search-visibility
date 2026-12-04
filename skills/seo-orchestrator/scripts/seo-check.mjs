@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { t, currentLocale, withLocale } from "./locale.mjs";
-import { checkCiRules, scoreCiPages } from "./ci-gate.mjs";
+import { CI_RULES, checkCiRules, scoreCiPages } from "./ci-gate.mjs";
+import { auditHelpMap, findingHelpKey } from "./audit-help.mjs";
 // seo-check: 단일 페이지의 검색·공유 마크업 점검 (Google, 네이버, Open Graph, X, JSON-LD).
 // 의존성 없음. Node 18+.
 //   node scripts/seo-check.mjs <URL | HTML 파일> [--json] [--expect-indexable]
@@ -239,6 +240,13 @@ export function addHreflangFindings(findings, add) {
   }
 }
 
+export function attachPageCheckHelp(page) {
+  for (const finding of page.results) finding.checkId ??= findingHelpKey(finding);
+  const groups = ["ci-score", ...CI_RULES];
+  if (page.robots) groups.push("robots-txt", ...new Set(CRAWLERS.map(({ role }) => `crawler-${role}`)));
+  page.checkHelp = auditHelpMap([...page.results, ...groups.map(checkId => ({ checkId }))], currentLocale());
+}
+
 // 500 KiB를 넘는 부분은 readRobots가 잘라 내므로, 큰 파일도 실패하지 않게 페이지 한도와 별도로 넉넉히 받는다.
 const ROBOTS_FETCH_BYTES = 16 * 1024 * 1024;
 
@@ -417,10 +425,11 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     addHreflangFindings(findings, add);
     trimHreflang(result.hreflang);
   }
+  if (!deferHreflang) attachPageCheckHelp(result);
   return result;
 }
 
-function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess }) {
+function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess, checkHelp }) {
   const icon = { FAIL: "❌", WARN: "⚠️", INFO: "ℹ️" };
   const order = { FAIL: 0, WARN: 1, INFO: 2 };
   const grouped = new Map();
@@ -430,6 +439,7 @@ function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess }
     if (g) g.n++; else grouped.set(key, { ...r, n: 1 });
   }
   const rows = [...grouped.values()].sort((a, b) => order[a.level] - order[b.level]);
+  const helpKeys = [...new Set(rows.map(({ checkId }) => checkId))].filter(key => checkHelp?.[key]);
   const count = (l) => results.filter((r) => r.level === l).length;
   return [
     `## seo-check: ${target}`,
@@ -442,9 +452,13 @@ function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess }
       "",
     ] : []),
     ...(robots?.scopeNote ? [robots.scopeNote, ""] : []),
-    t("| 상태 | 채널 | 항목 | 내용 | Skill |", "| Status | Channel | Check | Details | Skill |"),
-    "| --- | --- | --- | --- | --- |",
-    ...rows.map((r) => `| ${icon[r.level]} | ${r.channel} | ${r.item}${r.n > 1 ? ` ×${r.n}` : ""} | ${String(r.detail).replace(/\|/g, "\\|")} | ${r.skill} |`),
+    t("| 상태 | 채널 | 항목 | 내용 | Skill | 도움말 키 |", "| Status | Channel | Check | Details | Skill | Help key |"),
+    "| --- | --- | --- | --- | --- | --- |",
+    ...rows.map((r) => `| ${icon[r.level]} | ${r.channel} | ${r.item}${r.n > 1 ? ` ×${r.n}` : ""} | ${String(r.detail).replace(/\|/g, "\\|")} | ${r.skill} | \`${r.checkId}\` |`),
+    ...(helpKeys.length ? [
+      "", t("### 항목별 도움말", "### Check help"),
+      ...helpKeys.map(key => `- \`${key}\` · ${checkHelp[key].text}`),
+    ] : []),
     "",
     t("단일 페이지 점검 결과입니다. 색인·순위·렌더링 결과는 Search Console·서치어드바이저 URL 검사로 확인하세요.", "This audit covers one page. Use URL inspection in Search Console or Naver Search Advisor to verify indexing, ranking and rendering."),
   ].join("\n");
@@ -487,7 +501,7 @@ async function main() {
       if (scope) report.crawl = scope.report;
       const markdown = () => [
         ...(!scope || scope.seedPage ? [toMarkdown(report)] : []),
-        ...(scope ? crawlLines(scope.report) : []),
+        ...(scope ? crawlLines(scope.report, { help: true }) : []),
       ].join("\n");
       console.log(values.json ? JSON.stringify(report, null, 2) : markdown());
       if ((scope?.report.startStatus ?? 0) >= 400 || scope?.report.brokenLinks.length || report.results.some(finding => finding.level === "FAIL")) return 1;

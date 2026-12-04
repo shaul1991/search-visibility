@@ -123,6 +123,7 @@ test("URL audits accept an intentional exclusion and read X-Robots-Tag", async (
   const { origin } = await startHttpFixture(t, (requested) => {
     if (requested.pathname === "/robots.txt") return { body: "User-agent: *\nAllow: /\n" };
     if (requested.pathname === "/cover") return { body: Buffer.alloc(5200) };
+    if (requested.pathname !== "/private" && requested.pathname !== "/public") return { status: 404 };
     // 외부 이미지 요청 없이 시험한다.
     return { headers: { "content-type": "text/html", "x-robots-tag": "noindex" }, body: good.replace("https://example.com/og/sample-2026.jpg", `${requested.origin}/cover`) };
   });

@@ -1,10 +1,11 @@
 import { canonicalDeclarations, checkCanonical, parseHtml } from "../skills/seo-orchestrator/scripts/html.mjs";
+import { auditHelpMap, findingHelpKey } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
 import { generateGeoAssets, pageEvidenceFromHtml } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, sourceName, summarizeDeclarations } from "../skills/seo-orchestrator/scripts/hreflang.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
-import { llmsHttpFinding } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { llmsContentFinding, llmsHttpFinding } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { currentLocale, t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { describePageAccess, pageAccessIssue } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import {
@@ -121,7 +122,7 @@ async function readTextLimited(response, maxBytes) {
   return { text, bytes: total, truncated };
 }
 
-async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch, skipErrorBody = false } = {}) {
+async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch, skipErrorBody = false, shouldReadBody } = {}) {
   let current = validatePublicUrl(urlString);
   const chain = [];
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -152,7 +153,8 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
       const headers = {};
       for (const [k, v] of res.headers.entries()) headers[k.toLowerCase()] = v;
       const metadata = { url: current.href, status: res.status, headers, chain };
-      if (skipErrorBody && pageAccessIssue({ httpStatus: res.status, cfMitigated: headers["cf-mitigated"] })) {
+      if ((skipErrorBody && pageAccessIssue({ httpStatus: res.status, cfMitigated: headers["cf-mitigated"] })) ||
+        shouldReadBody?.(metadata) === false) {
         res.body?.cancel().catch(() => {});
         return { ...metadata, body: "", bytes: 0, truncated: false };
       }
@@ -180,36 +182,29 @@ async function fetchRobots(origin, fetchImpl, pageAccess) {
 
 function inspectLlms(path, response) {
   const file = { path, status: response?.status ?? null, redirected: (response?.chain.length ?? 0) > 1 };
-  const finding = llmsHttpFinding(file, currentLocale());
-  if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail };
-  const ct = (response.headers["content-type"] || "").toLowerCase();
-  const looksHtml = /text\/html/i.test(ct) || /^\s*<!doctype\s+html|^\s*<html/i.test(response.body);
-  if (looksHtml) {
-    return {
-      ...file,
-      present: false,
-      level: "WARN",
-      detail: t("HTTP 200이지만 Markdown 대신 HTML 페이지를 반환합니다", "Returned HTML instead of Markdown/text"),
-    };
-  }
+  const locale = currentLocale();
+  const contentType = response?.headers["content-type"]?.toLowerCase() ?? "";
+  const finding = llmsHttpFinding(file, locale) ?? llmsContentFinding({ ...file, contentType, body: response.body,
+    cfMitigated: response.headers["cf-mitigated"] }, locale);
+  if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail, ...(finding.reason && { reason: finding.reason }) };
   const hasHeading = /^#\s+\S+/m.test(response.body);
   const linkCount = (response.body.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) || []).length;
   return {
     ...file,
     present: true,
     bytes: response.bytes,
-    contentType: ct || "text/plain",
+    contentType: contentType || "text/plain",
     hasHeading,
     linkCount,
     level: hasHeading ? "PASS" : "WARN",
     detail: hasHeading
       ? t(
-          `HTTP 200 · ${response.bytes} B · Markdown 제목 확인 · 링크 ${linkCount}개`,
-          `HTTP 200 · ${response.bytes} B · Markdown heading found · ${linkCount} links`
+          `HTTP ${file.status} · ${response.bytes} B · Markdown 제목 확인 · 링크 ${linkCount}개`,
+          `HTTP ${file.status} · ${response.bytes} B · Markdown heading found · ${linkCount} links`
         )
       : t(
-          `HTTP 200 · ${response.bytes} B · 최상위 # 제목이 없습니다`,
-          `HTTP 200 · ${response.bytes} B · Missing top-level # heading`
+          `HTTP ${file.status} · ${response.bytes} B · 최상위 # 제목이 없습니다`,
+          `HTTP ${file.status} · ${response.bytes} B · Missing top-level # heading`
         ),
   };
 }
@@ -283,6 +278,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
 
     const fetchLlms = path => fetchSafe(`${origin}${path}`, {
       maxBytes: MAX_TEXT_BYTES, fetchImpl, skipErrorBody: true,
+      shouldReadBody: ({ status, headers }) => !llmsContentFinding({ status, contentType: headers["content-type"] }, locale),
     }).catch(() => null);
     const [robots, llmsRes, llmsFullRes] = await Promise.all([
       fetchRobots(origin, fetchImpl, pageAccess),
@@ -292,7 +288,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
 
     const items = [];
     const pushItem = (category, level, label, detail) => {
-      items.push({ category, level, label, detail });
+      const item = { category, level, label, detail };
+      items.push({ ...item, checkId: findingHelpKey(item) });
     };
     const llms = [inspectLlms("/llms.txt", llmsRes), inspectLlms("/llms-full.txt", llmsFullRes)];
     const pushLlmsFindings = () => {
@@ -368,6 +365,10 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
         counts,
         score,
         items,
+        checkHelp: auditHelpMap([...items, ...[
+          "checklist-score", "http-status", "ci-score", "ci-gate", "ci-severity", "pass", "warn", "fail", "info", "unverified",
+          ...Object.keys(ciRules), ...new Set(evaluated.map(bot => `crawler-${bot.role}`)),
+        ].map(checkId => ({ checkId }))], locale),
         ciRules,
         ciScore,
         ...(rendering && { renderingEvidence: rendering }),

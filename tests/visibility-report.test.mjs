@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { renderReport, renderSavedReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
+import { auditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
+import { html, renderReport, renderSavedReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { analyzeObservations } from "../skills/seo-orchestrator/scripts/observations.mjs";
 
 function emptyReport() {
@@ -11,6 +12,26 @@ function emptyReport() {
     ai: { sampleSize: 0, mentions: 0, citations: 0, mentionRate: null, citationRate: null, byEngine: [], records: [] },
   };
 }
+
+test("offline rendering explains known and unfamiliar findings from a saved report", () => {
+  const report = emptyReport();
+  report.site.pages = [{
+    target: "legacy.html", results: [
+      { level: "WARN", channel: "General", item: "<title>", detail: "Generic title", skill: "google-search" },
+      { level: "INFO", channel: "Custom", item: "Custom <mark>", detail: "Observation" },
+    ],
+  }];
+  const original = JSON.stringify(report);
+  for (const lang of ["ko", "en"]) {
+    const output = renderSavedReport(report, lang);
+    assert.ok(output.includes(html(auditHelp("title", lang).text)));
+    assert.ok(output.includes(html(auditHelp("general", lang).text)));
+    assert.match(output, /<details[^>]*>[\s\S]*?<summary>/);
+    assert.match(output, /Custom &lt;mark&gt;/);
+    assert.doesNotMatch(output, /Custom <mark>/);
+  }
+  assert.equal(JSON.stringify(report), original);
+});
 
 test("empty report is offline HTML, showing unobserved AI metrics separately from site coverage", () => {
   const html = renderReport(emptyReport());

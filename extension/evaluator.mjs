@@ -1,4 +1,5 @@
 import { canonicalDeclarations, describeCanonical, evaluateCanonical } from "./canonical.mjs";
+import { findingHelpKey } from "./audit-help.mjs";
 import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "./ci-gate.mjs";
 import { generateGeoAssets, pageEvidenceFromHtml } from "./generate-assets.mjs";
 import { ROADMAP_COPY } from "./roadmap-copy.mjs";
@@ -6,7 +7,7 @@ import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
-import { llmsHttpFinding, llmsPromptLine, localizeLlmsItems } from "./llms-status.mjs";
+import { llmsContentFinding, llmsHttpFinding, llmsPromptLines, localizeLlmsItems } from "./llms-status.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
 import { describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
@@ -86,14 +87,11 @@ export const INDEX_TITLES = {
 
 function inspectLlms(path, res, lang) {
   const file = { path, status: res?.status || null, redirected: Boolean(res?.redirected) };
-  const finding = llmsHttpFinding(file, lang);
-  if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail };
+  const finding = llmsHttpFinding(file, lang) ?? llmsContentFinding({ ...file, contentType: res.contentType, body: res.body,
+    cfMitigated: res.cfMitigated, errorKind: res.errorKind }, lang);
+  if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail, ...(finding.reason && { reason: finding.reason }) };
   const isKo = lang === "ko";
-  const ct = String(res.contentType || "").toLowerCase();
   const body = String(res.body || "");
-  if (/text\/html/i.test(ct) || /^\s*<!doctype\s+html|^\s*<html/i.test(body)) {
-    return { ...file, present: false, level: "WARN", detail: isKo ? "Markdown 대신 HTML 페이지를 반환합니다" : "Returned HTML instead of Markdown/text" };
-  }
   const hasHeading = /^#\s+\S+/m.test(body);
   const linkCount = (body.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) || []).length;
   return {
@@ -101,8 +99,8 @@ function inspectLlms(path, res, lang) {
     present: true,
     level: hasHeading ? "PASS" : "WARN",
     detail: hasHeading
-      ? (isKo ? `HTTP 200 · Markdown 제목 확인 · 링크 ${linkCount}개` : `HTTP 200 · Markdown heading · ${linkCount} links`)
-      : (isKo ? "HTTP 200 · 최상위 # 제목 없음" : "HTTP 200 · Missing top-level # heading"),
+      ? (isKo ? `HTTP ${file.status} · Markdown 제목 확인 · 링크 ${linkCount}개` : `HTTP ${file.status} · Markdown heading · ${linkCount} links`)
+      : (isKo ? `HTTP ${file.status} · 최상위 # 제목 없음` : `HTTP ${file.status} · Missing top-level # heading`),
   };
 }
 
@@ -319,7 +317,9 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   const pageAccess = pageAccessIssue({ challengeDom: snapshot.challengeDom });
   const urlObj = new URL(snapshot.url);
   const items = [];
-  const push = (category, level, label, detail) => items.push({ category, level, label, detail });
+  const push = (category, level, label, detail, checkId = findingHelpKey({ category, label })) => {
+    items.push({ category, level, label, detail, checkId });
+  };
 
   // Access
   const isLocal = !isPublicHttpUrl(snapshot.url);
@@ -332,7 +332,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   }
   if (pageAccess) {
     const accessCopy = PAGE_ACCESS_COPY[lang] ?? PAGE_ACCESS_COPY.en;
-    push("access", "WARN", accessCopy.scoreUnavailable, describePageAccess(pageAccess, lang));
+    push("access", "WARN", accessCopy.scoreUnavailable, describePageAccess(pageAccess, lang), "access");
   }
 
   const response = snapshot.robots ?? {};
@@ -463,7 +463,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
   const blockedBots = blockedCrawlers(report.crawlerMatrix ?? [], REVIEW_ROLES).agents;
-  const llmsHint = llmsPromptLine(llms, lang);
+  const llmsHints = llmsPromptLines(llms, lang);
 
   const P = {
     en: {
@@ -583,7 +583,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
     lines.push(t.clean, "");
   }
   if (blockedBots.length && !hasChanges) lines.push(t.bots + blockedBots.join(", "));
-  if (llmsHint) lines.push(llmsHint);
+  lines.push(...llmsHints);
   if (ciGate?.rules.length) {
     const ci = CI_GATE_COPY[lang] || CI_GATE_COPY.en;
     lines.push(ci.prompt, ...ciGate.checks.map(({ rule, status, values }) =>

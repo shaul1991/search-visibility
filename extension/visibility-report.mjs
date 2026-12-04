@@ -2,11 +2,12 @@ import { referralMetric } from "./ai-referrals.mjs";
 import { crawlLines } from "./crawl-report.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
 import { html, number, rateText, sourceLink } from "./report-html.mjs";
+import { findingHelpKey, renderAuditHelp } from "./audit-help.mjs";
 import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sourceLinks } from "./report-sources.mjs";
 import { rowsOutsidePeriod } from "./scope.mjs";
 import { describeBlock, describeIndexing, indexingStatus } from "./index-status.mjs";
 import { describePageAccess, pageAccessIssue } from "./page-access.mjs";
-import { describeRobotsDecision, describeRobotsFetch, evaluateRobots, readRobots } from "./robots.mjs";
+import { CRAWLERS, describeRobotsDecision, describeRobotsFetch, evaluateRobots, readRobots } from "./robots.mjs";
 import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { CI_RULES } from "./ci-gate.mjs";
 import { renderCrawlerLogSections } from "./crawler-logs.mjs";
@@ -38,6 +39,9 @@ const styles = `
   details { margin: .55rem 0; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: .55rem; background: #fff; }
   summary { cursor: pointer; font-weight: 600; }
   summary small { font-size: .85rem; font-weight: 400; color: var(--muted); }
+  details.audit-help { margin: .25rem 0; padding: .15rem 0; border: 0; background: transparent; font-size: .86rem; font-weight: 400; color: var(--muted); }
+  .audit-help > summary { display: inline-grid; place-items: center; width: 1.3rem; height: 1.3rem; border: 1px solid var(--line); border-radius: 50%; cursor: help; font-weight: 600; }
+  .audit-help > summary::-webkit-details-marker { display: none; }
   a { color: var(--accent); text-underline-offset: .2em; }
   :focus-visible { outline: 3px solid #0c7154; outline-offset: 3px; }
   ul { margin: .45rem 0; padding-inline-start: 1.4rem; }
@@ -85,6 +89,8 @@ const styles = `
 `;
 
 const priorities = new Map([["FAIL", 0], ["WARN", 1], ["INFO", 2], ["PASS", 3]]);
+const help = (key, label) => renderAuditHelp(key, currentLocale(), html, label);
+const crawlerRoles = new Map(CRAWLERS.map(({ agent, role }) => [agent, role]));
 
 function actionFor({ level, item, skill }) {
   if (level !== "FAIL" && level !== "WARN") return "";
@@ -104,7 +110,7 @@ function actionFor({ level, item, skill }) {
   if (item === "robots meta" || /^x-robots-tag/i.test(item)) {
     return t("검색 노출이 필요한 페이지라면 최종 응답의 meta 및 HTTP 헤더에서 의도하지 않은 색인 제한을 제거하세요.", "If the page should appear in search, remove unintended indexing restrictions from the final response’s meta tags and HTTP headers.");
   }
-  if (/robots\.txt/i.test(item) || skill === "ai-crawlers") {
+  if (/robots\.txt/i.test(item) || (skill === "ai-crawlers" && item !== "/llms.txt" && item !== "/llms-full.txt")) {
     return t("최종 URL의 robots.txt 규칙과 크롤러별 지시를 확인해 의도한 접근·인용 정책과 일치시키세요.", "Check robots.txt and crawler-specific directives for the final URL against your intended access and citation policy.");
   }
   if (skill === "structured-data") {
@@ -125,7 +131,7 @@ function severityCounts(pages) {
 
 function severityBadges(totals) {
   return `<ul class="severity" aria-label="${t("심각도별 진단 건수", "Checks by severity")}">${[...totals].map(([level, count]) =>
-    `<li><span class="tag ${level.toLowerCase()}">${level} ${number(count)}</span></li>`).join("")}</ul>`;
+    `<li><span class="tag ${level.toLowerCase()}">${level} ${number(count)}</span>${help(level.toLowerCase(), level)}</li>`).join("")}</ul>`;
 }
 
 const interactions = `(() => {
@@ -201,7 +207,7 @@ function findingsList(results) {
     const action = actionFor(entry);
     return `<li data-level="${html(entry.level)}" data-channel="${html(entry.channel)}"><span class="tag${tone}">${html(entry.level)}</span>
       <strong>${html(entry.item)}</strong> <span class="muted">${html(entry.channel)}</span>
-      <p>${html(entry.detail)}</p>${action ? `<p class="action"><strong>${t("조치", "Action")}</strong> · ${action}</p>` : ""}${entry.skill ? `<small>${t("관련 스킬", "Related skill")} <code>${html(entry.skill)}</code></small>` : ""}</li>`;
+      <p>${html(entry.detail)}</p>${action ? `<p class="action"><strong>${t("조치", "Action")}</strong> · ${action}</p>` : ""}${help(findingHelpKey(entry), entry.item)}${entry.skill ? `<small>${t("관련 스킬", "Related skill")} <code>${html(entry.skill)}</code></small>` : ""}</li>`;
   }).join("")}</ul>`;
 }
 
@@ -212,8 +218,11 @@ function crawlerDetails(robots) {
     "user-request": t("사용자 요청", "User request"), grounding: t("답변 근거", "Grounding"),
   };
   const fetched = robots.fetch ? `<p>${html(describeRobotsFetch(robots, currentLocale()))} · ${t("검사 경로", "Inspected path")} <code>${html(robots.path)}</code></p>` : "";
-  const list = (title, rows, note) => (rows?.length ? `<details><summary>${title}</summary>${fetched}${note ? `<p>${html(note)}</p>` : ""}
-    <ul>${rows.map((row) => `<li><code>${html(row.agent)}</code> · ${html(purposes[row.purpose])} · ${html(describeRobotsDecision(row, currentLocale()))}</li>`).join("")}</ul></details>` : "");
+  const list = (title, rows, note) => (rows?.length ? `<details><summary>${title}</summary>${fetched}${help("robots-txt")}${note ? `<p>${html(note)}</p>` : ""}
+    <ul>${rows.map((row) => {
+      const role = crawlerRoles.get(row.agent);
+      return `<li><code>${html(row.agent)}</code> · ${html(purposes[row.purpose])} · ${html(describeRobotsDecision(row, currentLocale()))}${help(role ? `crawler-${role}` : "robots-txt", row.agent)}</li>`;
+    }).join("")}</ul></details>` : "");
   return list(t("AI 크롤러의 robots.txt 규칙", "AI crawler rules in robots.txt"), robots.crawlers, robots.scopeNote) +
     list(t("검색·미리보기 크롤러의 robots.txt 규칙", "Search and preview crawler rules in robots.txt"), robots.otherCrawlers);
 }
@@ -233,7 +242,7 @@ function indexingAlerts(pages) {
   if (!alerts.length) return "";
   return alerts.map((page) => {
     if (page.pageAccess && (page.pageAccess.reason !== "page-http-error" || !page.indexing)) {
-      return `<div class="index-alert"><p><strong>${html(describePageAccess(page.pageAccess, currentLocale()))}</strong></p><p>${html(page.target)}</p></div>`;
+      return `<div class="index-alert"><p><strong>${html(describePageAccess(page.pageAccess, currentLocale()))}</strong></p><p>${html(page.target)}</p>${help("access")}</div>`;
     }
     const { title, note } = describeIndexing(page.indexing, currentLocale());
     const { verdict, crawlBlocked } = page.indexing;
@@ -241,7 +250,7 @@ function indexingAlerts(pages) {
     const tone = verdict === "unintended-block" ? " fail" : calm ? "" : " warn";
     return `<div class="index-alert${tone}"><p><strong>${html(title)}</strong></p><p>${html(page.target)}</p>
       ${page.indexing.blocks.length ? `<ul>${page.indexing.blocks.map((block) => `<li>${html(describeBlock(block, currentLocale()))}</li>`).join("")}${page.indexing.omitted ? `<li>… +${html(page.indexing.omitted)}</li>` : ""}</ul>` : ""}
-      <p class="muted">${html(note)}</p></div>`;
+      <p class="muted">${html(note)}</p>${help(page.pageAccess ? "access" : "noindex")}</div>`;
   }).join("");
 }
 
@@ -263,6 +272,7 @@ function llmsSection(pages) {
   if (!files.length) return "";
   return `<section aria-labelledby="llms"><h3 id="llms">${t("llms.txt 진단", "llms.txt diagnostics")}</h3>
     ${files.map(file => `<details open><summary>${html(file.url)} · ${file.status == null ? t("응답 없음", "No response") : `HTTP ${html(file.status)}`}</summary>
+      ${help(findingHelpKey({ item: file.path ?? (file.url?.endsWith("/llms-full.txt") ? "/llms-full.txt" : "/llms.txt") }), file.path ?? file.url)}
       <p>${html(file.contentType ?? t("Content-Type 없음", "No Content-Type"))}${file.bytes == null ? "" : ` · ${number(file.bytes)} B`}</p>
       <ul>${file.findings.map(finding => `<li>${html(finding.level)} · ${html(finding.detail)}</li>`).join("")}</ul>
       ${file.samples.length ? `<p>${t("내부 링크 표본", "Internal link sample")} (${number(file.samples.length)}/${number(file.internalLinkCount)})</p>
@@ -296,7 +306,7 @@ function crawlTree(topology) {
 function crawlReadiness(rows) {
   const copy = CI_GATE_COPY[currentLocale()];
   return `<div class="scroll"><table class="readiness"><caption>${t("관측한 페이지별 AI 검색 준비 신호", "Observed AI search readiness by page")}</caption>
-    <thead><tr><th scope="col">${t("페이지", "Page")}</th>${CI_RULES.map(rule => `<th scope="col">${html(copy.rules[rule])}</th>`).join("")}</tr></thead>
+    <thead><tr><th scope="col">${t("페이지", "Page")}</th>${CI_RULES.map(rule => `<th scope="col">${html(copy.rules[rule])}${help(rule, copy.rules[rule])}</th>`).join("")}</tr></thead>
     <tbody>${rows.slice(0, 100).map(({ url, checks }) => `<tr><th scope="row">${html(url)}</th>${CI_RULES.map(rule => {
       const lookup = copy.status;
       const verdict = checks?.[rule];
@@ -308,11 +318,12 @@ function crawlReadiness(rows) {
 
 function crawlSection(report) {
   return `<section aria-labelledby="crawl"><h3 id="crawl">${t("내부 링크 크롤링", "Internal link crawl")}</h3>
+      ${help("crawl-coverage", t("크롤 범위", "Crawl coverage"))}${help("crawl-links", t("깨진 링크와 리다이렉트", "Broken links and redirects"))}
       <ul>${crawlLines(report).map(line => `<li>${html(line)}</li>`).join("")}</ul>
       ${report.topology?.length ? `<h4>${t("처음 발견한 내부 링크 경로", "Internal link discovery tree")}</h4>
-        <p class="note">${t("각 URL을 처음 발견한 페이지를 표시합니다.", "Each URL is grouped under the page where the crawler first found it.")}</p>${crawlTree(report.topology)}` : ""}
+        <p class="note">${t("각 URL을 처음 발견한 페이지를 표시합니다.", "Each URL is grouped under the page where the crawler first found it.")}</p>${help("crawl-discovery")}${crawlTree(report.topology)}` : ""}
       ${report.readiness?.length ? `<p class="note">${t("준비 신호는 정상 HTML 응답에서 직접 관측한 URL에 대해 표시합니다.",
-        "Readiness signals are shown for URLs whose successful HTML responses were observed.")}</p>${crawlReadiness(report.readiness)}` : ""}</section>`;
+        "Readiness signals are shown for URLs whose successful HTML responses were observed.")}</p>${help("crawl-readiness")}${crawlReadiness(report.readiness)}` : ""}</section>`;
 }
 
 function siteSection(site) {
@@ -334,7 +345,7 @@ function siteSection(site) {
   return `<section aria-labelledby="pages"><h2 id="pages">${t("페이지별 기술 진단", "Technical checks by page")}</h2>
     ${notices.length ? `<div class="notice"><strong>${t("점검 범위 안내", "Audit scope")}</strong><ul>${notices.map((s) => `<li>${html(s)}</li>`).join("")}</ul></div>` : ""}
     ${site.truncated ? `<p class="note">${t("수집 상한에 도달해 일부 대상만 점검했습니다.", "The collection limit was reached. Only some targets were audited.")}</p>` : ""}
-    ${discoveryErrors.length ? `<details><summary>${currentLocale() === "en" ? `Sitemap collection errors: ${number(discoveryErrors.length)}` : `사이트맵 수집 오류 ${discoveryErrors.length}건`}</summary>
+    ${discoveryErrors.length ? `<details><summary>${currentLocale() === "en" ? `Sitemap collection errors: ${number(discoveryErrors.length)}` : `사이트맵 수집 오류 ${discoveryErrors.length}건`}</summary>${help("crawl-discovery")}
       <ul>${discoveryErrors.map((entry) => `<li>${html(entry.target)} · ${html(entry.error)}</li>`).join("")}</ul></details>` : ""}
     ${site.crawl ? crawlSection(site.crawl) : ""}
     ${llmsSection(site.pages)}
@@ -463,6 +474,7 @@ function competitionSection(competition) {
       Number.isSafeInteger(row.citations) && row.citations >= 0)
     ? competition.brands.reduce((sum, row) => sum + row.citations, 0) : 0;
   return `<section aria-labelledby="competition"><h2 id="competition">${t("경쟁사 가시성", "Competitive visibility")}</h2>
+    ${help("ai-competition")}
     <p>${t("SoV는 설정한 전체 브랜드의 언급 건수 중 해당 브랜드의 비중입니다.", "SoV is each brand’s share of mentions across all configured brands.")}</p>
     <table><caption>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</caption>
     <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("언급률", "Mention rate")}</th><th scope="col">${t("인용률", "Citation rate")}</th><th scope="col">SoV</th>
@@ -478,9 +490,10 @@ function competitionSection(competition) {
 
 function observationSection(ai, probe = ai.probe) {
   if (!ai.sampleSize) {
-    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2><p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p>${probeSummary(probe)}${failureList(ai.failures)}</section>`;
+    return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2>${help("ai-observations")}<p>${t("기록한 답변이 없습니다. 관측한 질문·답변과 인용 URL을 추가하면 엔진별 결과를 볼 수 있습니다.", "No answers were recorded. Add observed questions, answers and citation URLs to see results by engine.")}</p>${probeSummary(probe)}${failureList(ai.failures)}</section>`;
   }
   return `<section aria-labelledby="answers"><h2 id="answers">${t("AI 답변 관측", "AI answer observations")}</h2>
+    ${help("ai-observations")}
     <p>${currentLocale() === "en" ? `Brand mentions and owned-source citations are counted across ${number(ai.sampleSize)} supplied answers.` : `입력한 답변 ${html(ai.sampleSize)}개를 기준으로 브랜드 언급과 소유 출처 인용을 집계합니다.`}</p>
     ${ai.mentionInterval ? `<p>${confidenceBadge(ai)} ${t("Wilson 95% 신뢰구간은 독립 표본을 가정합니다. 표본 신뢰도는 답변 수로만 정합니다(30개 미만 낮음, 30–99개 보통, 100개 이상 높음). 질문 선택이나 반복 응답에 따른 편향은 반영하지 않습니다.", "Wilson 95% intervals assume independent samples. Sample confidence uses answer count alone (under 30 low, 30–99 medium, 100+ high). Prompt selection bias and repeated answers can affect coverage.")}</p>` : ""}
     ${ai.citationRate == null ? `<p class="notice">${t("인용을 집계할 도메인이나 계정 URL 경로가 지정되지 않았습니다.", "Specify domains or account URL prefixes to measure owned citations.")}</p>` : ""}
@@ -492,7 +505,7 @@ function observationSection(ai, probe = ai.probe) {
 }
 
 function searchSection(performance) {
-  const heading = `<h2 id="search">${t("Google 검색 실적", "Google Search performance")}</h2>`;
+  const heading = `<h2 id="search">${t("Google 검색 실적", "Google Search performance")}</h2>${help("search-performance")}`;
   if (!performance || !performance.rowCount) {
     const message = performance ? t("가져온 CSV에 집계할 행이 없습니다.", "The imported CSV has no rows.") : t("Search Console 실적 CSV를 추가하면 노출과 클릭을 확인할 수 있습니다.", "Add a Search Console performance CSV to see impressions and clicks.");
     return `<section aria-labelledby="search">${heading}<p>${message}</p></section>`;
@@ -535,6 +548,7 @@ function referralSection(referrals, ai) {
   const isLog = metrics.includes("requests");
   const landingLabel = isLog ? t("유입 요청 경로", "Referral request paths") : t("랜딩 페이지", "Landing pages");
   return `<section aria-labelledby="referrals"><h2 id="referrals">${t("AI 답변 인용과 실제 유입", "AI answer citations and referral traffic")}</h2>
+    ${help("ai-referrals")}
     <p>${t("같은 이름의 엔진별로 관측한 인용과 유입을 나란히 표시합니다. 개별 답변과 방문의 인과관계는 확인할 수 없습니다.",
       "Observed citations and traffic are shown together for matching engine names. These data cannot attribute individual visits to specific answers.")}</p>
     ${isLog ? `<p>${t("로그는 유입 요청 건수를 집계합니다. 세션과 페이지뷰는 측정할 수 없습니다.",
@@ -608,16 +622,17 @@ function ciGateSection(gate) {
   if (!gate) return "";
   const copy = CI_GATE_COPY[currentLocale()];
   return `<section aria-labelledby="ci-gate"><h2 id="ci-gate">${copy.title}</h2>
+    ${help("ci-gate")}
     <p><strong>${html(copy.status[gate.status])}</strong>${gate.reason ? ` · <code>${html(gate.reason)}</code>` : ""}</p>
     ${gate.scoreStatus ? `<p>${t("CI 규칙 점수", "CI rule score")} · ${Number.isFinite(gate.score?.value) ? number(gate.score.value) : t("미확인", "Unverified")} /
-      ${t("기준", "Minimum")} ${html(gate.minScore)} · ${html(copy.status[gate.scoreStatus])}</p>` : ""}
-    ${gate.severity ? `<p>${t("실패 처리 기준", "Failing severity")} · ${gate.severity === "warning" ? "WARN" : "FAIL"}</p>` : ""}
+      ${t("기준", "Minimum")} ${html(gate.minScore)} · ${html(copy.status[gate.scoreStatus])}</p>${help("ci-score")}` : ""}
+    ${gate.severity ? `<p>${t("실패 처리 기준", "Failing severity")} · ${gate.severity === "warning" ? "WARN" : "FAIL"}</p>${help("ci-severity")}` : ""}
     ${gate.findings?.length ? `<ul>${gate.findings.map(finding => `<li><span class="tag ${finding.level === "WARN" ? "warn" : "fail"}">${finding.level === "WARN" ? "WARN" : "FAIL"}</span>
-      ${html(finding.target)} · ${html(finding.item)} · ${html(finding.detail)}</li>`).join("")}</ul>` : ""}
+      ${html(finding.target)} · ${html(finding.item)} · ${html(finding.detail)}${help(findingHelpKey(finding), finding.item)}</li>`).join("")}</ul>` : ""}
     ${gate.rules.length ? `<p>${gate.rules.map(rule => `<code>${html(rule)}</code>`).join(", ")}</p>` : ""}
     ${gate.status === "unverified" ? `<p>${copy.unverified}</p>` : ""}
     ${gate.checks.length ? `<ul>${gate.checks.map(({ rule, target, status, reason, values }) =>
-      `<li><code>${html(rule)}</code> · ${html(target)} · ${html(copy.status[status])} · <code>${html(reason)}</code>${values.length ? ` · ${html(values.join(", "))}` : ""}</li>`).join("")}</ul>` : ""}
+      `<li><code>${html(rule)}</code> · ${html(target)} · ${html(copy.status[status])} · <code>${html(reason)}</code>${values.length ? ` · ${html(values.join(", "))}` : ""}${help(rule, copy.rules[rule] ?? rule)}</li>`).join("")}</ul>` : ""}
     </section>`;
 }
 
@@ -625,6 +640,7 @@ function geoAssetsSection(result) {
   if (!result) return "";
   const limit = 24000;
   return `<section aria-labelledby="geo-assets"><h2 id="geo-assets">${t("검색 가시성 파일 초안", "Search visibility file drafts")}</h2>
+    ${help("draft-assets")}
     <p>${t("적용 전에 초안과 기존 정책을 확인하세요.", "Review the drafts and your existing policies before applying changes.")}</p>
     ${result.assets.map(({ path, content, url }) => `<details><summary><code>${html(path)}</code></summary>
       ${url ? `<p>${sourceLink(url)}</p>` : ""}<pre>${html(String(content ?? "").slice(0, limit))}</pre>
@@ -658,6 +674,7 @@ function renderingSection(rows) {
     return html(evidence[field] ?? "—");
   };
   return `<h3>${t("서버 HTML과 렌더링 결과 비교", "Server HTML and rendered DOM comparison")}</h3>
+    ${help("rendering-evidence")}
     <p>${t("제공한 렌더링 캡처를 비교합니다. 본문 길이는 앞에서 관측한 최대 6,000자입니다.",
       "Comparisons use supplied rendering captures. Body text lengths cover up to the first 6,000 observed characters.")}</p>
     ${rows.map(row => `<details open><summary>${sourceLink(row.url)}</summary>
@@ -685,6 +702,7 @@ function externalSignalsSection(signals) {
       ${ranking ? `<td>${rateText(priority)}${renderPercentBar(priority)}</td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
   const { search, traffic } = signals.coverage ?? {};
   return `<section aria-labelledby="external-signals"><h2 id="external-signals">${t("외부 신호와 우선 개선 페이지", "External signals and priority pages")}</h2>
+    ${help("external-signals")}
     ${search ? `<p>Search Console · ${t("점검 URL과 일치한 행", "Rows matched to audited URLs")} ${shown(search.matched)} / ${shown(search.rows)}
       ${search.queryOnly ? `· ${t("페이지 없는 검색어 행", "Query rows without a page")} ${shown(search.queryOnly)}` : ""}</p>` : ""}
     ${traffic ? `<p>GA4 · ${t("점검 URL과 일치한 행", "Rows matched to audited URLs")} ${shown(traffic.matched)} / ${shown(traffic.rows)}</p>` : ""}
@@ -728,7 +746,7 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages - unavailablePages)}${t("개", "")}<small>${audited}</small></dd></div>
   ${score ? `<div><dt>${t("CI 규칙 점수", "CI rule score")}</dt><dd>${scoreText}<small>
     ${t("관측", "Observed")} ${number(score.observed)} · ${t("미확인", "Unverified")} ${number(score.unavailable)}</small>
-    ${Number.isFinite(score.value) ? renderPercentBar(score.value / 100) : ""}</dd></div>` : ""}
+    ${Number.isFinite(score.value) ? renderPercentBar(score.value / 100) : ""}${help("ci-score")}</dd></div>` : ""}
   <div><dt>${t("브랜드 언급률", "Brand mention rate")}</dt><dd>${rateText(ai.mentionRate)}<small>${countText(ai.mentions, ai.sampleSize, ai.mentionRate)}</small>${intervalText(ai.mentionInterval)}</dd></div>
   <div><dt>${t("소유 출처 인용률", "Owned-source citation rate")}</dt><dd>${rateText(ai.citationRate)}<small>${countText(ai.citations, ai.sampleSize, ai.citationRate)}</small>${intervalText(ai.citationInterval)}</dd></div>
 </dl>${severityBadges(counts)}

@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { fetchResource } from "./fetch-page.mjs";
-import { addHreflangFindings, hreflangRecord, hreflangSummary, run, trimHreflang, UA } from "./seo-check.mjs";
+import { addHreflangFindings, attachPageCheckHelp, hreflangRecord, hreflangSummary, run, trimHreflang, UA } from "./seo-check.mjs";
 import { analyzeHreflang, declaration } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
 import { checkSiteSettings, RULESET } from "./report-input.mjs";
@@ -266,6 +266,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
     }
   }
   checkHreflang([...audited], sitemapHreflang, report.truncated || Boolean(crawlScope?.report.truncated));
+  for (const page of report.pages) if (!page.error) attachPageCheckHelp(page);
   for (const [source, value] of excluded) {
     if (!matchedExclusions.has(source)) report.warnings.push(t(`intentionallyExcluded 항목을 점검 대상에서 찾지 못했습니다: ${value}`,
       `No audited page matches this intentionallyExcluded entry: ${value}`));

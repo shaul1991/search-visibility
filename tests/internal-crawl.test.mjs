@@ -150,6 +150,9 @@ test("Crossplane live CLI writes Korean and English reports before and after dep
   assert.match(korean, /고아 페이지 · .*\/managed-resources/);
   assert.match(english, /Redirect · 302 .*\/v1\/provider → 302 .*\/v2\/provider → 200 .*\/provider/);
   assert.match(english, /Loop/);
-  assert.equal(JSON.parse(await readFile(join(after, "report.json"), "utf8")).site.crawl.orphanCheckComplete, true);
+  const crawl = JSON.parse(await readFile(join(after, "report.json"), "utf8")).site.crawl;
+  assert.equal(crawl.orphanCheckComplete, true);
+  assert.ok(crawl.checkHelp["crawl-links"].text);
+  assert.ok(crawl.checkHelp["crawl-discovery"].text);
   assert.ok(!requests.includes("/internal"));
 });

@@ -1,5 +1,6 @@
 // 운영자가 제공한 검색 콘솔 자료(Google URL 검사, AI 실적, 네이버 단계)의 HTML 섹션.
-import { t } from "./locale.mjs";
+import { currentLocale, t } from "./locale.mjs";
+import { renderAuditHelp } from "./audit-help.mjs";
 import { html, number, rateText, sourceLink } from "./report-html.mjs";
 import { comparableValue, describeReason, fieldLabel, periodText, statusLabel, valueText } from "./scope.mjs";
 import { comparisonText, inspectionStatusText } from "./url-inspection.mjs";
@@ -7,6 +8,7 @@ import { actionText, stageName } from "./naver-advisor.mjs";
 
 const notProvided = () => t("미제공", "Not provided");
 const notRecorded = () => t("미기록", "Not recorded");
+const help = key => renderAuditHelp(key, currentLocale(), html);
 // 실제 0과 값이 없는 상태를 구분해 표시한다.
 const amount = (value, missing = notRecorded) => (value === null || value === undefined ? missing() : number(value));
 
@@ -97,6 +99,7 @@ export function aiPerformanceSection(performance, searchPerformance, ai) {
   const [heading, ...columns] = [t("출처", "Source"), t("지표", "Metric"), t("값", "Value"), t("단위", "Unit"), t("분모·범위", "Denominator and scope")];
   const googleRows = google ? google.rows.slice(0, 10) : [];
   return `<section aria-labelledby="ai-performance"><h2 id="ai-performance">${t("출처별 AI 노출·인용", "AI impressions and citations by source")}</h2>
+    ${google ? help("google-ai-performance") : ""}${bing ? help("bing-ai-performance") : ""}
     <p>${t("출처마다 단위와 분모가 다르므로 값을 합치거나 서로 나누지 않습니다.", "Units and denominators differ by source, so values are neither added nor divided across sources.")}</p>
     ${table(t("출처별 지표", "Metrics by source"), [heading, ...columns], rows.map(([source, ...rest]) => [html(source), ...rest]))}
     ${google && searchPerformance?.rowCount ? `<p class="note">${html(sameRange(searchPerformance.scope, google.scope))}</p>` : ""}
@@ -129,6 +132,7 @@ export function naverSection(naver) {
       naver.webSearch.map((entry) => [...meta(entry), amount(entry.impressions), amount(entry.clicks)]))
     : missing("webSearch");
   return `<section aria-labelledby="naver"><h2 id="naver">${t("네이버 서치어드바이저 단계별 현황", "Naver Search Advisor by stage")}</h2>
+    ${help("naver-performance")}
     <p>${html(naver.site)}</p>
     <h3>${t("다음에 확인할 것", "Next checks")}</h3><ul>${naver.actions.map((action) => `<li>${html(actionText(action))}</li>`).join("")}</ul>
     <p class="note">${t("단계마다 대상과 기준일이 달라 단계 간 전환율을 계산하지 않습니다. 웹 검색 지표에는 VIEW·블로그·검색 광고가 포함되지 않으며, AI 브리핑 직접 관측은 AI 답변 관측에서 따로 집계합니다.",
@@ -173,6 +177,7 @@ function inspectionDetails(record) {
 export function inspectionSection(records) {
   if (!records) return "";
   return `<section aria-labelledby="url-inspection"><h2 id="url-inspection">${t("Google URL 검사 대조", "Google URL Inspection comparison")}</h2>
+    ${help("url-inspection")}
     <p>${t("URL Inspection API 값은 Google 색인에 있는 버전의 정보이며 실시간 테스트가 아닙니다. 현재 선언은 이번 점검 시점의 응답입니다.",
       "URL Inspection API values describe the version in the Google index, not a live test. Current declarations come from the response fetched in this run.")}</p>
     ${records.map(inspectionDetails).join("")}</section>`;

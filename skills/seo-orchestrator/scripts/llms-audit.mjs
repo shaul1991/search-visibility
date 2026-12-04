@@ -1,5 +1,5 @@
 import { fetchResource } from "./fetch-page.mjs";
-import { llmsHttpFinding } from "./llms-status.mjs";
+import { llmsContentFinding, llmsHttpFinding } from "./llms-status.mjs";
 import { currentLocale, t } from "./locale.mjs";
 
 const INDEX_PATH = "/llms.txt";
@@ -97,6 +97,7 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
   const request = (url, readBody = true) => fetchResource(url, userAgent, {
     ...options, readBody, signal: AbortSignal.timeout(Math.max(1, Math.min(2500, deadline - Date.now()))),
   });
+  const locale = currentLocale();
   const samples = new Map();
   const files = [];
   const candidates = new Map();
@@ -107,13 +108,15 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
     const add = (level, detail) => file.findings.push({ level, detail });
     let response;
     try {
-      response = await request(url);
+      response = await request(url, ({ status, headers }) => !llmsContentFinding({
+        status, contentType: headers["content-type"], cfMitigated: headers["cf-mitigated"],
+      }, locale));
     } catch (error) {
       if (error.response) {
         file.status = error.response.status;
         file.contentType = error.response.headers["content-type"] ?? null;
         file.finalUrl = error.response.finalUrl;
-        const finding = llmsHttpFinding({ status: file.status, redirected: error.response.chain.length > 1 }, currentLocale());
+        const finding = llmsHttpFinding({ status: file.status, redirected: error.response.chain.length > 1 }, locale);
         if (finding) {
           file.missing = finding.missing;
           add(finding.level, finding.detail);
@@ -124,24 +127,26 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
       continue;
     }
     const { status, headers, bytes, finalUrl } = response;
-    Object.assign(file, { status, contentType: headers["content-type"] ?? null, finalUrl, bytes: bytes.length });
+    Object.assign(file, { status, contentType: headers["content-type"] ?? null, finalUrl, ...(bytes && { bytes: bytes.length }) });
+    const markdown = new TextDecoder().decode(bytes);
+    const mime = file.contentType?.split(";")[0].trim().toLowerCase();
+    const contentFinding = llmsContentFinding({ status, contentType: mime, body: markdown, cfMitigated: headers["cf-mitigated"] }, locale);
+    if (contentFinding) {
+      file.reason = contentFinding.reason;
+      add(contentFinding.level, contentFinding.detail);
+      continue;
+    }
     if (status !== 200) {
-      const finding = llmsHttpFinding({ status, redirected: response.chain.length > 1 }, currentLocale());
+      const finding = llmsHttpFinding({ status, redirected: response.chain.length > 1 }, locale);
       file.missing = finding?.missing ?? false;
       add(finding?.level ?? "WARN", finding?.detail ??
         t(`HTTP ${status} · 파일을 가져오지 못했습니다.`, `HTTP ${status} · Could not retrieve the file.`));
       continue;
     }
-    const markdown = new TextDecoder().decode(bytes);
-    const mime = file.contentType?.split(";")[0].trim().toLowerCase();
-    if (mime === "text/html" || mime === "application/xhtml+xml" || /^\s*(?:<!--[\s\S]*?-->\s*)*<(?:!doctype\s+html\b|(?:html|head|body|title|div|main|h1)\b)/i.test(markdown)) {
-      add("WARN", t("HTTP 200 응답이 HTML입니다. Markdown 파일 대신 오류 페이지가 반환됐는지 확인하세요.", "HTTP 200 returned HTML. Check for an error page in place of the Markdown file."));
-      continue;
-    }
     if (!["text/markdown", "text/plain"].includes(mime)) {
       add("WARN", t("Content-Type은 text/markdown 또는 text/plain이어야 합니다.", "Serve the file as text/markdown or text/plain."));
     }
-    if (bytes.length > SIZE_LIMITS[path]) {
+    if (file.bytes > SIZE_LIMITS[path]) {
       const kib = SIZE_LIMITS[path] / 1024;
       add("WARN", t(`파일이 권장 크기 ${kib} KiB를 넘습니다.`, `File exceeds the recommended size of ${kib} KiB.`));
     }

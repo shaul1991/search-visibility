@@ -8,13 +8,14 @@ import { referralMetric } from "./ai-referrals.mjs";
 import { buildReport } from "./report-input.mjs";
 import { describeIndexing } from "./index-status.mjs";
 import { summaryLines } from "./report-sources.mjs";
+import { auditHelp, findingHelpKey } from "./audit-help.mjs";
 import { crawlLimit, crawlLines, crawlSite } from "./internal-crawl.mjs";
 import { auditSite } from "./site-audit.mjs";
 import { compareHistory, compareReports, renderComparison, renderHistory } from "./visibility-comparison.mjs";
 import { serveMcp } from "./mcp.mjs";
 import { sendNotifications } from "./notify.mjs";
 import { renderReport, renderSavedReport } from "./visibility-report.mjs";
-import { CI_RULES, CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, scoreCiPages, validateMinScore } from "./ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, scoreCiPages, validateMinScore } from "./ci-gate.mjs";
 import { html } from "./report-html.mjs";
 import { collectProbe } from "./probe.mjs";
 import { parseGenerationTargets, generateGeoAssets } from "./generate-assets.mjs";
@@ -513,31 +514,36 @@ function printAuditSummary(report, files) {
 }
 
 function legacyAuditResult({ pages, crawl, discoveryErrors }, includeWarnings = false) {
-  const findings = pages.flatMap(page => page.results.filter(finding => finding.level === "FAIL" || (includeWarnings && finding.level === "WARN"))
-    .map(finding => ({ target: page.finalUrl ?? page.target, item: finding.item, detail: finding.detail, level: finding.level })));
+  const findings = pages.flatMap(ciPageFindings).filter(({ level }) => level === "FAIL" || (includeWarnings && level === "WARN"));
   for (const { url, status } of crawl?.brokenLinks ?? []) {
-    findings.push({ target: url, item: t("깨진 내부 링크", "Broken internal link"), detail: `HTTP ${status}`, level: "FAIL" });
+    findings.push({ target: url, item: t("깨진 내부 링크", "Broken internal link"), detail: `HTTP ${status}`, level: "FAIL", checkId: "crawl-links" });
   }
   if ((crawl?.startStatus ?? 0) >= 400) {
-    findings.push({ target: crawl.start, item: t("크롤링 시작 URL", "Crawl start URL"), detail: `HTTP ${crawl.startStatus}`, level: "FAIL" });
+    findings.push({ target: crawl.start, item: t("크롤링 시작 URL", "Crawl start URL"), detail: `HTTP ${crawl.startStatus}`, level: "FAIL", checkId: "access" });
   }
   const auditError = discoveryErrors.length || pages.some(page => page.error) || (crawl && !pages.length && !findings.length);
   const status = auditError ? "unverified" : findings.length ? "fail" : "pass";
   return { status, findings, ...(auditError && { reason: "audit-error" }) };
 }
 
-function ciMarkdown({ status, rules, checks = [], findings = [], reason, score, minScore }) {
+function ciMarkdown({ status, rules, checks = [], findings = [], reason, score, minScore, severity }) {
   const heading = t("CI 게이트", "CI gate");
   // Escape Markdown and HTML in targets and report evidence.
   const text = value => html(value).replace(/[\\`*_\[\]()~!|]/g, "\\$&").replace(/[\r\n]+/g, " ");
   const rows = [
     ...checks.map(check => `- \`${check.rule}\` **${check.status}** · ${text(check.target)} · \`${check.reason}\`${check.values.length ? ` · ${check.values.map(text).join(", ")}` : ""}`),
-    ...findings.map(finding => `- ${text(finding.item)} · ${text(finding.target)} · ${text(finding.detail)}`),
+    ...findings.map(finding => `- ${text(finding.item)} · ${text(finding.target)} · ${text(finding.detail)} · \`${findingHelpKey(finding)}\``),
   ];
+  const helpKeys = new Set([
+    "ci-gate", status, ...(minScore !== undefined ? ["ci-score"] : []), ...(severity ? ["ci-severity"] : []),
+    ...(rules ?? []), ...checks.map(check => check.status), ...findings.map(findingHelpKey),
+  ]);
+  const explanation = [...helpKeys].map(key => `- \`${key}\` · ${text(auditHelp(key, currentLocale()).text)}`);
   return [`## ${heading} · ${status}`, ...(reason ? [`\n\`${reason}\``] : []),
     ...(rules?.length ? [`\n${t("규칙", "Rules")} · ${rules.map(rule => `\`${rule}\``).join(", ")}`] : []),
     ...(minScore !== undefined ? [`\n${t("CI 점수 / 통과 기준", "CI score / minimum")} · ${score.value ?? "—"} / ${minScore}`] : []),
-    ...(rows.length ? ["", ...rows] : []), ""].join("\n");
+    ...(rows.length ? ["", ...rows] : []),
+    "", t("### 항목별 도움말", "### Check help"), ...explanation, ""].join("\n");
 }
 
 async function notify(report, values, log) {

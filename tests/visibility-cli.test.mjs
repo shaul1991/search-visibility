@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { execFile, spawnSync } from "node:child_process";
 
 import { promisify } from "node:util";
+import { auditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { startHttpFixture } from "./loopback.mjs";
 
 const exec = promisify(execFile);
@@ -16,6 +17,22 @@ const demo = fileURLToPath(new URL("../examples/demo/config.json", import.meta.u
 function run(cwd, ...args) {
   return spawnSync(process.execPath, [cli, ...args], {cwd, encoding:"utf8", timeout:15000});
 }
+
+test("seo-check identifies the same help in JSON and terminal output", () => {
+  const checker = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/seo-check.mjs", import.meta.url));
+  const file = fileURLToPath(new URL("./fixtures/good.html", import.meta.url));
+  for (const language of ["ko", "en"]) {
+    const invoke = (...options) => spawnSync(process.execPath, [checker, file, "--lang", language, ...options], { encoding: "utf8" });
+    const { results, checkHelp } = JSON.parse(invoke("--json").stdout);
+    const title = results.find(finding => finding.item === "<title>");
+    assert.equal(title.checkId, "title");
+    assert.deepEqual(checkHelp.title, auditHelp("title", language));
+    for (const { checkId } of results) assert.ok(Object.hasOwn(checkHelp, checkId), checkId);
+    const output = invoke().stdout;
+    assert.match(output, language === "en" ? /Check help/ : /항목별 도움말/);
+    assert.ok(output.includes(checkHelp.title.text));
+  }
+});
 
 test("offline demonstration produces both formats, gates findings and preserves previous output", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "visibility-demo-"));
@@ -192,6 +209,14 @@ test("selected CI rules gate URLs and configs, retain artifacts, and preserve ap
   assert.equal(missing.artifact.ciGate.status, "fail");
   assert.match(missing.stdout, /missing-canonical/);
   assert.match(missing.stdout, /no-canonical/);
+  assert.match(missing.stdout, /Check help/);
+  assert.match(missing.stdout, /Developers use this CI rule to catch missing canonical declarations/);
+
+  const text = await audit("severity-text", [origin + "/no-canonical", "--ci", "--ci-format", "text"]);
+  assert.equal(text.code, 1, text.stderr);
+  assert.match(text.stdout, /Check help/);
+  assert.match(text.stdout, /\x60ci-score\x60/);
+  assert.match(text.stdout, /\x60ci-severity\x60/);
 
   const excluded = await audit("excluded", [url, "--expect-excluded", "--fail-on", "noindex", "--format", "json"]);
   assert.equal(excluded.code, 0, excluded.stderr);

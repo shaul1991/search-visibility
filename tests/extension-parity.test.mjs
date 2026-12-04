@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
+import { auditHelp, findingHelpKey, renderAuditHelp } from "../extension/audit-help.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "../extension/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
 import { LLMS_STATUS_COPY, localizeLlmsItems } from "../extension/llms-status.mjs";
@@ -165,6 +166,7 @@ test("current-tab collection requires corroborating challenge markers and never 
   assert.equal(report.renderedEvidence, undefined);
   assert.equal(report.generation, undefined);
   assert.equal(report.robots.fetch.state, "access-denied");
+  assert.equal(group(report, PAGE_ACCESS_COPY.en.scoreUnavailable).checkId, "access");
   assert.ok(report.crawlerUnverified.every(bot => bot.allowed === null));
   assert.equal(group(report, "/llms.txt").level, "PASS");
   assert.equal(labelled(report, "og:title").length, 0);
@@ -412,7 +414,8 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
   });
   elements.set("app", app);
   const context = vm.createContext({
-    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_SEVERITIES, CI_GATE_COPY, ciGateSarif, ciPageFindings, applyCiSeverity, evaluateCiGate, renderCiGate,
+    ...evaluator, CRAWLERS, CRAWLER_SCOPE_NOTES, CI_RULES, CI_SEVERITIES, CI_GATE_COPY, ciGateSarif, ciPageFindings, applyCiSeverity, evaluateCiGate, renderCiGate,
+    findingHelpKey, renderAuditHelp,
     localizeLlmsItems, PAGE_ACCESS_COPY, describePageAccess,
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
     URL, AbortSignal, setTimeout,
@@ -440,6 +443,44 @@ const importLabels = {
   en: "Import data & compare reports ↗", ko: "자료 가져오기·보고서 비교 ↗", ja: "データ取り込み・レポート比較 ↗",
   es: "Importar datos y comparar informes ↗", zh: "导入数据与对比报告 ↗",
 };
+
+test("every current-tab finding and crawler card can open localized help from the popup", async () => {
+  const snapshot = {
+    meta: { robots: "noindex", description: "Fixture description" },
+    jsonLd: [JSON.stringify({ "@type": "Event", name: "Fixture event" })],
+    alternates: [{ lang: "ja", href: `${origin}/ja/docs` }],
+    robots: { status: 503 },
+  };
+  const entities = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const nativeHelp = (key, lang, label) => renderAuditHelp(key, lang, value => String(value ?? "").replace(/[&<>"']/g, char => entities[char]), label);
+  const { app, byId, page } = await openPopup({ snapshot });
+  for (const lang of SUPPORTED_LANGS) {
+    await byId("lang-select").listeners.change({ target: { value: lang } });
+    const report = audit(snapshot, lang);
+    const rows = app.innerHTML.split('<div class="check-row">').slice(1);
+    assert.equal(rows.length, report.items.length, lang);
+    const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
+    report.items.sort((a, b) => order[a.level] - order[b.level]);
+    for (const [i, finding] of report.items.entries()) {
+      assert.notEqual(finding.checkId, "general", `${lang} ${finding.label}`);
+      assert.ok(auditHelp(finding.checkId, lang)?.text, `${lang} ${finding.label}`);
+      const help = nativeHelp(finding.checkId, lang, finding.label);
+      assert.match(help, /<details\b[^>]*class="[^"]*\baudit-help\b[^"]*"/);
+      assert.match(help, /<summary aria-label="[^"]+ · [^"]+"/);
+      assert.ok(rows[i].includes(help), `${lang} ${finding.label}`);
+    }
+    assert.equal(page.inputs.length, 0, "unverified crawler cards still cannot change rules");
+    const crawlerCards = app.innerHTML.split('<div class="bot-pill">').slice(1);
+    assert.equal(crawlerCards.length, CRAWLERS.length);
+    CRAWLERS.forEach(({ role, agent }, i) => {
+      assert.ok(crawlerCards[i].includes(nativeHelp(`crawler-${role}`, lang, agent)), `${lang} ${agent}`);
+    });
+    for (const key of ["checklist-score", "pass", "warn", "fail", "info", "indexing", "unverified"]) {
+      const body = nativeHelp(key, lang).split("</summary>")[1];
+      assert.ok(body && app.innerHTML.includes(body), `${lang} ${key}`);
+    }
+  }
+});
 
 test("the popup links to the import page in the selected language, even when the tab cannot be audited", async () => {
   // 점검 결과를 다시 그려도 사라지지 않도록 링크는 #app 밖에 둔다.
@@ -514,12 +555,16 @@ test("the popup uses Worker header evidence for a selected URL and re-evaluates 
       ? new Response("<title>Selected page</title>", { headers: { "x-robots-tag": "noindex" } })
       : new Response(null, { status: 404 }),
   });
+  const legacyReport = { ...report, items: report.items.map(({ checkId, ...item }) => item) };
   const { app, page, byId } = await openPopup({
     snapshot: { selectedText: selected },
     fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
-      ? new Response(JSON.stringify(report))
+      ? new Response(JSON.stringify(legacyReport))
       : new Response(null, { status: 404 }),
   });
+  const titleRow = app.innerHTML.split('<div class="check-row">').find(row => row.includes('class="check-label">Page title'));
+  assert.match(titleRow, /<details\b[^>]*class="[^"]*\baudit-help\b[^"]*"/);
+  assert.match(titleRow, /<summary\b/);
   const input = page.ciInputs.find(row => row.dataset.ciRule === "noindex");
   input.checked = true;
   input.listeners.change();
@@ -559,6 +604,35 @@ test("the popup uses the selected URL's 403 and the tab's 404 and 410 in their r
   assert.ok(app.innerHTML.includes(`HTTP 410 · ${copy.missing}`));
   assert.ok(app.innerHTML.includes(copy.addOptional));
   assert.ok(!app.innerHTML.includes(copy.checkAccess));
+});
+
+test("the SPA HTML response is a red 200 failure in both popup modes", async () => {
+  const selected = `${origin}/selected`;
+  const shell = '<!doctype html><html><title>SPA fixture</title><main id="app"></main></html>';
+  const html = { status: 200, contentType: "text/html", body: shell };
+  const localFiles = { llmsTxt: html, llmsFullTxt: { ...html, contentType: "text/plain" } };
+  const remote = await runWebAudit(selected, {
+    lang: "en",
+    fetchImpl: async requested => {
+      if (requested.endsWith("/robots.txt")) return new Response(null, { status: 404 });
+      return new Response(shell, { headers: { "content-type": requested.endsWith("/llms-full.txt") ? "text/plain" : "text/html" } });
+    },
+  });
+  const local = audit(localFiles);
+  assert.deepEqual(local.llms, remote.llms);
+  assert.equal(remote.llms[1].reason, "html-response");
+  const { app, byId } = await openPopup({
+    snapshot: { selectedText: selected, ...localFiles },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
+      ? new Response(JSON.stringify(remote)) : new Response(null, { status: 404 }),
+  });
+  for (const mode of ["selected", "tab"]) {
+    const row = app.innerHTML.split('<div class="check-row">').find(part => part.includes('class="check-label">/llms-full.txt<'));
+    assert.match(row, /badge-FAIL">FAIL/);
+    assert.ok(row.includes(`HTTP 200 · ${LLMS_STATUS_COPY.en.htmlResponse}`), mode);
+    assert.ok(app.innerHTML.includes(LLMS_STATUS_COPY.en.fixHtml), mode);
+    await byId("toggle-mode-btn").listeners.click();
+  }
 });
 
 test("the popup applies the CI score threshold and exports SARIF using the available evidence", async () => {
@@ -607,14 +681,14 @@ test("the popup CI severity distinguishes an observed HTTP 403 from a DOM-only c
   noindex.listeners.change();
   byId("ci-severity").listeners.change({ target: { value: "error" } });
   assert.equal(worker.ciGate.status, "fail");
-  assert.match(app.innerHTML, /aria-live="polite"><p><strong>Fail<\/strong>/);
+  assert.match(app.innerHTML, /aria-live="polite">\s*<(?:p|div)>\s*<strong>Fail<\/strong>/);
   assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified · 403/);
   assert.match(app.innerHTML, /CI rule score · Unverified/);
   byId("download-sarif").listeners.click();
   assert.ok(page.download.data.runs[0].results.some(result => result.ruleId === "severity-error" && /HTTP 403/.test(result.message.text)));
 
   await byId("toggle-mode-btn").listeners.click();
-  assert.match(app.innerHTML, /aria-live="polite"><p><strong>Unverified<\/strong>/);
-  assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified<\/li>/);
+  assert.match(app.innerHTML, /aria-live="polite">\s*<(?:p|div)>\s*<strong>Unverified<\/strong>/);
+  assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified(?:\s*<details\b|<\/li>)/);
   assert.match(app.innerHTML, /CI rule score · Unverified/);
 });

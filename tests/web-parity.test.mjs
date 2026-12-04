@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import vm from "node:vm";
+import { AUDIT_CHECK_HELP, AUDIT_HELP_COPY, auditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { CI_GATE_COPY } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { describeIndexing, indexingStatus } from "../skills/seo-orchestrator/scripts/index-status.mjs";
@@ -139,6 +140,35 @@ test("a checklist share link restores the CI policy and localizes the result and
   }
 });
 
+test("audit rows, crawler roles, scores, and CI checks expose usage help in all five languages", async () => {
+  const report = await audit('<title>Audit help fixture</title><link rel="canonical" href="https://demo.example/"><meta name="robots" content="noindex"><meta property="og:image" content="https://demo.example/photo.png">');
+  const blocked = await audit("", { page: () => new Response(null, { status: 403 }), robots: () => new Response(null, { status: 403 }) });
+  for (const result of [report, blocked]) {
+    assert.ok(result.items.every(item => item.checkId !== "general" && result.checkHelp[item.checkId]?.text));
+  }
+  for (const [key, entry] of Object.entries(AUDIT_CHECK_HELP)) {
+    for (const language of LOCALES) assert.ok(entry[language]?.trim(), `${key}: ${language}`);
+    if (entry.source) assert.equal(new URL(entry.source).protocol, "https:");
+  }
+  const legacy = { ...report, items: report.items.map(({ checkId, ...item }) => item) };
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language, search: "?failOn=noindex" });
+    for (const data of [report, legacy, blocked]) {
+      context.renderReport(served(data));
+      const screen = element("results").innerHTML;
+      assert.match(screen, /<details class="audit-help" data-check-help="http-status"><summary aria-label=/);
+      assert.match(screen, /data-check-help="crawler-ai-search"/);
+      assert.match(screen, /data-check-help="ci-score"/);
+      assert.match(screen, /data-check-help="noindex"/);
+      assert.ok(screen.includes(AUDIT_HELP_COPY[language].label), language);
+      assert.ok(screen.includes(auditHelp("http-status", language).text), language);
+      for (const row of screen.matchAll(/<li class="check-row">([\s\S]*?)<\/li>/g)) {
+        assert.match(row[1], /data-check-help="(?!general")/);
+      }
+    }
+  }
+});
+
 test("the checklist shows access denial without suggesting an llms.txt file when it could not be verified", async () => {
   const failedBody = new ReadableStream({ start(controller) { controller.error(new Error("Fixture body failure")); } });
   const blocked = await audit("<title>Fixture</title>", { llms: path => path === "/llms.txt"
@@ -168,6 +198,47 @@ test("the checklist shows access denial without suggesting an llms.txt file when
     const absentPrompt = context.buildAiPrompt(served(absent), language);
     assert.ok(absentPrompt.includes(copy.addOptional), language);
     assert.ok(!absentPrompt.includes(copy.checkAccess), language);
+  }
+});
+
+test("HTML on the exact llms file paths is a failure with SPA routing guidance in every language", async () => {
+  const shell = '<!doctype html><html><head><title>SPA fixture</title></head><body><div id="app"></div></body></html>';
+  const requested = [];
+  const paths = ["/llms.txt", "/llms-full.txt"];
+  const unreadable = () => new ReadableStream({ start(controller) { controller.error(new Error("Fixture body failure")); } });
+  const report = await audit(shell, { llms: path => {
+    requested.push(path);
+    // Preserve the observed HTTP status when the response headers establish the format.
+    return path === paths[0] ? new Response(unreadable(), { headers: { "content-type": "text/html" } })
+      : new Response('<!-- fallback -->' + shell, { headers: { "content-type": "text/plain" } });
+  } });
+  assert.deepEqual(requested.sort(), [...paths].sort());
+  assert.deepEqual(report.llms.map(({ status, level, present, reason }) => [status, level, present, reason]),
+    paths.map(() => [200, "FAIL", false, "html-response"]));
+
+  const mixed = await audit(shell, { llms: path => path === paths[0]
+    ? new Response(shell, { headers: { "content-type": "application/xhtml+xml" } })
+    : new Response(shell, { headers: { "content-type": "text/html", "cf-mitigated": "challenge" } }) });
+  assert.deepEqual(mixed.llms.map(({ level, reason }) => [level, reason]),
+    [["FAIL", "html-response"], ["WARN", "access-challenge"]]);
+  const valid = await audit(shell, { llms: () => new Response("# Docs\n\n> Summary\n\n<div>Note</div>", { headers: { "content-type": "text/markdown" } }) });
+  assert.ok(valid.llms.every(file => file.present && file.level === "PASS"));
+
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language });
+    const copy = LLMS_STATUS_COPY[language];
+    context.renderReport(served(report));
+    const markup = element("results").innerHTML;
+    for (const path of paths) {
+      const row = markup.split('<li class="check-row">').find(part => part.startsWith('<span><span class="badge badge-FAIL">FAIL</span>') && part.includes(`class="check-label">${path}<`));
+      assert.ok(row?.includes(`HTTP 200 · ${copy.htmlResponse}`), `${language} ${path}`);
+    }
+    const prompt = context.buildAiPrompt(served(report), language);
+    assert.ok(prompt.includes(`${copy.fixHtml} /llms.txt (HTTP 200), /llms-full.txt (HTTP 200)`), language);
+    assert.ok(!prompt.includes(copy.addOptional) && !prompt.includes(copy.checkAccess), language);
+    const mixedPrompt = context.buildAiPrompt(served(mixed), language);
+    assert.ok(mixedPrompt.includes(`${copy.fixHtml} /llms.txt (HTTP 200)`), language);
+    assert.ok(mixedPrompt.includes(`${copy.checkAccess} /llms-full.txt (HTTP 200)`), language);
   }
 });
 

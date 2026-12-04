@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -188,13 +188,17 @@ test("CLI and local MCP provide the same crawl log analysis", async (t) => {
   t.after(() => rm(dir, { recursive: true, force: true }));
   const accessFile = join(dir, "access.log");
   const robotsFile = join(dir, "robots.txt");
+  const htmlFile = join(dir, "crawler-logs.html");
   const logText = rows.join("\n");
   await Promise.all([writeFile(accessFile, logText), writeFile(robotsFile, snapshot.text)]);
   const run = (args, input) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", input, timeout: 15000 });
   const expected = analyzeCrawlerLog(logText, { format: "nginx", robots: snapshot });
-  const collected = run(["--parse-logs", accessFile, "--format", "nginx", "--robots-file", robotsFile, "--robots-url", snapshot.url, "--lang", "en"]);
+  const collected = run(["--parse-logs", accessFile, "--format", "nginx", "--robots-file", robotsFile, "--robots-url", snapshot.url, "--output", htmlFile, "--lang", "en"]);
   assert.equal(collected.status, 0, collected.stderr);
   assert.deepEqual(JSON.parse(collected.stdout), expected);
+  const output = await readFile(htmlFile, "utf8");
+  assert.match(output, /class="audit-help"/);
+  assert.match(output, /Search Visibility groups recorded requests by the User-Agent/);
   const incomplete = run(["--parse-logs", accessFile, "--robots-file", robotsFile]);
   assert.equal(incomplete.status, 2, incomplete.stderr);
   const messages = [

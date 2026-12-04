@@ -177,6 +177,14 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
   assert.equal(site.pages.length, 2);
   assert.equal(site.discoveryErrors.length, 0);
   assert.ok(site.pages.every(page => page.status === 200));
+  assert.equal(page.results.find(finding => finding.item === "<title>").checkId, "title");
+  assert.equal(site.pages[0].checkHelp.title.text, page.checkHelp.title.text);
+  for (const audited of [page, ...site.pages]) {
+    assert.ok(audited.checkHelp["ci-score"].text);
+    for (const { checkId } of audited.results) assert.ok(Object.hasOwn(audited.checkHelp, checkId), checkId);
+  }
+  const crawled = await rpc.result("audit_site", { targets: [origin], crawl: true });
+  assert.equal(crawled.crawl.checkHelp["crawl-readiness"].text.length > 0, true);
   const [before, after] = await Promise.all([beforePath, afterPath].map(async path =>
     JSON.parse(await readFile(join(path, "report.json"), "utf8"))));
   await execute("compare", join(beforePath, "report.json"), join(afterPath, "report.json"), "--out", join(dir, "comparison"));
@@ -200,10 +208,13 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
 test("MCP audits distinguish an inaccessible llms file from absent optional files", async t => {
   let indexStatus = 403;
   const { origin, tcp } = await startHttpFixture(t, url => {
+    if (indexStatus === 200 && ["/llms.txt", "/llms-full.txt"].includes(url.pathname)) {
+      return { headers: { "content-type": "text/html" }, body: "<!doctype html><html><head><title>SPA fixture</title></head></html>" };
+    }
     if (url.pathname === "/llms.txt") return { status: indexStatus };
     if (url.pathname === "/llms-full.txt") return { status: 410 };
     if (url.pathname === "/docs") {
-      return { headers: { "content-type": "text/html" }, body: "<title>LLMS fixture</title>" };
+      return { headers: { "content-type": "text/html" }, body: `<title>LLMS fixture</title><link rel="canonical" href="${url.href}">` };
     }
     return { status: 404 };
   });
@@ -226,6 +237,20 @@ test("MCP audits distinguish an inaccessible llms file from absent optional file
     assert.deepEqual([full.path, full.status, full.missing, full.findings[0].level],
       ["/llms-full.txt", 410, true, "INFO"]);
     assert.match(full.findings[0].detail, /HTTP 410.*optional file not published/i);
+  }
+  indexStatus = 200;
+  const options = { expectIndexable: true, severity: "error" };
+  const page = await rpc.result("audit_url", { url, ...options });
+  const site = await rpc.result("audit_site", { targets: [url], ...options });
+  assert.deepEqual(site.pages[0].llms, page.llms);
+  assert.deepEqual(page.llms.map(file => [file.status, file.reason, file.findings[0].level]),
+    [[200, "html-response", "FAIL"], [200, "html-response", "FAIL"]]);
+  assert.equal(page.ciScore.value, 100);
+  assert.equal(site.score.value, 100);
+  for (const result of [page, site]) {
+    assert.equal(result.ciGate.status, "fail");
+    const llmsFindings = result.ciGate.findings.filter(finding => finding.item.startsWith("/llms"));
+    assert.deepEqual(llmsFindings.map(({ level }) => level), ["FAIL", "FAIL"]);
   }
   await rpc.close();
 });
