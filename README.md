@@ -69,7 +69,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Feature | What you can check |
 | --- | --- |
 | Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
-| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt`. Both files are optional. Google Search ignores `llms.txt`, including in its AI features. [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) |
+| `llms.txt` diagnostics | HTTP status, media type, Markdown structure, and sampled internal links for `/llms.txt` and `/llms-full.txt`. A direct HTTP 404 or 410 is reported as an unpublished optional file. HTTP 403 leaves file existence unverified, and the web and Chrome AI prompts ask you to check access first. Google Search ignores `llms.txt`, including in its AI features. [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) |
 | Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
 | CI gate (`--fail-on`) | Require selected indexing, canonical, and AI search crawler checks to pass before deployment |
 | AI crawler robots.txt checks | Rules for search crawlers (including `Kimi-SearchBot`), user requests (`Kimi-User`) and training (`GPTBot`, `KimiBot`) on the final URL |
@@ -369,7 +369,7 @@ npx --package=search-visibility seo-check https://example.com/docs --lang en --j
 
 Auditing a URL automatically checks both files at the root of its final origin. **llms.txt diagnostics** in HTML and the `llms` array in JSON show HTTP status, media type, download size, Markdown title and summary checks, and sampled internal links. Site reports audit each origin once. HTTP diagnostics are skipped for local HTML files.
 
-Both files are optional. Ordinary 404 and 410 responses are informational. A missing index alongside a published full file, an incorrect media type, an HTML error page, or broken Markdown links generates a warning. Each file is sampled for its first five distinct same-origin links. Recommended sizes are 64 KiB and 1 MiB respectively, with a 2 MiB read limit per file. [llms.txt proposal](https://llmstxt.org/)
+Both files are optional. Direct 404 and 410 responses are informational. A 403 is recorded as returned and leaves file existence unverified. A missing index alongside a published full file, an incorrect media type, an HTML error page, or broken Markdown links generates a warning. Each file is sampled for its first five distinct same-origin links. Recommended sizes are 64 KiB and 1 MiB respectively, with a 2 MiB read limit per file. [llms.txt proposal](https://llmstxt.org/)
 
 ## Crawl internal links
 

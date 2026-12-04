@@ -6,6 +6,7 @@ import vm from "node:vm";
 import { CI_GATE_COPY } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { describeIndexing, indexingStatus } from "../skills/seo-orchestrator/scripts/index-status.mjs";
+import { LLMS_STATUS_COPY } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
@@ -17,11 +18,12 @@ const url = "https://demo.example/";
 const LOCALES = ["en", "ko", "ja", "es", "zh"];
 const PAGE_LIMIT = 2 * 1024 * 1024;
 
-const audit = (html, { robots = () => new Response("User-agent: *\nAllow: /\nSitemap: https://demo.example/s.xml\n"), page, lang = "en", intent } = {}) => runWebAudit(url, {
+const audit = (html, { robots = () => new Response("User-agent: *\nAllow: /\nSitemap: https://demo.example/s.xml\n"), llms, page, lang = "en", intent } = {}) => runWebAudit(url, {
   lang, intent,
   fetchImpl: async (requested) => {
     if (requested === url) return page ? page() : new Response(html, { headers: { "content-type": "text/html" } });
     if (requested.endsWith("/robots.txt")) return robots();
+    if (llms) return llms(new URL(requested).pathname);
     return new Response("", { status: 404 });
   },
 });
@@ -133,6 +135,38 @@ test("a checklist share link restores the CI policy and localizes the result and
     assert.ok(markup.includes(copy.status.fail), language);
     assert.ok(markup.includes(copy.prompt), language);
     assert.match(markup, /--fail-on noindex/);
+  }
+});
+
+test("the checklist shows access denial without suggesting an llms.txt file when it could not be verified", async () => {
+  const failedBody = new ReadableStream({ start(controller) { controller.error(new Error("Fixture body failure")); } });
+  const blocked = await audit("<title>Fixture</title>", { llms: path => path === "/llms.txt"
+    ? new Response(failedBody, { status: 403 }) : new Response(null, { status: 404 }) });
+  assert.deepEqual(blocked.llms.map(({ status, level, present }) => [status, level, present]), [[403, "WARN", false], [404, "INFO", false]]);
+  const absent = await audit("<title>Fixture</title>", { llms: path => new Response(null, { status: path === "/llms.txt" ? 404 : 410 }) });
+  const unverified = await audit("<title>Fixture</title>", { llms: path => {
+    if (path === "/llms.txt") return Response.redirect(`${url}missing`);
+    if (path === "/missing") return new Response(null, { status: 404 });
+    throw new Error("Fixture network failure");
+  } });
+  assert.deepEqual(unverified.llms.map(({ status, level }) => [status, level]), [[404, "WARN"], [null, "INFO"]]);
+
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language });
+    const copy = LLMS_STATUS_COPY[language];
+    context.renderReport(served(blocked));
+    const markup = element("results").innerHTML;
+    assert.ok(markup.includes(`HTTP 403 · ${copy.forbidden}`), language);
+    assert.ok(markup.includes(`HTTP 404 · ${copy.missing}`), language);
+    const blockedPrompt = context.buildAiPrompt(served(blocked), language);
+    assert.ok(blockedPrompt.includes(`${copy.checkAccess} /llms.txt (HTTP 403)`), language);
+    assert.ok(!blockedPrompt.includes(copy.addOptional), language);
+    const unverifiedPrompt = context.buildAiPrompt(served(unverified), language);
+    assert.ok(unverifiedPrompt.includes(`${copy.checkAccess} /llms.txt (HTTP 404), /llms-full.txt`), language);
+    assert.ok(!unverifiedPrompt.includes(copy.addOptional), language);
+    const absentPrompt = context.buildAiPrompt(served(absent), language);
+    assert.ok(absentPrompt.includes(copy.addOptional), language);
+    assert.ok(!absentPrompt.includes(copy.checkAccess), language);
   }
 });
 

@@ -41,7 +41,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 機能 | 確認できる内容 |
 | --- | --- |
 | 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
-| `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンク有効性。両ファイルは任意です。Google検索はAI機能を含め、`llms.txt` を使用しません。 [Google検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja) |
+| `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンクの有効性を確認します。ファイルのURLが直接HTTP 404または410を返すと、任意ファイルが未公開と表示されます。HTTP 403ではファイルの有無は未確認となり、WebとChrome拡張機能のAIプロンプトはまずアクセスを確認するよう案内します。Google検索はAI機能を含め、`llms.txt` を使用しません。 [Google検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
 | CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認 |
 | AIクローラーのrobots.txtチェック | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User`、`KimiBot` などに適用される規則 |

@@ -1,5 +1,6 @@
 import { fetchResource } from "./fetch-page.mjs";
-import { t } from "./locale.mjs";
+import { llmsHttpFinding } from "./llms-status.mjs";
+import { currentLocale, t } from "./locale.mjs";
 
 const INDEX_PATH = "/llms.txt";
 const FULL_PATH = "/llms-full.txt";
@@ -112,6 +113,12 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
         file.status = error.response.status;
         file.contentType = error.response.headers["content-type"] ?? null;
         file.finalUrl = error.response.finalUrl;
+        const finding = llmsHttpFinding({ status: file.status, redirected: error.response.chain.length > 1 }, currentLocale());
+        if (finding) {
+          file.missing = finding.missing;
+          add(finding.level, finding.detail);
+          continue;
+        }
       }
       add("WARN", error.message);
       continue;
@@ -119,10 +126,10 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
     const { status, headers, bytes, finalUrl } = response;
     Object.assign(file, { status, contentType: headers["content-type"] ?? null, finalUrl, bytes: bytes.length });
     if (status !== 200) {
-      file.missing = (status === 404 || status === 410) && response.chain.length === 1;
-      add(file.missing ? "INFO" : "WARN",
-        file.missing ? t(`HTTP ${status} · 선택 파일이 없습니다.`, `HTTP ${status} · Optional file is absent.`)
-          : t(`HTTP ${status} · 파일을 가져오지 못했습니다.`, `HTTP ${status} · Could not retrieve the file.`));
+      const finding = llmsHttpFinding({ status, redirected: response.chain.length > 1 }, currentLocale());
+      file.missing = finding?.missing ?? false;
+      add(finding?.level ?? "WARN", finding?.detail ??
+        t(`HTTP ${status} · 파일을 가져오지 못했습니다.`, `HTTP ${status} · Could not retrieve the file.`));
       continue;
     }
     const markdown = new TextDecoder().decode(bytes);

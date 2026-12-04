@@ -197,6 +197,39 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
   await rpc.close();
 });
 
+test("MCP audits distinguish an inaccessible llms file from absent optional files", async t => {
+  let indexStatus = 403;
+  const { origin, tcp } = await startHttpFixture(t, url => {
+    if (url.pathname === "/llms.txt") return { status: indexStatus };
+    if (url.pathname === "/llms-full.txt") return { status: 410 };
+    if (url.pathname === "/docs") {
+      return { headers: { "content-type": "text/html" }, body: "<title>LLMS fixture</title>" };
+    }
+    return { status: 404 };
+  });
+  if (!tcp) return t.skip("MCP child processes require the TCP transport");
+  const url = origin + "/docs";
+  const rpc = client(t, "en");
+  await rpc.initialize("2025-11-25");
+
+  for (const status of [403, 404]) {
+    indexStatus = status;
+    const page = await rpc.result("audit_url", { url });
+    const site = await rpc.result("audit_site", { targets: [url] });
+    assert.deepEqual(site.pages[0].llms, page.llms);
+    const [index, full] = page.llms;
+    const forbidden = status === 403;
+    assert.deepEqual([index.path, index.status, index.missing, index.findings[0].level],
+      ["/llms.txt", status, !forbidden, forbidden ? "WARN" : "INFO"]);
+    assert.match(index.findings[0].detail, forbidden
+      ? /HTTP 403.*file existence unverified/i : /HTTP 404.*optional file not published/i);
+    assert.deepEqual([full.path, full.status, full.missing, full.findings[0].level],
+      ["/llms-full.txt", 410, true, "INFO"]);
+    assert.match(full.findings[0].detail, /HTTP 410.*optional file not published/i);
+  }
+  await rpc.close();
+});
+
 test("Kimi search, user fetch and training rules have the same verdict and evidence in every channel", async t => {
   const html = "<html><head><title>Kimi fixture</title></head><body><h1>Docs</h1></body></html>";
   const rules = "User-agent: Kimi-SearchBot\nDisallow: /\nUser-agent: Kimi-User\nDisallow: /\nUser-agent: KimiBot\nDisallow: /\n";

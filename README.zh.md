@@ -41,7 +41,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 功能 | 检测内容 |
 | --- | --- |
 | 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
-| `llms.txt` 检测 | `/llms.txt` 与 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链抽样校验。这两个文件均为可选。Google 搜索及其 AI 功能均不使用 `llms.txt`。 [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn) |
+| `llms.txt` 检测 | 检查 `/llms.txt` 和 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链样本。文件地址直接返回 HTTP 404 或 410 时，显示可选文件未发布。HTTP 403 表示文件是否存在尚未确认，网页和 Chrome 扩展的 AI 提示词会建议先检查访问情况。Google 搜索及其 AI 功能均不使用 `llms.txt`。 [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
 | CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则 |
 | AI 爬虫 robots.txt 检查 | 适用于 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User` 和 `KimiBot` 等的规则 |

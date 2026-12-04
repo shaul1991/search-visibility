@@ -2,6 +2,7 @@ import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.m
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
+import { LLMS_STATUS_COPY, llmsHttpFinding, llmsPromptLine, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
@@ -251,6 +252,10 @@ function renderHtml(origin) {
     const applyCiSeverity = ${applyCiSeverity.toString()};
     const renderDrafts = ${renderDrafts.toString()};
     const downloadJson = ${downloadJson.toString()};
+    const LLMS_STATUS_COPY = ${JSON.stringify(LLMS_STATUS_COPY)};
+    const llmsHttpFinding = ${llmsHttpFinding.toString()};
+    const llmsPromptLine = ${llmsPromptLine.toString()};
+    const localizeLlmsItems = ${localizeLlmsItems.toString()};
     const ROADMAP_COPY = ${JSON.stringify(ROADMAP_COPY)};
     const CI_RULES = ${JSON.stringify(CI_RULES)};
     const CI_SEVERITIES = ${JSON.stringify(CI_SEVERITIES)};
@@ -690,10 +695,11 @@ function renderHtml(origin) {
     }
 
     function buildAiPrompt(data, currentLang) {
-      const issues = (data.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
+      const llms = data.llms || [];
+      const issues = localizeLlmsItems(data.items || [], llms, currentLang).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => ["search", "ai-search", "ai-user"].includes(b.role) && b.allowed === false);
       const unreadBots = (data.crawlerUnverified || []).length > 0;
-      const missingLlms = (data.llms || []).every((l) => !l.present);
+      const llmsHint = llmsPromptLine(llms, currentLang);
       const changes = getBotChanges(data);
       const gate = data.ciGate;
       const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules, gate?.minScore, gate?.severity);
@@ -713,7 +719,6 @@ function renderHtml(origin) {
           blockBots: "- Block (Disallow: /): ",
           robotsSnippet: "Apply these rules to robots.txt:",
           bots: "- Review robots.txt: these search, AI search and AI user-request bots are blocked: ",
-          llms: "- Optional: list key pages in /llms.txt for tools that read it. Google Search does not use this file.",
           after: "After making edits, verify the full site including internal links with:"
         },
         ko: {
@@ -730,7 +735,6 @@ function renderHtml(origin) {
           blockBots: "- 차단 (Disallow: /): ",
           robotsSnippet: "robots.txt에 아래 규칙을 반영해 줘:",
           bots: "- robots.txt 확인: 현재 차단된 검색·AI 검색·AI 사용자 요청 봇의 허용 여부를 검토해 줘: ",
-          llms: "- 선택 사항: /llms.txt를 읽는 도구를 위해 핵심 페이지 목록을 제공할 수 있어. Google 검색은 이 파일을 사용하지 않아.",
           after: "수정 후에는 아래 명령으로 내부 링크 크롤링까지 포함해 재검증하고 결과를 보고해 줘:"
         },
         ja: {
@@ -747,7 +751,6 @@ function renderHtml(origin) {
           blockBots: "- ブロック (Disallow: /): ",
           robotsSnippet: "robots.txt に以下のルールを反映してください:",
           bots: "- robots.txt を確認: 現在ブロックされている検索・AI検索・AIユーザーリクエストのボット: ",
-          llms: "- 任意: /llms.txt に対応するツール向けに主要ページを列挙できます。Google 検索はこのファイルを使用しません。",
           after: "修正後、内部リンククロールを含めて次のコマンドで再検証してください:"
         },
         es: {
@@ -764,7 +767,6 @@ function renderHtml(origin) {
           blockBots: "- Bloquear (Disallow: /): ",
           robotsSnippet: "Aplica estas reglas en robots.txt:",
           bots: "- Revisa robots.txt: estos bots de búsqueda, búsqueda con IA y solicitudes de usuarios están bloqueados: ",
-          llms: "- Opcional: enumera las páginas clave en /llms.txt para las herramientas que lo leen. La Búsqueda de Google no utiliza este archivo.",
           after: "Tras aplicar los cambios, verifica todo el sitio con enlaces internos usando:"
         },
         zh: {
@@ -781,7 +783,6 @@ function renderHtml(origin) {
           blockBots: "- 禁止 (Disallow: /): ",
           robotsSnippet: "请在 robots.txt 中应用以下规则:",
           bots: "- 检查 robots.txt：以下搜索、AI 搜索和 AI 用户请求爬虫当前被禁止: ",
-          llms: "- 可选：在 /llms.txt 中列出主要页面，供支持该文件的工具使用。Google 搜索不使用此文件。",
           after: "修改完成后，请运行以下命令包含全站内链爬取在内的复检:"
         }
       };
@@ -822,7 +823,7 @@ function renderHtml(origin) {
         lines.push(t.clean, "");
       }
       if (blockedSearch.length > 0 && changes.count === 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
-      if (missingLlms) lines.push(t.llms);
+      if (llmsHint) lines.push(llmsHint);
       if (gate?.rules.length) {
         const ci = (COPY[currentLang] || COPY.en).ci;
         lines.push(ci.prompt, ...gate.checks.map(({ rule, status, values }) =>
@@ -877,8 +878,9 @@ function renderHtml(origin) {
       const changes = getBotChanges(data);
 
       const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData", "platform"];
+      const items = localizeLlmsItems(data.items || [], data.llms || [], lang);
       const catCards = catOrder.map((cat) => {
-        const rows = (data.items || []).filter((i) => i.category === cat);
+        const rows = items.filter((i) => i.category === cat);
         if (!rows.length) return "";
         const listHtml = rows.map((r) =>
           '<li class="check-row">' +
@@ -1226,7 +1228,7 @@ export default {
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
       const cacheUrl = new URL("/api/audit", origin);
-      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, ci: "2",
+      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, schema: "3",
         ...(failOn && { failOn: failOn.join(",") }), ...(minScore !== undefined && { minScore }),
         ...(severity && { severity }),
         ...(sarif && { format: "sarif" }), ...(generation && { generation: JSON.stringify(generation) }) });
