@@ -41,7 +41,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 功能 | 检测内容 |
 | --- | --- |
 | 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
-| `llms.txt` 检测 | 检查 `/llms.txt` 和 `/llms-full.txt` 的 HTTP 状态、Content-Type、Markdown 标题及内链样本。文件地址直接返回 HTTP 404 或 410 时，显示可选文件未发布。HTTP 403 表示文件是否存在尚未确认，网页和 Chrome 扩展的 AI 提示词会建议先检查访问情况。Google 搜索及其 AI 功能均不使用 `llms.txt`。 [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn) |
+| `llms.txt` 检测 | 检查两个可选文件，即 Markdown 索引 `/llms.txt` 和完整文档合集 `/llms-full.txt`（含 `s`）。直接返回 HTTP 404 或 410 时标记为 INFO，HTTP 200 返回 HTML 时标记为 FAIL，HTTP 403 表示文件是否存在尚未确认。Google 搜索及其 AI 功能均不使用这些文件。 [索引提案](https://llmstxt.org/) · [文档合集约定](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn#mythbusting) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
 | CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则 |
 | AI 爬虫 robots.txt 检查 | 适用于 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User` 和 `KimiBot` 等的规则 |
@@ -145,6 +145,7 @@ CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用�
 
 ## 判定规则
 
+- **项目帮助。** 在网页检查清单、HTML 报告或 Chrome 扩展弹窗中展开检查项或指标旁的 `?`，即可了解检查内容、使用该信号的服务以及核查方式。CLI 和 MCP 的 JSON 中，可用发现项的 `checkId` 在 `checkHelp` 查找本地化说明和可用的参考链接。检查清单和 CI 评分由 Search Visibility 根据已观测的检查结果计算。
 - **页面访问。** 最终响应返回 HTTP 错误或检测到已知的访问验证页面时，页面内容检查和总评分均标记为未确认。审核仍会显示观测到的页面 HTTP 状态，以及单独获取的 robots.txt 和 `llms.txt` 证据。网页和扩展的 AI 修复提示词会要求先检查访问问题。该页面的 CI 规则标记为未确认，`--fail-on error` 等显式严重级别策略仍可能因观测到的 HTTP 访问错误而失败。扩展检查当前标签页时可以识别 DOM 中的访问验证信号，页面 HTTP 状态和响应头标记为未观测。
 - **robots.txt** 规则应用于最终 URL 的路径和查询参数。无法读取 robots.txt（429、5xx、超时或网络错误）时，爬虫访问为**未确认**，绝不显示为“允许”：网页清单和扩展会移除开关，AI 提示词也不会要求修改 robots.txt。JSON 中为 `"decision": "unknown"`、`"allowed": null`（网页 API 将这些爬虫放在 `crawlerUnverified`，与 `crawlerMatrix` 分开）。404 会显示文档记载的“无限制规则”依据。
 - **Kimi 和 DeepSeek。** 屏蔽 `Kimi-SearchBot`（搜索）或 `Kimi-User`（用户请求）的规则会触发 WARN。Kimi 说明，robots.txt 规则可能不会直接适用于用户发起的请求。屏蔽训练爬虫 `KimiBot` 仅记为 INFO。DeepSeek 的搜索文档未说明爬虫名称和 robots.txt 处理方式，因此无法判断其访问权限。

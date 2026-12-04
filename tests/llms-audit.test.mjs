@@ -42,9 +42,38 @@ test("root files distinguish ordinary absence, redirected 404, HTML fallback and
   const [index, full] = await audit();
   assert.equal(index.status, 404);
   assert.equal(index.findings[0].level, "WARN");
-  assert.match(full.findings[0].detail, /returned HTML/);
+  assert.deepEqual([full.status, full.reason, full.findings[0].level], [200, "html-response", "FAIL"]);
+  assert.match(full.findings[0].detail, /HTTP 200.*returned HTML/);
   variant = "full";
   assert.match((await audit())[0].findings.find(finding => finding.level === "WARN").detail, /short index/);
+});
+
+test("HTML file responses fail while a challenge or an HTML fragment stays a warning", async t => {
+  const requests = [];
+  const document = "<!doctype html><html><body>SPA shell\n[Do not sample](/not-a-markdown-link)</body></html>";
+  let responses = [
+    { headers: { "content-type": "application/xhtml+xml" }, body: '<?xml version="1.0"?><html/>' },
+    { headers: markdown, body: "<!-- shell -->" + document },
+  ];
+  const { origin } = await startHttpFixture(t, url => {
+    requests.push(url.pathname);
+    if (url.pathname === "/llms.txt") return responses[0];
+    if (url.pathname === "/llms-full.txt") return responses[1];
+    return { status: 404 };
+  });
+  const audit = () => withLocale("en", () => auditLlms(origin, "Fixture"));
+  const statuses = files => files.map(file => [file.status, file.reason, file.findings[0].level]);
+  const fallback = await audit();
+  assert.deepEqual(statuses(fallback), [[200, "html-response", "FAIL"], [200, "html-response", "FAIL"]]);
+  assert.equal(fallback[0].bytes, undefined);
+  assert.ok(fallback[1].bytes > 0);
+  assert.ok(fallback.every(file => !file.missing && file.hasTitle === undefined && file.samples.length === 0));
+  responses = [
+    { headers: { "content-type": "text/html", "cf-mitigated": "challenge" }, body: document },
+    { headers: markdown, body: "<!-- before fragment -->\n<main>Markdown fragment</main>" },
+  ];
+  assert.deepEqual(statuses(await audit()), [[200, "access-challenge", "WARN"], [200, "html-fragment", "WARN"]]);
+  assert.ok(!requests.includes("/not-a-markdown-link"));
 });
 
 test("link sampling is bounded and rejects an off-origin redirect before sending it", async t => {

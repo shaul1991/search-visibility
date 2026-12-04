@@ -1,7 +1,7 @@
 import { fetchResource } from "./fetch-page.mjs";
 import { canonicalDeclarations, parseHtml } from "./html.mjs";
 import { currentLocale, t } from "./locale.mjs";
-import { crawlLines, crawlSummary } from "./crawl-report.mjs";
+import { crawlHelp, crawlLines, crawlSummary } from "./crawl-report.mjs";
 import { CRAWLERS, evaluateRobots, robotsPathFor } from "./robots.mjs";
 import { checkCiRules } from "./ci-gate.mjs";
 import { indexingRules, indexingStatus } from "./index-status.mjs";
@@ -56,6 +56,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
     brokenLinks: [], redirectChains: [], orphanPages: [], errors: [],
     sitemap: { sitemapsRead: 0, truncated: false, discoveryErrors: [], warnings: [] },
     orphanCheckComplete: false, topology: [], readiness: [],
+    checkHelp: crawlHelp(),
   };
   const robots = await fetchRobots(seed, { signal: AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now()))) });
   // 429를 제외한 4xx는 파일 없음(제한 없음)이다. 429·5xx·네트워크 실패처럼 규칙을 읽지 못하면 크롤링하지 않는다.

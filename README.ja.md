@@ -41,7 +41,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 機能 | 確認できる内容 |
 | --- | --- |
 | 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
-| `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンクの有効性を確認します。ファイルのURLが直接HTTP 404または410を返すと、任意ファイルが未公開と表示されます。HTTP 403ではファイルの有無は未確認となり、WebとChrome拡張機能のAIプロンプトはまずアクセスを確認するよう案内します。Google検索はAI機能を含め、`llms.txt` を使用しません。 [Google検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja) |
+| `llms.txt` 監査 | 任意の Markdown インデックス `/llms.txt` と、ドキュメントをまとめた任意の `/llms-full.txt`（`s` を含む）を確認します。直接の HTTP 404・410 は INFO、HTTP 200 で HTML を返す場合は FAIL、HTTP 403 ではファイルの有無は未確認です。Google 検索は AI 機能を含め、これらのファイルを使用しません。 [インデックスの提案](https://llmstxt.org/) · [ドキュメントの一括公開](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja#mythbusting) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
 | CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認 |
 | AIクローラーのrobots.txtチェック | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User`、`KimiBot` などに適用される規則 |
@@ -145,6 +145,7 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 
 ## 判定ルール
 
+- **項目別ヘルプ。** Web チェックリスト、HTML レポート、Chrome 拡張機能のポップアップで、項目や指標の横にある `?` を開くと、確認の対象、利用するサービス、確認先が分かります。CLI・MCP の JSON では、診断項目の `checkId` から `checkHelp` の説明と、用意されている参照リンクを参照できます。チェックリストと CI のスコアは、観測した項目に基づいて Search Visibility が算出します。
 - **ページへのアクセス。** 最終レスポンスが HTTP エラーを返すか、既知のアクセス確認画面が検出された場合、ページ内容のチェックと総合スコアは未確認になります。観測したページの HTTP ステータスと、別途取得した robots.txt・`llms.txt` の根拠は引き続き表示します。Web と拡張機能の AI 修正プロンプトでは、まずアクセスを確認するよう案内します。そのページの CI ルールは未確認で、`--fail-on error` のように重大度を指定したポリシーは、観測した HTTP アクセスエラーで失敗する場合があります。拡張機能の現在のタブ診断では DOM 上の確認画面の兆候を検出でき、ページの HTTP ステータスとレスポンスヘッダーは未観測と表示します。
 - **robots.txt** の規則は最終URLのパスとクエリに適用します。robots.txt を読み取れない場合（429・5xx・タイムアウト・ネットワークエラー）、クローラーのアクセスは**未確認**であり「許可」とは表示しません。Webチェックリストと拡張機能はトグルを非表示にし、AIプロンプトも robots.txt の変更を指示しません。JSONは `"decision": "unknown"`、`"allowed": null` です（Web APIはこれらのボットを `crawlerMatrix` ではなく `crawlerUnverified` に入れます）。404 では文書化された「制限規則なし」の根拠を表示します。
 - **Kimi・DeepSeek**。`Kimi-SearchBot`（検索）と `Kimi-User`（ユーザーの要求）をブロックする規則は WARN です。Kimi によると、ユーザーの要求には robots.txt が直接適用されない場合があります。学習用の `KimiBot` のブロックは INFO です。DeepSeek の検索ドキュメントにはクローラー名と robots.txt の扱いの記載がないため、アクセス可否を判定できません。

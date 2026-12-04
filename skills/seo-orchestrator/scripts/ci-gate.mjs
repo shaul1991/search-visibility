@@ -134,8 +134,8 @@ export function applyCiSeverity(gate, findings, severity, auditError = false) {
 // Also serialized by the live checklist.
 export function ciPageFindings(page) {
   const target = page.finalUrl ?? page.target ?? page.url;
-  return (page.results ?? page.items ?? []).map(({ level, item, label, detail }) => ({
-    target, level, item: item ?? label, detail,
+  return (page.results ?? page.items ?? []).map(({ level, item, label, detail, checkId }) => ({
+    target, level, item: item ?? label, detail, ...(checkId && { checkId }),
   }));
 }
 

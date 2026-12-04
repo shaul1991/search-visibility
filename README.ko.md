@@ -69,7 +69,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기능 | 확인할 수 있는 것 |
 | --- | --- |
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
-| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성. 파일 경로에서 바로 HTTP 404·410이 반환되면 선택 파일 미게시로 표시합니다. HTTP 403은 파일 존재 여부를 미확인으로 표시하며, 웹과 Chrome 확장의 AI 프롬프트는 접근 여부부터 확인하도록 안내합니다. Google 검색은 AI 기능을 포함해 `llms.txt`를 사용하지 않습니다. [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko) |
+| `llms.txt` 감사 | 선택 파일인 마크다운 인덱스 `/llms.txt`와 전체 문서 묶음 `/llms-full.txt`(`s` 포함)를 검사합니다. 직접 반환된 HTTP 404·410은 INFO, HTTP 200의 HTML 응답은 FAIL, HTTP 403은 파일 존재 여부 미확인입니다. Google 검색은 AI 기능을 포함해 이 파일을 사용하지 않습니다. [인덱스 제안](https://llmstxt.org/) · [문서 묶음 관례](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko#mythbusting) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
 | CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인 |
 | AI 크롤러 robots.txt 점검 | 최종 URL의 검색용(`Kimi-SearchBot` 등)·사용자 요청용(`Kimi-User`)·학습용(`GPTBot`, `KimiBot`) 규칙 |
@@ -231,6 +231,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 
 ## 판정 기준
 
+- **항목별 도움말.** 웹 체크리스트, HTML 보고서, Chrome 확장 팝업에서 항목이나 지표 옆의 `?`를 열면 점검 대상, 활용 서비스와 확인 방법을 볼 수 있습니다. CLI·MCP JSON의 진단 항목에 있는 `checkId`로 `checkHelp`에서 해당 언어의 설명과 제공되는 참고 링크를 찾을 수 있습니다. 체크리스트와 CI 점수는 Search Visibility가 관측한 점검 결과로 계산합니다.
 - **페이지 접근.** 최종 응답이 HTTP 오류를 반환하거나 알려진 접근 확인 화면(챌린지)이 감지되면 페이지 콘텐츠 점검과 전체 점수는 미확인입니다. 관측한 페이지 HTTP 상태와 별도로 수집한 robots.txt·`llms.txt` 근거는 보고서에 표시합니다. 웹과 확장의 AI 수정 프롬프트는 접근 문제부터 확인하도록 안내합니다. 해당 페이지의 CI 규칙은 미확인이며, `--fail-on error`처럼 심각도를 명시한 정책은 관측된 HTTP 접근 오류로 실패할 수 있습니다. 확장의 현재 탭 점검은 DOM에 나타난 챌린지 신호를 확인할 수 있으며, 페이지 HTTP 상태와 응답 헤더는 미관측으로 표시합니다.
 - **robots.txt** 규칙은 최종 URL의 경로와 쿼리에 적용합니다. robots.txt를 읽지 못하면(429·5xx·타임아웃·네트워크 오류) 크롤러 접근은 **미확인**이며 "허용"으로 표시하지 않습니다. 웹 체크리스트와 확장은 토글을 없애고 AI 프롬프트도 robots.txt 변경을 지시하지 않습니다. JSON은 `"decision": "unknown"`, `"allowed": null`입니다(웹 API는 이 봇을 `crawlerMatrix`가 아닌 `crawlerUnverified`에 담습니다). 404는 문서화된 "제한 규칙 없음" 근거를 표시합니다.
 - **Kimi·DeepSeek.** `Kimi-SearchBot`(검색)과 `Kimi-User`(사용자 요청)를 차단하는 규칙은 WARN입니다. Kimi는 사용자 요청에는 robots.txt가 직접 적용되지 않을 수 있다고 설명합니다. 학습용 `KimiBot` 차단은 INFO입니다. DeepSeek 검색 문서에는 크롤러 이름과 robots.txt 처리 방식이 없어 접근 여부를 판정할 수 없습니다.
@@ -371,7 +372,9 @@ npx --package=search-visibility seo-check https://example.com/docs --lang ko --j
 
 URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
 
-두 파일은 선택 사항입니다. 파일 경로에서 바로 반환된 404·410은 INFO로 표시합니다. 403은 관측한 응답 코드를 그대로 기록하고 파일 존재 여부는 미확인으로 표시합니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)
+원 제안은 마크다운 인덱스의 이름을 `/llms.txt`로 정합니다. 일부 문서 서비스는 전체 문서를 하나로 묶은 선택 파일 `/llms-full.txt`도 제공합니다. 점검은 `s`를 포함한 문서화된 경로를 확인합니다. `/llm-full.txt`는 별도 URL입니다. [원 제안](https://github.com/AnswerDotAI/llms-txt/blob/4c5e0282d8307b7edd5c1abf4347ab44f3934f33/nbs/index.md) · [문서 묶음 관례](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt)
+
+두 파일은 선택 사항이므로 직접 반환된 HTTP 404·410은 INFO입니다. HTTP 200이어도 HTML을 반환하면 요청한 URL에서 기대한 문서를 제공하지 못한 것이므로 FAIL입니다. SPA가 일치하는 경로를 찾지 못해 기본 HTML을 반환하는 설정은 가능한 원인 중 하나입니다. HTTP 403은 파일 존재 여부 미확인이며, 웹과 Chrome 확장의 AI 프롬프트는 접근 여부부터 확인하도록 안내합니다. 그 밖의 미디어 유형 불일치, 깨진 마크다운 링크, 전체 문서만 게시하고 인덱스를 누락한 경우는 WARN으로 표시할 수 있습니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [SPA 경로 재작성](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/#history-pushstate-and-single-page-apps)
 
 ## 내부 링크 크롤링
 

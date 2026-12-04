@@ -1,11 +1,12 @@
 import { buildExtensionPrompt, evaluatePageSnapshot, evaluateSelectedAudit, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { findingHelpKey, renderAuditHelp } from "./audit-help.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "./ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
 import { localizeLlmsItems } from "./llms-status.mjs";
 import { describePageAccess, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 
-import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
+import { CRAWLERS, CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
 const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 const RELEASE_API = "https://api.github.com/repos/shaul1991/search-visibility/releases/latest";
@@ -48,6 +49,7 @@ const UI = {
     blocked: "Blocked",
     changed: "Changed",
     checksTitle: "Checklist Details",
+    scoreLabel: "Checklist score",
     importLink: "Import data & compare reports ↗",
   },
   ko: {
@@ -77,6 +79,7 @@ const UI = {
     blocked: "차단",
     changed: "변경",
     checksTitle: "상세 체크리스트",
+    scoreLabel: "체크리스트 점수",
     importLink: "자료 가져오기·보고서 비교 ↗",
   },
   ja: {
@@ -106,6 +109,7 @@ const UI = {
     blocked: "ブロック",
     changed: "変更",
     checksTitle: "詳細チェックリスト",
+    scoreLabel: "チェックリストのスコア",
     importLink: "データ取り込み・レポート比較 ↗",
   },
   es: {
@@ -135,6 +139,7 @@ const UI = {
     blocked: "Bloqueado",
     changed: "Editado",
     checksTitle: "Lista de verificación",
+    scoreLabel: "Puntuación de la lista de verificación",
     importLink: "Importar datos y comparar informes ↗",
   },
   zh: {
@@ -164,6 +169,7 @@ const UI = {
     blocked: "禁止",
     changed: "已改",
     checksTitle: "详细检查项",
+    scoreLabel: "检查表评分",
     importLink: "导入数据与对比报告 ↗",
   },
 };
@@ -220,9 +226,10 @@ async function collectInPage(draftsOnly = false) {
 
   // <base href>가 다른 출처를 가리켜도 항상 페이지 출처의 파일을 읽는다.
   async function safeText(path, { limit = 200000, skipErrorBody = false } = {}) {
+    let metadata;
     try {
       const res = await fetch(new URL(path, location.origin).href, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-      const metadata = { status: res.status, redirected: res.redirected, contentType: res.headers.get("content-type") || "",
+      metadata = { status: res.status, redirected: res.redirected, contentType: res.headers.get("content-type") || "",
         cfMitigated: res.headers.get("cf-mitigated") };
       if (skipErrorBody && !res.ok) {
         res.body?.cancel().catch(() => {});
@@ -231,7 +238,8 @@ async function collectInPage(draftsOnly = false) {
       const body = (await res.text()).slice(0, limit);
       return { ...metadata, body };
     } catch (error) {
-      return { status: 0, contentType: "", body: "", errorKind: error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network" };
+      return { status: 0, contentType: "", ...(skipErrorBody && metadata), body: "",
+        errorKind: error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network" };
     }
   }
 
@@ -296,7 +304,7 @@ function indexingBanner(indexing, t, truncated = false) {
   const title = partial ? `${titles["partial-block"]} (${[...new Set(indexing.blocks.map((b) => b.scope))].join(", ")}${indexing.omitted ? ", …" : ""})`
     : titles[truncated && indexing.verdict === "unverified" ? "truncated" : indexing.verdict] || indexing.verdict;
   const unreadable = indexing.crawlBlocked?.join(", ");
-  return `<section class="card banner banner-${unreadable ? "WARN" : tone}"><strong>${esc(title)}</strong>${lines ? `<ul>${lines}${more}</ul>` : ""}${unreadable ? `<p>${esc(t.crawlBlocked)} ${esc(unreadable)}</p>` : ""}</section>`;
+  return `<section class="card banner banner-${unreadable ? "WARN" : tone}"><strong>${esc(title)}</strong>${lines ? `<ul>${lines}${more}</ul>` : ""}${unreadable ? `<p>${esc(t.crawlBlocked)} ${esc(unreadable)}</p>` : ""}${renderAuditHelp("indexing", lang, esc, title)}</section>`;
 }
 
 function render() {
@@ -308,6 +316,7 @@ function render() {
       generation: rawSnapshot.draftHtml ? { targets: draftTargets } : undefined }) : null);
   if (!report) return;
   const accessCopy = PAGE_ACCESS_COPY[lang] ?? PAGE_ACCESS_COPY.en;
+  const accessNote = report.pageAccess ? describePageAccess(report.pageAccess, lang) : "";
 
   const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
   const minScore = minimum ?? (severity ? 80 : undefined);
@@ -326,12 +335,15 @@ function render() {
 
   const bots = [...(report.crawlerMatrix || []), ...(report.crawlerUnverified || [])];
   const botsHtml = bots.map((b) => {
+    const role = b.role ?? CRAWLERS.find(bot => bot.agent === b.agent)?.role;
+    const help = renderAuditHelp(role ? `crawler-${role}` : "robots-txt", lang, esc, b.agent);
     // 규칙을 읽지 못한 봇은 토글 없이 미확인으로 표시한다.
     if (typeof b.allowed !== "boolean") {
       return `
       <div class="bot-pill">
         <div class="bot-top"><span class="bot-agent">${esc(b.agent)}</span></div>
         <div class="bot-sub"><span>${esc(b.labels?.[lang] || b.label)}</span><span class="badge badge-INFO">${esc(t.unknown)}</span></div>
+        ${help}
       </div>`;
     }
     const desired = !report.pageAccess && Object.prototype.hasOwnProperty.call(overrides, b.agent) ? overrides[b.agent] : b.allowed;
@@ -346,6 +358,7 @@ function render() {
           <span>${esc(b.labels?.[lang] || b.label)}</span>
           <span class="badge ${desired ? "badge-PASS" : "badge-WARN"}">${esc(desired ? t.allowed : t.blocked)}</span>
         </div>
+        ${help}
       </div>`;
   }).join("");
 
@@ -355,7 +368,12 @@ function render() {
     <div class="check-row">
       <span><span class="badge badge-${esc(i.level)}">${esc(i.level)}</span></span>
       <span class="check-label">${esc(i.label)}</span>
-      <span class="check-detail">${esc(i.detail)}</span>
+      <div class="check-detail">${esc(i.detail)}${renderAuditHelp(findingHelpKey(i), lang, esc, i.label)}</div>
+    </div>`).join("");
+  const badges = ["PASS", "WARN", "FAIL", "INFO"].map(level => `
+    <div class="status-context">
+      <span class="badge badge-${level}">${level} ${esc(report.counts[level])}</span>
+      ${renderAuditHelp(level.toLowerCase(), lang, esc, level)}
     </div>`).join("");
 
   const webLink = report.isPublic
@@ -375,20 +393,18 @@ function render() {
 
   app.innerHTML = `
     ${modeBanner}
-    ${report.pageAccess ? `<p class="card banner banner-WARN">${esc(describePageAccess(report.pageAccess, lang))}</p>` : indexingBanner(report.indexing, t, report.truncated)}
-    ${!report.pageAccess && report.truncated ? `<p class="card banner banner-WARN">${esc(t.truncatedNote)}</p>` : ""}
+    ${report.pageAccess ? `<section class="card banner banner-WARN">${esc(accessNote)}${renderAuditHelp("access", lang, esc, accessNote)}</section>` : indexingBanner(report.indexing, t, report.truncated)}
+    ${!report.pageAccess && report.truncated ? `<section class="card banner banner-WARN">${esc(t.truncatedNote)}${renderAuditHelp("page-size", lang, esc, t.truncatedNote)}</section>` : ""}
     <section class="card">
       <div class="score-row">
         <div>
           ${report.score == null ? `<div class="score">${esc(accessCopy.scoreUnavailable)}</div>` : `<div class="score">${esc(report.score)}<span style="font-size:13px;color:var(--muted)"> / 100</span></div>`}
           <div class="url-line">${esc(report.url)}</div>
+          ${renderAuditHelp("checklist-score", lang, esc, t.scoreLabel)}
         </div>
       </div>
       <div class="badges">
-        <span class="badge badge-PASS">PASS ${esc(report.counts.PASS)}</span>
-        <span class="badge badge-WARN">WARN ${esc(report.counts.WARN)}</span>
-        <span class="badge badge-FAIL">FAIL ${esc(report.counts.FAIL)}</span>
-        <span class="badge badge-INFO">INFO ${esc(report.counts.INFO)}</span>
+        ${badges}
       </div>
       <label class="intent"><input type="checkbox" id="exclude-intent"${excludeIntent ? " checked" : ""} /> ${esc(t.excludeIntent)}</label>
       ${mode === "tab" ? `<div class="scope-note">${esc(t.tabScope)}</div>` : ""}
@@ -399,7 +415,7 @@ function render() {
       <pre class="prompt-box">${esc(prompt)}</pre>
     </section>
 
-    ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap)}
+    ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey)}
     ${report.pageAccess ? "" : renderDrafts(report.generation, roadmap, esc)}
 
     <section class="card">
@@ -408,7 +424,7 @@ function render() {
         ${changedCount > 0 ? `<button type="button" class="btn-outline" id="reset-bots" style="padding:2px 8px;font-size:11px">${esc(t.reset)} (${changedCount})</button>` : ""}
       </div>
       <div class="scope-note">${esc(CRAWLER_SCOPE_NOTES[lang] || CRAWLER_SCOPE_NOTES.en)}</div>
-      ${bots.some((b) => typeof b.allowed !== "boolean") ? `<div class="scope-note">${esc(t.robotsUnread)}</div>` : ""}
+      ${bots.some((b) => typeof b.allowed !== "boolean") ? `<div class="scope-note">${esc(t.robotsUnread)}${renderAuditHelp("unverified", lang, esc, t.unknown)}</div>` : ""}
       <div class="bot-grid">${botsHtml}</div>
     </section>
 

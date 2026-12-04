@@ -1,4 +1,5 @@
 import { currentLocale, t } from "./locale.mjs";
+import { auditHelpMap, renderAuditHelp } from "./audit-help.mjs";
 import { html, renderCitationGaps, renderPercentBar } from "./visibility-report.mjs";
 import { pairObservations } from "./comparison-pairs.mjs";
 import { pageAccessIssue } from "./page-access.mjs";
@@ -12,6 +13,8 @@ const engineKey = name => name.normalize("NFKC").toLowerCase();
 export const MAX_HISTORY_REPORTS = 10;
 const scoreOf = ({ score }) => typeof score?.ruleset === "string" && Number.isFinite(score.value) &&
   score.value >= 0 && score.value <= 100 ? { value: score.value, ruleset: score.ruleset } : null;
+const help = key => renderAuditHelp(key, currentLocale(), html);
+const comparisonHelp = keys => auditHelpMap(keys.map(checkId => ({ checkId })), currentLocale());
 
 // 보고서에는 담기지만 전후 비교를 계산하지 않는 자료. 키는 report.json의 위치이며 notCompared의 code로 쓴다.
 const NOT_COMPARED = {
@@ -283,6 +286,8 @@ function compareSnapshots(before, after) {
   const score = comparisonScore(before, after, siteComparable);
   return {
     schemaVersion: 1, kind: "comparison", locale: currentLocale(), generatedAt: new Date().toISOString(),
+    checkHelp: comparisonHelp(["report-comparison", ...(score ? ["ci-score"] : []), "fail", "warn",
+      "search-performance", "ai-observations", ...(before.competition || after.competition ? ["ai-competition"] : [])]),
     before: before.metadata, after: after.metadata,
     site: {
       before: before.site, after: after.site, sameTargets, comparable: siteComparable, reasons,
@@ -309,6 +314,8 @@ export function compareHistory(reports) {
   const snapshots = reports.map((report, index) => snapshot(report, String(index + 1)));
   return {
     schemaVersion: 1, kind: "history", locale: currentLocale(), generatedAt: new Date().toISOString(),
+    checkHelp: comparisonHelp(["report-comparison", "ci-score", "fail", "warn",
+      ...(snapshots.some(snapshot => snapshot.competition?.brands?.length) ? ["ai-competition"] : [])]),
     snapshots: snapshots.map(({ metadata, site, score, competition, inputs }) => ({
       ...metadata, score, fail: site.pages > site.auditErrors ? site.fail : null,
       warn: site.pages > site.auditErrors ? site.warn : null,
@@ -362,6 +369,7 @@ export function renderHistory({ snapshots, steps }) {
   return `<!doctype html><html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1>
+${help("report-comparison")}${help("ci-score")}
 <p>${t("같은 점검 조건에서 관측한 공용 CI 규칙의 점수만 선으로 연결합니다.", "Lines connect common CI rule scores only when audit conditions match.")}</p>
 ${scoreTrend(snapshots.map(row => row.score?.value), steps.map(step => step.score))}
 <table><caption>${t("보고서별 기술 점검", "Technical checks by report")}</caption>
@@ -374,7 +382,7 @@ ${steps.map((step, index) => step.reasons.length || step.score?.delta === null ?
 ${snapshots.some(row => row.notCompared?.length) ? `<section><h2>${t("추이에 포함하지 않은 자료", "Inputs excluded from the trend")}</h2>
 <ul>${snapshots.map((row, index) => row.notCompared?.length ? `<li>${index + 1} · ${row.notCompared.map(code =>
   html(Object.hasOwn(NOT_COMPARED, code) ? NOT_COMPARED[code]() : code)).join(", ")}</li>` : "").join("")}</ul></section>` : ""}
-${citations ? `<section><h2>${t("리포트별 경쟁사 인용률", "Competitive citation rates by report")}</h2>${citations}</section>` : ""}
+${citations ? `<section><h2>${t("리포트별 경쟁사 인용률", "Competitive citation rates by report")}</h2>${help("ai-competition")}${citations}</section>` : ""}
 </main></body></html>\n`;
 }
 
@@ -429,6 +437,7 @@ export function renderComparison({ before, after, site, searchPerformance: searc
     <ul>${notCompared.map(entry => `<li>${html(describeNotCompared(entry))}</li>`).join("")}</ul></section>` : "";
   const competition = ai.competition;
   const competitionSection = competition ? `<section><h2>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</h2>
+    ${help("ai-competition")}
     <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같고 모든 답변이 같은 조건으로 짝지어질 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides, with every answer paired under matching conditions.")}</p>
     ${competition.brands.map(brand => table(brand.brand,
       row(t("관측 답변", "Observed answers"), brand.sampleSize) +
@@ -442,23 +451,27 @@ export function renderComparison({ before, after, site, searchPerformance: searc
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>
+${help("report-comparison")}
 <p>${t("—는 측정값 또는 비교값이 없음을 뜻합니다. 비율 증감은 퍼센트포인트입니다.", "A dash marks an unavailable value or change. Rate changes use percentage points.")}</p>
 ${excludedSection}<section><h2>${t("사이트 진단", "Site audit")}</h2>
 <p>${t("동일한 페이지를 같은 색인 목표와 점검 규칙으로, 오류·잘림 없이 robots.txt까지 읽었을 때 증감을 표시합니다.", "Changes require the same pages, indexing intent and audit rules, with complete audits and readable robots.txt.")}</p>
 ${site.reasons?.length ? `<ul>${site.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}
 ${site.score ? scoreTrend([site.score.before, site.score.after], [site.score]) : ""}
+${site.score ? help("ci-score") : ""}
 ${table(t("발견 항목", "Findings"), row("FAIL", site.fail) + row("WARN", site.warn) +
     (site.score ? row(t("CI 규칙 점수", "CI rule score"), site.score) : "") +
     coverage(t("페이지 대상", "Page targets"), "pages") +
     coverage(t("페이지 점검 오류", "Page audit errors"), "auditErrors") +
     coverage(t("사이트맵 탐색 오류", "Sitemap discovery errors"), "discoveryErrors"))}</section>
 <section><h2>Search Console</h2>
+${help("search-performance")}
 <p>${t("차원", "Dimensions")} · ${html(search.dimensions.before ?? "—")} → ${html(search.dimensions.after ?? "—")}</p>
 <p>${t("같은 속성·보고서 종류·차원·검색 유형·집계 단위·시간대·필터이고 길이가 같은 완료된 기간일 때 증감을 계산합니다.", "Changes require the same property, report type, dimension, search type, aggregation, time zone and filters over completed periods of equal length.")}</p>
 ${verdict(search)}
 ${scopeTable(search)}
 ${table(t("검색 실적", "Search performance"), row(t("노출수", "Impressions"), search.impressions) + row(t("클릭수", "Clicks"), search.clicks) + row("CTR", search.ctr, true))}</section>
 <section><h2>${t("엔진별 AI 답변 관측", "AI answer observations by engine")}</h2>
+${help("ai-observations")}
 <p>${t("질문 원문·엔진·모드·로캘·접속 지역·반복 회차가 같은 답변끼리 짝지어 증감을 계산합니다. 전체 표본의 비율은 항상 표시하며, 두 표본이 모두 짝지어질 때만 전체 증감을 표시합니다.",
   "Changes use answer pairs with the same question, engine, mode, locale, access region and run. Full-sample rates are always shown; a full-sample change appears only when every answer is paired.")}</p>
 ${ai.byEngine.length ? ai.byEngine.map(engineSection).join("\n")

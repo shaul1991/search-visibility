@@ -1,8 +1,9 @@
 import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { AUDIT_CHECK_HELP, AUDIT_HELP_COPY, FINDING_HELP_ALIASES, auditHelp, findingHelpKey, renderAuditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
-import { LLMS_STATUS_COPY, llmsHttpFinding, llmsPromptLine, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { LLMS_STATUS_COPY, llmsContentFinding, llmsHttpFinding, llmsPromptLines, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
@@ -151,6 +152,14 @@ function renderHtml(origin) {
     .check-row:first-child { border-top: 0; padding-top: 0; }
     .check-label { font-weight: 600; }
     .check-detail { color: var(--muted); word-break: break-word; }
+    .audit-help { display: inline-block; vertical-align: middle; margin-inline-start: 4px; font-size: 12px; font-weight: 400; }
+    .audit-help[open] { display: block; margin: 6px 0; }
+    .audit-help > summary { display: inline-grid; place-items: center; border: 1px solid #8798a7; border-radius: 50%; inline-size: 1.5rem; block-size: 1.5rem; color: var(--muted); list-style: none; cursor: pointer; }
+    .audit-help > summary::-webkit-details-marker { display: none; }
+    .audit-help > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+    .audit-help-body { margin: 4px 0; color: var(--muted); overflow-wrap: anywhere; }
+    .audit-help-body p { margin: 4px 0; }
+    .ci-help-row { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
     .error-box { background: var(--fail-bg); color: var(--fail-ink); border-radius: 12px; padding: 16px 18px; font-weight: 600; margin-bottom: 18px; }
     .loading-box { text-align: center; padding: 48px 20px; color: var(--muted); }
     .cta-box { background: #173126; color: #fff; border-radius: 14px; padding: 22px 24px; margin-top: 24px; }
@@ -255,8 +264,15 @@ function renderHtml(origin) {
     const downloadJson = ${downloadJson.toString()};
     const LLMS_STATUS_COPY = ${JSON.stringify(LLMS_STATUS_COPY)};
     const llmsHttpFinding = ${llmsHttpFinding.toString()};
-    const llmsPromptLine = ${llmsPromptLine.toString()};
+    const llmsContentFinding = ${llmsContentFinding.toString()};
+    const llmsPromptLines = ${llmsPromptLines.toString()};
     const localizeLlmsItems = ${localizeLlmsItems.toString()};
+    const AUDIT_CHECK_HELP = ${JSON.stringify(AUDIT_CHECK_HELP)};
+    const AUDIT_HELP_COPY = ${JSON.stringify(AUDIT_HELP_COPY)};
+    const FINDING_HELP_ALIASES = ${JSON.stringify(FINDING_HELP_ALIASES)};
+    const auditHelp = ${auditHelp.toString()};
+    const findingHelpKey = ${findingHelpKey.toString()};
+    const renderAuditHelp = ${renderAuditHelp.toString()};
     const PAGE_ACCESS_COPY = ${JSON.stringify(PAGE_ACCESS_COPY)};
     const pageAccessIssue = ${pageAccessIssue.toString()};
     const normalizePageAccessReport = ${normalizePageAccessReport.toString()};
@@ -710,7 +726,7 @@ function renderHtml(origin) {
       const issues = localizeLlmsItems(data.items || [], llms, currentLang).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => ["search", "ai-search", "ai-user"].includes(b.role) && b.allowed === false);
       const unreadBots = (data.crawlerUnverified || []).length > 0;
-      const llmsHint = llmsPromptLine(llms, currentLang);
+      const llmsHints = llmsPromptLines(llms, currentLang);
       const changes = getBotChanges(data);
 
       const P = {
@@ -832,7 +848,7 @@ function renderHtml(origin) {
         lines.push(t.clean, "");
       }
       if (blockedSearch.length > 0 && changes.count === 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
-      if (llmsHint) lines.push(llmsHint);
+      lines.push(...llmsHints);
       if (gate?.rules.length) {
         const ci = (COPY[currentLang] || COPY.en).ci;
         lines.push(ci.prompt, ...gate.checks.map(({ rule, status, values }) =>
@@ -864,6 +880,7 @@ function renderHtml(origin) {
       const unreadable = indexing.crawlBlocked && indexing.crawlBlocked.length ? indexing.crawlBlocked.join(", ") : "";
       return '<section class="card index-banner tone-' + (unreadable ? "WARN" : tones[indexing.verdict] || "INFO") + '" role="status">' +
         '<h2>' + esc(title) + '</h2>' +
+        renderAuditHelp("indexing", lang, esc, title) +
         (rows ? '<ul>' + rows + '</ul>' : '') +
         (unreadable ? '<p><strong>' + esc(c.crawlBlocked) + ' ' + esc(unreadable) + '</strong></p>' : '') +
         '<p>' + esc((indexing.intent === "exclude" ? c.excludeNote + " " : "") + c.indexNote) + '</p></section>';
@@ -873,6 +890,7 @@ function renderHtml(origin) {
       const data = normalizePageAccessReport(report, lang);
       const c = COPY[lang] || COPY.en;
       const accessCopy = PAGE_ACCESS_COPY[lang] || PAGE_ACCESS_COPY.en;
+      const help = (key, label) => renderAuditHelp(key, lang, esc, label);
       const results = document.getElementById("results");
       document.getElementById("empty-guide").classList.add("hidden");
       results.classList.remove("hidden");
@@ -896,7 +914,7 @@ function renderHtml(origin) {
         const listHtml = rows.map((r) =>
           '<li class="check-row">' +
             '<span><span class="badge badge-' + esc(r.level) + '">' + esc(r.level) + '</span></span>' +
-            '<span class="check-label">' + esc(r.label) + '</span>' +
+            '<div class="check-label">' + esc(r.label) + help(findingHelpKey(r), r.label) + '</div>' +
             '<span class="check-detail">' + esc(r.detail) + '</span>' +
           '</li>'
         ).join("");
@@ -905,12 +923,13 @@ function renderHtml(origin) {
 
       const botHtml = (data.crawlerMatrix || []).concat(data.crawlerUnverified || []).map((b) => {
         const evidence = b.rule ? "User-agent: " + b.group + ", " + b.rule.type + ": " + b.rule.path : "";
+        const botHelp = help(b.role ? "crawler-" + b.role : "robots-txt", b.agent);
         if (typeof b.allowed !== "boolean") {
           return '<div class="bot-pill" data-bot-card="' + esc(b.agent) + '">' +
             '<div class="bot-name"><span class="bot-agent">' + esc(b.agent) + '</span></div>' +
             '<div class="bot-meta"><span class="bot-label">' + esc(b.labels?.[lang] || b.label) + '</span>' +
               '<span class="bot-badges"><span class="badge badge-INFO">' + esc(c.unverified) + '</span></span></div>' +
-          '</div>';
+          botHelp + '</div>';
         }
         const desired = Object.prototype.hasOwnProperty.call(botOverrides, b.agent) ? botOverrides[b.agent] : b.allowed;
         const isChanged = desired !== b.allowed;
@@ -929,7 +948,7 @@ function renderHtml(origin) {
               '<span class="badge ' + (desired ? 'badge-PASS' : 'badge-WARN') + '">' + esc(desired ? c.allowed : c.blocked) + '</span>' +
             '</span>' +
           '</div>' +
-        '</div>';
+        botHelp + '</div>';
       }).join("");
 
       const unread = (data.crawlerUnverified || []).length > 0;
@@ -938,15 +957,15 @@ function renderHtml(origin) {
       results.innerHTML =
         (data.pageAccess ? '' : indexingBanner(data, c)) +
         '<div class="summary-grid">' +
-          '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + '</div><div class="stat-value">' + score + '</div>' +
+          '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + help(data.pageAccess ? "access" : "checklist-score", c.scoreLabel) + '</div><div class="stat-value">' + score + '</div>' +
             '<div class="badges">' +
-              '<span class="badge badge-PASS">PASS ' + esc(data.counts.PASS) + '</span>' +
-              '<span class="badge badge-WARN">WARN ' + esc(data.counts.WARN) + '</span>' +
-              '<span class="badge badge-FAIL">FAIL ' + esc(data.counts.FAIL) + '</span>' +
-              '<span class="badge badge-INFO">INFO ' + esc(data.counts.INFO) + '</span>' +
+              '<div><span class="badge badge-PASS">PASS ' + esc(data.counts.PASS) + '</span>' + help("pass", "PASS") + '</div>' +
+              '<div><span class="badge badge-WARN">WARN ' + esc(data.counts.WARN) + '</span>' + help("warn", "WARN") + '</div>' +
+              '<div><span class="badge badge-FAIL">FAIL ' + esc(data.counts.FAIL) + '</span>' + help("fail", "FAIL") + '</div>' +
+              '<div><span class="badge badge-INFO">INFO ' + esc(data.counts.INFO) + '</span>' + help("info", "INFO") + '</div>' +
             '</div>' +
           '</div>' +
-          '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + '</div>' +
+          '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + help("http-status", c.targetLabel) + '</div>' +
             '<div style="font-size:16px;font-weight:700;word-break:break-all">' + esc(data.finalUrl) + '</div>' +
             '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.pageAccess ? accessCopy[data.pageAccess.reason] : data.preview?.title || "") + '</div>' +
             (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
@@ -956,7 +975,7 @@ function renderHtml(origin) {
             '</div>' +
           '</div>' +
         '</div>' +
-        renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap) +
+        renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey) +
         (data.pageAccess ? '' : renderDrafts(data.generation, roadmap, esc)) +
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
@@ -1241,7 +1260,7 @@ export default {
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
       const cacheUrl = new URL("/api/audit", origin);
-      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, schema: "4",
+      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, schema: "6",
         ...(failOn && { failOn: failOn.join(",") }), ...(minScore !== undefined && { minScore }),
         ...(severity && { severity }),
         ...(sarif && { format: "sarif" }), ...(generation && { generation: JSON.stringify(generation) }) });

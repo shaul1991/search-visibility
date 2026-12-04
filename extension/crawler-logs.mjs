@@ -1,4 +1,5 @@
 import { CRAWLERS, evaluateRobots, readRobots } from "./robots.mjs";
+import { renderAuditHelp } from "./audit-help.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
 import { html, number } from "./report-html.mjs";
 
@@ -445,7 +446,7 @@ export function renderCrawlerLogSections({ format, records, byCrawler, topPaths,
       : `<td>${typeof value === "number" ? number(value) : html(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   const problemRows = (bottlenecks?.paths ?? []).map(({ agent, path, status, requests, reason }) =>
     [path, agent, status, requests, reason === "allowed-by-snapshot" ? t("스냅샷에서 허용", "Allowed by snapshot") : t("기록된 404", "Observed 404")]);
-  return `<section aria-label="${title}"><h2>${title}</h2><p>${t("입력 형식", "Input format")} · ${html(format)}</p>
+  return `<section aria-label="${title}"><h2>${title}</h2>${renderAuditHelp("bot-logs", currentLocale(), html, title)}<p>${t("입력 형식", "Input format")} · ${html(format)}</p>
 <p>${t("각 기록의 User-Agent 주장으로 분류합니다. 방문 주체의 실제 신원과 고유 요청 수는 확인하지 않습니다.",
     "Classification uses User-Agent claims on each record. Bot identity and unique request counts are unverified.")}</p>
 <h3>${observed}</h3>${tables([t("종류", "Type"), count], summary)}
@@ -477,5 +478,6 @@ function renderLogHtml(report) {
 <title>${title}</title><style>body{font:1rem/1.55 system-ui,sans-serif;margin:1rem;color:#192c29;background:#f5f8f6;overflow-wrap:anywhere}
 main{max-width:68rem;margin:auto}section{background:#fff;border:1px solid #becbc5;border-radius:.7rem;padding:1rem;margin:1rem 0}
 h1,h2,h3{margin:.25rem 0 .7rem}.table{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid #becbc5;padding:.4rem .55rem}
+.audit-help > summary{cursor:help;font-weight:600}
 </style></head><body><main><h1>${title}</h1>${renderCrawlerLogSections(report)}</main></body></html>\n`;
 }

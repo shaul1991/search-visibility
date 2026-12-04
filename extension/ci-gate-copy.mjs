@@ -63,13 +63,14 @@ export const CI_GATE_COPY = {
 };
 
 // The Worker embeds the function source, so all dependencies are arguments.
-export function renderCiGate(gate, rules, copy, open, escapeHtml, score, roadmap) {
+export function renderCiGate(gate, rules, copy, open, escapeHtml, score, roadmap, lang = "en", renderHelp = () => "", findingHelpKey = () => "general") {
+  const help = (key, label) => renderHelp(key, lang, escapeHtml, label);
   const labels = rules.map((rule) =>
-    `<label class="ci-rule"><input type="checkbox" data-ci-rule="${escapeHtml(rule)}"${gate?.rules.includes(rule) ? " checked" : ""}> ${escapeHtml(copy.rules[rule])} <code>${escapeHtml(rule)}</code></label>`
+    `<div class="ci-help-row"><label class="ci-rule"><input type="checkbox" data-ci-rule="${escapeHtml(rule)}"${gate?.rules.includes(rule) ? " checked" : ""}> ${escapeHtml(copy.rules[rule])} <code>${escapeHtml(rule)}</code></label>${help(rule, copy.rules[rule])}</div>`
   ).join("");
-  const results = gate ? `<p><strong>${escapeHtml(copy.status[gate.status])}</strong></p><ul>${
-    gate.checks.map(({ rule, status, values }) => `<li><code>${escapeHtml(rule)}</code> · ${escapeHtml(copy.status[status])}${values.length ? ` · ${escapeHtml(values.join(", "))}` : ""}</li>`).join("")
-  }${(gate.findings ?? []).slice(0, 20).map(({ item, detail }) => `<li>${escapeHtml(item)} · ${escapeHtml(detail)}</li>`).join("")}
+  const results = gate ? `<div><strong>${escapeHtml(copy.status[gate.status])}</strong> ${help(gate.status, copy.status[gate.status])}</div><ul>${
+    gate.checks.map(({ rule, status, values }) => `<li><code>${escapeHtml(rule)}</code> · ${escapeHtml(copy.status[status])}${values.length ? ` · ${escapeHtml(values.join(", "))}` : ""} ${help(rule, copy.rules[rule])}</li>`).join("")
+  }${(gate.findings ?? []).slice(0, 20).map(finding => `<li>${escapeHtml(finding.item)} · ${escapeHtml(finding.detail)} ${help(findingHelpKey(finding), finding.item)}</li>`).join("")}
   </ul>${gate.status === "unverified" ? `<p>${escapeHtml(copy.unverified)}</p>` : ""}` : "";
   const threshold = roadmap ? `<label class="ci-rule" for="ci-min-score">${escapeHtml(roadmap.minimum)}
     <input id="ci-min-score" type="number" min="0" max="100" step="1" value="${escapeHtml(gate?.minScore ?? "")}"></label>
@@ -77,10 +78,11 @@ export function renderCiGate(gate, rules, copy, open, escapeHtml, score, roadmap
       <select id="ci-severity">${["", "error", "warning"].map((value, index) =>
         `<option value="${value}"${(gate?.severity ?? "") === value ? " selected" : ""}>${escapeHtml(roadmap.severityOptions[index])}</option>`).join("")}</select>
     </label>
-    <p>${escapeHtml(roadmap.score)} · ${escapeHtml(score?.value == null ? copy.status.unverified : score.value + "/100")}</p>
+    ${help("ci-severity", roadmap.severity)}
+    <div>${escapeHtml(roadmap.score)} · ${escapeHtml(score?.value == null ? copy.status.unverified : score.value + "/100")} ${help("ci-score", roadmap.score)}</div>
     ${gate ? `<button type="button" class="btn-outline" id="download-sarif">${escapeHtml(roadmap.sarif)}</button>` : ""}` : "";
   return `<details class="card" id="ci-gate"${open ? " open" : ""}>
     <summary>${escapeHtml(copy.title)}</summary>
-    <p>${escapeHtml(copy.help)}</p>${labels}${threshold}<div aria-live="polite">${results}</div>
+    <div>${escapeHtml(copy.help)} ${help("ci-gate", copy.title)}</div>${labels}${threshold}<div aria-live="polite">${results}</div>
   </details>`;
 }

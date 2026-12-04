@@ -1,5 +1,10 @@
 // 내부 링크 크롤링 결과의 요약 문구. 보고서를 브라우저에서도 만들 수 있게 네트워크 코드와 분리한다.
-import { t } from "./locale.mjs";
+import { currentLocale, t } from "./locale.mjs";
+import { auditHelp, auditHelpMap } from "./audit-help.mjs";
+
+const crawlHelpKeys = ["crawl-coverage", "crawl-links", "crawl-discovery", "crawl-readiness"];
+
+export const crawlHelp = () => auditHelpMap(crawlHelpKeys.map(checkId => ({ checkId })), currentLocale());
 
 export function crawlSummary(report) {
   const { visited, brokenLinks, redirectChains, orphanPages, orphanCheckComplete } = report;
@@ -10,7 +15,7 @@ export function crawlSummary(report) {
   );
 }
 
-export function crawlLines(report) {
+export function crawlLines(report, { help = false } = {}) {
   const rows = [crawlSummary(report)];
   if (report.startStatus != null) rows.push(`${report.start} · HTTP ${report.startStatus}`);
   if (report.truncated) rows.push(t("크롤링 한도에 도달했습니다.", "Crawl limit reached."));
@@ -30,5 +35,11 @@ export function crawlLines(report) {
   for (const url of report.orphanPages) rows.push(t("고아 페이지", "Orphan page") + ` · ${url}`);
   for (const { url, error } of report.errors) rows.push(`${url} · ${error}`);
   for (const warning of report.sitemap.warnings) rows.push(warning);
+  if (help) {
+    rows.push("", t("### 내부 링크 크롤링 도움말", "### Internal link crawl help"));
+    for (const key of crawlHelpKeys) {
+      rows.push(`- ${auditHelp(key, currentLocale()).text}`);
+    }
+  }
   return rows;
 }

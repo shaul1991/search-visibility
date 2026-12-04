@@ -81,6 +81,14 @@
 | [DeepSeek 검색 API](https://api-docs.deepseek.com/guides/search/) | 자체 검색 엔진을 사용한다고 명시. 이 문서에서 크롤러 이름과 robots.txt 처리 방식을 확인할 수 없어 접근 판정에서 제외 |
 | [Google 검색의 생성형 AI 최적화 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=en) | Google 검색은 생성형 AI 기능을 포함해 `llms.txt`를 사용하지 않음 |
 
+### `llms.txt` 파일명과 응답 (2026-12-04 확인)
+
+| 문서 | 확인 내용 |
+| --- | --- |
+| [Answer.AI 원 제안](https://github.com/AnswerDotAI/llms-txt/blob/4c5e0282d8307b7edd5c1abf4347ab44f3934f33/nbs/index.md) · [현재 제안](https://llmstxt.org/) · [변경 이력](https://llmstxt.org/changes.html) | `/llms.txt`는 마크다운 문서 링크를 제공하는 인덱스. 원 제안은 FastHTML의 `/llms-ctx-full.txt`를 구현 예로 소개했고, v2부터 문맥 확장 도구를 제안 범위에서 제외 |
+| [Mintlify 파일 공개 방식](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [OpenAI 문서 인덱스](https://developers.openai.com/api/docs/llms.txt) · [Claude 문서 인덱스](https://platform.claude.com/llms.txt) · [Gemini API 문서 인덱스](https://aistudio.google.com/llms.txt) | 전체 문서 묶음의 구현 관례는 `s`를 포함한 `/llms-full.txt`. 각 서비스의 자체 문서 제공 방식 |
+| [Netlify SPA 경로 재작성](https://docs.netlify.com/manage/routing/redirects/rewrites-proxies/#history-pushstate-and-single-page-apps) · [Google SPA의 소프트 404 가이드](https://developers.google.com/search/docs/crawling-indexing/javascript/javascript-seo-basics#avoid-soft-404s) | 일치하지 않는 경로도 SPA 진입 HTML을 HTTP 200으로 반환할 수 있음. 점검은 요청한 문서 대신 HTML이 응답했음을 기록 |
+
 ### 판정 로직 근거 (2026-12-01 확인)
 
 ego-lite 브라우저로 원문을 열어 확인했습니다. 로그인 후 화면과 문서에 없는 내용은 근거로 쓰지 않습니다.
