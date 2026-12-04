@@ -8,6 +8,7 @@ import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarati
 import { comparableUrl } from "./link-header.mjs";
 import { llmsHttpFinding, llmsPromptLine, localizeLlmsItems } from "./llms-status.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
+import { describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 
@@ -17,6 +18,7 @@ export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
 const SEARCH_ROLES = ["search", "ai-search", "ai-user", "ai-grounding"];
 // AI 수정 프롬프트에서 허용 여부 검토를 요청하는 용도
 const REVIEW_ROLES = ["search", "ai-search", "ai-user"];
+const SOCIAL_CRAWLER_LABEL = { en: "Social & messenger crawlers", ko: "SNS·메신저 크롤러" };
 
 // 색인 상태 제목. 팝업 상단 배너와 AI 수정 프롬프트가 함께 쓴다.
 export const INDEX_TITLES = {
@@ -153,32 +155,8 @@ export function extractUrlFromSelection(rawText) {
   return null;
 }
 
-export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", failOn, minScore, severity, sarif, generation } = {}) {
-  const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
-  if (severity !== undefined) {
-    if (!CI_SEVERITIES.includes(severity)) throw new Error("Invalid CI severity.");
-    minScore ??= 80;
-  }
-  if (minScore !== undefined) validateMinScore(minScore);
-  if (sarif && !selectedRules.length && minScore === undefined) throw new Error("SARIF requires a CI gate.");
-  const isKo = lang === "ko";
-  const locale = isKo ? "ko" : "en";
-  const goal = intent === "exclude" ? "exclude" : "index";
-  const urlObj = new URL(snapshot.url);
-  const items = [];
-  const push = (category, level, label, detail) => items.push({ category, level, label, detail });
-
-  // 1. Access
-  const isLocal = !isPublicHttpUrl(snapshot.url);
-  if (urlObj.protocol === "https:") {
-    push("access", "PASS", "HTTPS", isKo ? "HTTPS로 제공됩니다" : "Served over HTTPS");
-  } else if (isLocal) {
-    push("access", "INFO", "Localhost / Dev", isKo ? `로컬 개발 URL 점검 중 (${urlObj.host})` : `Auditing local dev URL (${urlObj.host})`);
-  } else {
-    push("access", "WARN", "HTTPS", isKo ? "HTTP로 제공됩니다. HTTPS를 권장합니다" : "Served over HTTP; HTTPS recommended");
-  }
-
-  // 2. Indexing & Core SEO
+function inspectPageIndexing(snapshot, evaluated, goal, locale, push) {
+  const isKo = locale === "ko";
   const title = String(snapshot.title || "").trim();
   if (!title) {
     push("indexing", "FAIL", "<title>", isKo ? "<title>이 비어 있습니다" : "Missing <title>");
@@ -195,20 +173,6 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   else if (h1Count === 0) push("indexing", "WARN", "<h1>", isKo ? "<h1> 제목이 없습니다" : "No <h1> heading");
   else push("indexing", "INFO", "<h1>", isKo ? `<h1>이 ${h1Count}개 있습니다` : `${h1Count} <h1> headings`);
 
-  const response = snapshot.robots ?? {};
-  const robots = readRobots({
-    url: `${urlObj.origin}/robots.txt`, status: response.status || null, body: response.body, contentType: response.contentType,
-    errorKind: response.status ? null : response.errorKind || "network",
-  });
-  const robotsPath = robotsPathFor(snapshot.url);
-  const evaluated = CRAWLERS.map((bot) => ({
-    agent: bot.agent,
-    role: bot.role,
-    level: bot.level,
-    label: isKo ? bot.ko : bot.en,
-    ...(bot.labels && { labels: bot.labels }),
-    ...evaluateRobots(robots, bot.agent, robotsPath),
-  }));
   // 현재 탭은 렌더링된 DOM만 본다. 원 응답의 상태 코드와 헤더는 관측하지 않는다.
   const indexingMeta = snapshot.metaTags ?? Object.entries(snapshot.meta ?? {}).map(([name, content]) => ({ name, content }));
   const rules = indexingRules(indexingMeta, []);
@@ -265,7 +229,130 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     push("indexing", "INFO", "hreflang", `${isKo ? "DOM <head>에서 hreflang 선언을 찾지 못함" : "No hreflang declarations found in the DOM <head>"} · ${scope}`);
   }
 
-  // 3. robots.txt & Crawlers
+  return { indexing, indexingText, declared, hreflang: { declarations, findings: hreflangFindings, sourcesRead: ["dom"], sitemapRead: false } };
+}
+
+function inspectPageMetadata(snapshot, isLocal, locale, push) {
+  const isKo = locale === "ko";
+  // Social & Messenger Preview
+  const ogTitle = String(snapshot.meta?.["og:title"] || "").trim();
+  const ogDesc = String(snapshot.meta?.["og:description"] || "").trim();
+  const ogImage = String(snapshot.meta?.["og:image"] || "").trim();
+  const twCard = String(snapshot.meta?.["twitter:card"] || "").trim();
+  const twTitle = String(snapshot.meta?.["twitter:title"] || "").trim();
+  const twImage = String(snapshot.meta?.["twitter:image"] || "").trim();
+  const themeColor = String(snapshot.meta?.["theme-color"] || "").trim();
+
+  push("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || (isKo ? "og:title 누락" : "Missing og:title"));
+  push("social", ogDesc ? "PASS" : "WARN", "og:description", ogDesc ? ogDesc.slice(0, 100) : (isKo ? "og:description 누락" : "Missing og:description"));
+  if (!ogImage) {
+    push("social", "WARN", "og:image", isKo ? "og:image 누락 (텔레그램·디스코드·카톡 썸네일 미표시)" : "Missing og:image");
+  } else if (!/^https:\/\//i.test(ogImage) && !isLocal) {
+    push("social", "WARN", "og:image", isKo ? `절대 HTTPS URL 권장 (${ogImage})` : `Absolute HTTPS URL recommended (${ogImage})`);
+  } else {
+    push("social", "PASS", "og:image", ogImage);
+  }
+  push("social", twCard ? "PASS" : "WARN", "twitter:card", twCard || (isKo ? "미설정 (summary_large_image 권장)" : "Not set (summary_large_image recommended)"));
+  push("social", twTitle ? "PASS" : (ogTitle ? "INFO" : "WARN"), "twitter:title", twTitle || (ogTitle ? (isKo ? "og:title로 대체됨" : "Falls back to og:title") : (isKo ? "twitter:title 누락" : "Missing twitter:title")));
+  push("social", twImage ? "PASS" : (ogImage ? "INFO" : "WARN"), "twitter:image", twImage || (ogImage ? (isKo ? "og:image로 대체됨" : "Falls back to og:image") : (isKo ? "twitter:image 누락" : "Missing twitter:image")));
+  push("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || (isKo ? "미설정 (Discord 임베드 색상)" : "Not set (Discord embed accent)"));
+
+  // Browser, Apple & Search Verification
+  const viewport = String(snapshot.meta?.viewport || "").trim();
+  push("platform", viewport ? "PASS" : "WARN", "viewport", viewport || (isKo ? "meta viewport 누락 (Google 모바일 필수)" : "Missing meta viewport"));
+  push("platform", snapshot.favicon ? "PASS" : "WARN", "favicon", snapshot.favicon || (isKo ? "link rel=\"icon\" 누락" : "Missing link rel=\"icon\""));
+  push("platform", snapshot.appleTouchIcon ? "PASS" : "INFO", "apple-touch-icon", snapshot.appleTouchIcon || (isKo ? "미설정 (Safari·iOS 아이콘 권장)" : "Not set (Safari/iOS icon)"));
+  push("platform", snapshot.manifest ? "PASS" : "INFO", "Web Manifest", snapshot.manifest || (isKo ? "link rel=\"manifest\" 미설정" : "No link rel=\"manifest\""));
+  const verifications = [
+    snapshot.meta?.["google-site-verification"] ? "Google" : null,
+    snapshot.meta?.["naver-site-verification"] ? "Naver" : null,
+    snapshot.meta?.["msvalidate.01"] ? "Bing" : null,
+  ].filter(Boolean);
+  push(
+    "platform",
+    verifications.length ? "PASS" : "INFO",
+    isKo ? "검색엔진 소유 확인 메타" : "Site Verification Meta",
+    verifications.length ? verifications.join(", ") : (isKo ? "meta 태그 없음 (DNS/파일 인증 시 정상)" : "None (ok if verified via DNS/file)")
+  );
+
+  // JSON-LD
+  const jsonLdBlocks = snapshot.jsonLd || [];
+  const structuredData = analyzeJsonLd(jsonLdBlocks);
+  for (const block of structuredData.blocks) {
+    push("structuredData", block.level, `JSON-LD #${block.index}`, describeBlockResult(block, locale));
+  }
+  if (structuredData.omittedBlocks) push("structuredData", "INFO", "JSON-LD", describeOmittedBlocks(structuredData.omittedBlocks, locale));
+  for (const finding of pageFindings(structuredData, jsonLdBlocks.length, locale)) push("structuredData", finding.level, finding.item, finding.detail);
+
+  return structuredData;
+}
+
+function countItems(items) {
+  const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
+  for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;
+  return counts;
+}
+
+export function evaluateSelectedAudit(response, targetUrl, lang = "en") {
+  const data = normalizePageAccessReport(response, lang);
+  const status = data.status ?? data.indexing?.httpStatus;
+  return {
+    url: data.finalUrl || targetUrl, status, host: data.host, isPublic: true, score: data.score, counts: data.counts, items: data.items,
+    ciRules: data.ciRules, ciScore: data.ciScore, generation: data.generation, renderingEvidence: data.renderingEvidence,
+    crawlerMatrix: data.crawlerMatrix, crawlerUnverified: data.crawlerUnverified, llms: data.llms, indexing: data.indexing,
+    robots: data.robots, canonical: data.canonical, hreflang: data.hreflang, structuredData: data.structuredData,
+    truncated: data.truncated, ...(data.pageAccess && { pageAccess: data.pageAccess }),
+  };
+}
+
+export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", failOn, minScore, severity, sarif, generation } = {}) {
+  const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
+  if (severity !== undefined) {
+    if (!CI_SEVERITIES.includes(severity)) throw new Error("Invalid CI severity.");
+    minScore ??= 80;
+  }
+  if (minScore !== undefined) validateMinScore(minScore);
+  if (sarif && !selectedRules.length && minScore === undefined) throw new Error("SARIF requires a CI gate.");
+  const isKo = lang === "ko";
+  const locale = isKo ? "ko" : "en";
+  const goal = intent === "exclude" ? "exclude" : "index";
+  const pageAccess = pageAccessIssue({ challengeDom: snapshot.challengeDom });
+  const urlObj = new URL(snapshot.url);
+  const items = [];
+  const push = (category, level, label, detail) => items.push({ category, level, label, detail });
+
+  // Access
+  const isLocal = !isPublicHttpUrl(snapshot.url);
+  if (urlObj.protocol === "https:") {
+    push("access", "PASS", "HTTPS", isKo ? "HTTPS로 제공됩니다" : "Served over HTTPS");
+  } else if (isLocal) {
+    push("access", "INFO", "Localhost / Dev", isKo ? `로컬 개발 URL 점검 중 (${urlObj.host})` : `Auditing local dev URL (${urlObj.host})`);
+  } else {
+    push("access", "WARN", "HTTPS", isKo ? "HTTP로 제공됩니다. HTTPS를 권장합니다" : "Served over HTTP; HTTPS recommended");
+  }
+  if (pageAccess) {
+    const accessCopy = PAGE_ACCESS_COPY[lang] ?? PAGE_ACCESS_COPY.en;
+    push("access", "WARN", accessCopy.scoreUnavailable, describePageAccess(pageAccess, lang));
+  }
+
+  const response = snapshot.robots ?? {};
+  const robots = readRobots({
+    url: `${urlObj.origin}/robots.txt`, status: response.status || null, body: response.body, contentType: response.contentType,
+    errorKind: response.status ? null : response.errorKind || "network", pageAccess, cfMitigated: response.cfMitigated,
+  });
+  const robotsPath = robotsPathFor(snapshot.url);
+  const evaluated = CRAWLERS.map((bot) => ({
+    agent: bot.agent,
+    role: bot.role,
+    level: bot.level,
+    label: isKo ? bot.ko : bot.en,
+    ...(bot.labels && { labels: bot.labels }),
+    ...evaluateRobots(robots, bot.agent, robotsPath),
+  }));
+  const content = pageAccess ? null : inspectPageIndexing(snapshot, evaluated, goal, locale, push);
+  const indexing = content?.indexing ?? indexingStatus({ rules: [], intent: goal, headersObserved: false, bodyComplete: false });
+
+  // robots.txt & Crawlers
   const handling = [...new Set(["Googlebot", "Yeti", "Bingbot"].map((agent) => describeRobotsHandling(robots, robotsEngine(agent), locale)))].filter(Boolean).join(" · ");
   const inspected = isKo ? `검사 경로 ${robotsPath}` : `Inspected path ${robotsPath}`;
   const state = robots.fetch.state;
@@ -302,81 +389,31 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   };
   botAccess("crawlers", SEARCH_ROLES, isKo ? "검색·AI 검색 크롤러" : "Search & AI search crawlers",
     isKo ? "점검한 검색·AI 검색·AI 사용자 요청·AI 그라운딩 봇이 모두 허용되어 있습니다" : "Checked search, AI search, AI user-request and AI grounding bots are allowed");
-  botAccess("social", ["social"], isKo ? "SNS·메신저 크롤러" : "Social & messenger crawlers",
+  botAccess("social", ["social"], SOCIAL_CRAWLER_LABEL[locale],
     isKo ? "텔레그램·디스코드·Threads·X·Slack·LinkedIn 미리보기 봇 허용" : "Telegram, Discord, Threads, X, Slack, and LinkedIn preview bots allowed");
   push("access", "INFO", isKo ? "HTTP 상태·응답 헤더" : "HTTP status & headers", isKo ? "미관측 — 현재 탭은 DOM만 확인합니다. 선택 URL 또는 웹 감사를 사용하세요" : "Not observed. The current tab audit reads the DOM only; audit the URL on the web to check them");
 
-  // 4. llms.txt
+  // llms.txt
   const llms = [
     inspectLlms("/llms.txt", snapshot.llmsTxt, lang),
     inspectLlms("/llms-full.txt", snapshot.llmsFullTxt, lang),
   ];
   for (const l of llms) push("llms", l.level, l.path, l.detail);
 
-  // 5. Social & Messenger Preview
-  const ogTitle = String(snapshot.meta?.["og:title"] || "").trim();
-  const ogDesc = String(snapshot.meta?.["og:description"] || "").trim();
-  const ogImage = String(snapshot.meta?.["og:image"] || "").trim();
-  const twCard = String(snapshot.meta?.["twitter:card"] || "").trim();
-  const twTitle = String(snapshot.meta?.["twitter:title"] || "").trim();
-  const twImage = String(snapshot.meta?.["twitter:image"] || "").trim();
-  const themeColor = String(snapshot.meta?.["theme-color"] || "").trim();
-
-  push("social", ogTitle ? "PASS" : "WARN", "og:title", ogTitle || (isKo ? "og:title 누락" : "Missing og:title"));
-  push("social", ogDesc ? "PASS" : "WARN", "og:description", ogDesc ? ogDesc.slice(0, 100) : (isKo ? "og:description 누락" : "Missing og:description"));
-  if (!ogImage) {
-    push("social", "WARN", "og:image", isKo ? "og:image 누락 (텔레그램·디스코드·카톡 썸네일 미표시)" : "Missing og:image");
-  } else if (!/^https:\/\//i.test(ogImage) && !isLocal) {
-    push("social", "WARN", "og:image", isKo ? `절대 HTTPS URL 권장 (${ogImage})` : `Absolute HTTPS URL recommended (${ogImage})`);
-  } else {
-    push("social", "PASS", "og:image", ogImage);
-  }
-  push("social", twCard ? "PASS" : "WARN", "twitter:card", twCard || (isKo ? "미설정 (summary_large_image 권장)" : "Not set (summary_large_image recommended)"));
-  push("social", twTitle ? "PASS" : (ogTitle ? "INFO" : "WARN"), "twitter:title", twTitle || (ogTitle ? (isKo ? "og:title로 대체됨" : "Falls back to og:title") : (isKo ? "twitter:title 누락" : "Missing twitter:title")));
-  push("social", twImage ? "PASS" : (ogImage ? "INFO" : "WARN"), "twitter:image", twImage || (ogImage ? (isKo ? "og:image로 대체됨" : "Falls back to og:image") : (isKo ? "twitter:image 누락" : "Missing twitter:image")));
-  push("social", themeColor ? "PASS" : "INFO", "theme-color", themeColor || (isKo ? "미설정 (Discord 임베드 색상)" : "Not set (Discord embed accent)"));
-
-  // 7. Browser, Apple & Search Verification
-  const viewport = String(snapshot.meta?.viewport || "").trim();
-  push("platform", viewport ? "PASS" : "WARN", "viewport", viewport || (isKo ? "meta viewport 누락 (Google 모바일 필수)" : "Missing meta viewport"));
-  push("platform", snapshot.favicon ? "PASS" : "WARN", "favicon", snapshot.favicon || (isKo ? "link rel=\"icon\" 누락" : "Missing link rel=\"icon\""));
-  push("platform", snapshot.appleTouchIcon ? "PASS" : "INFO", "apple-touch-icon", snapshot.appleTouchIcon || (isKo ? "미설정 (Safari·iOS 아이콘 권장)" : "Not set (Safari/iOS icon)"));
-  push("platform", snapshot.manifest ? "PASS" : "INFO", "Web Manifest", snapshot.manifest || (isKo ? "link rel=\"manifest\" 미설정" : "No link rel=\"manifest\""));
-  const verifications = [
-    snapshot.meta?.["google-site-verification"] ? "Google" : null,
-    snapshot.meta?.["naver-site-verification"] ? "Naver" : null,
-    snapshot.meta?.["msvalidate.01"] ? "Bing" : null,
-  ].filter(Boolean);
-  push(
-    "platform",
-    verifications.length ? "PASS" : "INFO",
-    isKo ? "검색엔진 소유 확인 메타" : "Site Verification Meta",
-    verifications.length ? verifications.join(", ") : (isKo ? "meta 태그 없음 (DNS/파일 인증 시 정상)" : "None (ok if verified via DNS/file)")
-  );
-
-  // 6. JSON-LD
-  const jsonLdBlocks = snapshot.jsonLd || [];
-  const structuredData = analyzeJsonLd(jsonLdBlocks);
-  for (const block of structuredData.blocks) {
-    push("structuredData", block.level, `JSON-LD #${block.index}`, describeBlockResult(block, locale));
-  }
-  if (structuredData.omittedBlocks) push("structuredData", "INFO", "JSON-LD", describeOmittedBlocks(structuredData.omittedBlocks, locale));
-  for (const finding of pageFindings(structuredData, jsonLdBlocks.length, locale)) push("structuredData", finding.level, finding.item, finding.detail);
-
-  const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
-  for (const item of items) counts[item.level] = (counts[item.level] || 0) + 1;
+  const structuredData = pageAccess ? undefined : inspectPageMetadata(snapshot, isLocal, locale, push);
+  const counts = countItems(items);
   // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
-  for (const [level, count] of Object.entries(structuredData.omittedLevels ?? {})) counts[level] += count;
+  for (const [level, count] of Object.entries(structuredData?.omittedLevels ?? {})) counts[level] += count;
   if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
   const scored = counts.PASS + counts.WARN + counts.FAIL;
-  const score = scored > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scored) * 100) : 100;
-  const ciRules = checkCiRules({ indexing, canonical: declared, crawlers: evaluated });
+  const score = pageAccess ? null : scored > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scored) * 100) : 100;
+  const ciRules = checkCiRules({ indexing, canonical: content?.declared, crawlers: evaluated, pageAccess });
   const ciPages = [{ target: snapshot.url, ciRules }];
   const ciScore = scoreCiPages(ciPages);
   let ciGate = selectedRules.length || minScore !== undefined
-    ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore }) : undefined;
-  if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ url: snapshot.url, items }), severity);
-  const drafts = generation && generateGeoAssets({ ...generation, robots, pages: snapshot.draftHtml
+    ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore, auditError: Boolean(pageAccess) }) : undefined;
+  if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ url: snapshot.url, items }), severity, Boolean(pageAccess));
+  const drafts = !pageAccess && generation && generateGeoAssets({ ...generation, robots, pages: snapshot.draftHtml
     ? [pageEvidenceFromHtml(snapshot.draftHtml, snapshot.url, { headersObserved: false, bodyComplete: !snapshot.draftTruncated })]
     : [] });
 
@@ -385,6 +422,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     host: urlObj.host,
     isPublic: !isLocal,
     score,
+    ...(pageAccess && { pageAccess }),
     counts,
     items,
     ciRules,
@@ -392,24 +430,25 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     ...(ciGate && { ciGate }),
     ...(sarif && { sarif: ciGateSarif(ciGate) }),
     ...(drafts && { generation: drafts }),
-    ...(Number.isSafeInteger(snapshot.visibleBodyChars) && { renderedEvidence: {
+    ...(!pageAccess && Number.isSafeInteger(snapshot.visibleBodyChars) && { renderedEvidence: {
       title: snapshot.title?.trim().replace(/\s+/gu, " ").slice(0, 240) || null,
       description: snapshot.meta?.description?.trim().replace(/\s+/gu, " ").slice(0, 400) || null,
-      jsonLdBlocks: jsonLdBlocks.length, jsonLdTypes: structuredData.types.slice(0, 40),
+      jsonLdBlocks: snapshot.jsonLd?.length ?? 0, jsonLdTypes: structuredData.types.slice(0, 40),
       bodyChars: snapshot.visibleBodyChars, bodyComplete: true,
     } }),
     headersObserved: false,
-    indexing: { ...indexing, ...indexingText },
+    indexing: { ...indexing, ...content?.indexingText },
     robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
     crawlerMatrix: evaluated.filter((bot) => bot.decision !== "unknown"),
     crawlerUnverified: evaluated.filter((bot) => bot.decision === "unknown"),
-    hreflang: { declarations, findings: hreflangFindings, sourcesRead: ["dom"], sitemapRead: false },
-    structuredData,
+    ...(content && { hreflang: content.hreflang, structuredData }),
     llms,
   };
 }
 
 export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate = report.ciGate) {
+  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules, ciGate?.minScore, ciGate?.severity);
+  if (report.pageAccess) return pageAccessPrompt(report.url, report.pageAccess, lang, verifyCmd);
   const llms = report.llms ?? [];
   const issues = localizeLlmsItems(report.items || [], llms, lang).filter((i) => i.level === "FAIL" || i.level === "WARN");
   const toAllow = [];
@@ -423,7 +462,6 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
     }
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
-  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules, ciGate?.minScore, ciGate?.severity);
   const blockedBots = blockedCrawlers(report.crawlerMatrix ?? [], REVIEW_ROLES).agents;
   const llmsHint = llmsPromptLine(llms, lang);
 

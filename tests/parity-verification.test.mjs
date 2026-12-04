@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { evaluatePageSnapshot, INDEX_TITLES } from "../extension/evaluator.mjs";
+import { evaluatePageSnapshot, evaluateSelectedAudit, INDEX_TITLES } from "../extension/evaluator.mjs";
 import { planImport, previewHtml, readFileEntry, runImport } from "../extension/import-app.mjs";
 import { buildReport } from "../skills/seo-orchestrator/scripts/report-input.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
@@ -17,6 +17,25 @@ import { startHttpFixture } from "./loopback.mjs";
 const url = "https://site.example/";
 const closed = "User-agent: *\nDisallow: /\n";
 const noindex = '<meta name="robots" content="noindex">';
+
+test("the same blocked response is unverified in the CLI, Worker, and selected-URL extension audit", async t => {
+  const body = `<head><title>Gateway block</title>${noindex}</head>`;
+  const headers = { "content-type": "text/html", "x-robots-tag": "noindex" };
+  const { origin } = await startHttpFixture(t, requested => requested.pathname === "/"
+    ? { status: 403, body, headers } : { status: 403 });
+  const cli = await run(origin + "/", { expectIndexable: true });
+  const web = await runWebAudit(url, { fetchImpl: async requested => requested === url
+    ? new Response(body, { status: 403, headers }) : new Response(null, { status: 403 }) });
+  const extension = evaluateSelectedAudit(web, url);
+  for (const report of [web, extension]) {
+    assert.deepEqual(report.pageAccess, cli.pageAccess);
+    assert.deepEqual(report.ciRules, cli.ciRules);
+    assert.deepEqual(report.indexing.blocks, []);
+    assert.equal(report.indexing.verdict, cli.indexing.verdict);
+    assert.equal(report.robots.fetch.state, cli.robots.fetch.state);
+    assert.equal(report.score, null);
+  }
+});
 
 test("a wildcard block on an excluded noindex page is judged the same in CLI, web and extension", async (t) => {
   const { origin } = await startHttpFixture(t, (requested) => (requested.pathname === "/robots.txt" ? { body: closed } : { headers: { "content-type": "text/html" }, body: noindex }));
@@ -77,7 +96,7 @@ test("hosts written with a trailing dot are blocked like their plain names", () 
 test("the popup keeps the truncated state and reads meta tags and JSON-LD like the parser", () => {
   const popup = readFileSync(new URL("../extension/popup.mjs", import.meta.url), "utf8");
   const web = readFileSync(new URL("../web/worker.mjs", import.meta.url), "utf8");
-  assert.match(popup, /truncated: data\.truncated/);
+  assert.equal(evaluateSelectedAudit({ truncated: true }, url).truncated, true);
   for (const [lang, titles] of Object.entries(INDEX_TITLES)) assert.ok(web.includes(titles.truncated), lang);
   assert.equal([...popup.matchAll(/truncatedNote:/g)].length, 5);
   assert.match(popup, /el\.getAttribute\("property"\) \|\| el\.getAttribute\("name"\)/);

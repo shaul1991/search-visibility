@@ -3,14 +3,14 @@
   "name": "io.github.shaul1991/search-visibility",
   "title": "Search Visibility",
   "description": "Audit robots.txt AI crawlers, llms.txt, indexing and JSON-LD, and compare AI answer data.",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "repository": { "url": "https://github.com/shaul1991/search-visibility", "source": "github" },
   "websiteUrl": "https://search-visibility.js.org/",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "search-visibility",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "runtimeHint": "npx",
       "runtimeArguments": [{ "type": "named", "name": "-y" }],
       "transport": { "type": "stdio" },

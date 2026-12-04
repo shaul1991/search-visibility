@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
-import { CI_RULES, ciGateSarif, evaluateCiGate } from "../extension/ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "../extension/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
 import { LLMS_STATUS_COPY, localizeLlmsItems } from "../extension/llms-status.mjs";
+import { describePageAccess, PAGE_ACCESS_COPY } from "../extension/page-access.mjs";
 import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
@@ -16,7 +17,7 @@ import { runWebAudit } from "../web/audit.mjs";
 import worker from "../web/worker.mjs";
 import { startHttpFixture } from "./loopback.mjs";
 
-const { buildExtensionPrompt, evaluatePageSnapshot, INDEX_TITLES, SUPPORTED_LANGS } = evaluator;
+const { buildExtensionPrompt, evaluatePageSnapshot, evaluateSelectedAudit, INDEX_TITLES, SUPPORTED_LANGS } = evaluator;
 const origin = "https://demo.example";
 const popupSource = readFileSync(new URL("../extension/popup.mjs", import.meta.url), "utf8");
 const popupHtml = readFileSync(new URL("../extension/popup.html", import.meta.url), "utf8");
@@ -102,8 +103,8 @@ test("crawler group levels match the CLI rows for the same robots.txt", async (t
 });
 
 // 팝업의 수집 함수를 페이지 환경처럼 실행한다. 상대 URL은 브라우저처럼 base 기준으로 해석한다.
-async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n", llms } = {}) {
-  const from = popupSource.indexOf("async function collectInPage()");
+async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n", llms, title = "Collected", selectors = [], draftsOnly = false } = {}) {
+  const from = popupSource.indexOf("async function collectInPage(");
   const source = popupSource.slice(from, popupSource.indexOf("\nlet lang = detectLang();", from));
   const page = new URL(`${origin}/docs/page`);
   const requested = [];
@@ -112,22 +113,126 @@ async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n", 
     location: { href: page.href, origin: page.origin },
     window: {},
     document: {
-      title: "Collected",
+      title,
       querySelectorAll: () => [],
-      querySelector: (selector) => (baseHref && selector === "head base[href]" ? { getAttribute: () => baseHref } : null),
+      querySelector: (selector) => {
+        if (baseHref && selector === "head base[href]") return { getAttribute: () => baseHref };
+        return selectors.some(marker => selector.includes(marker)) ? {} : null;
+      },
     },
     fetch: async (input) => {
       const url = new URL(input, baseHref ?? page.href);
       requested.push(url.href);
       const own = url.origin === page.origin;
       if (llms && url.pathname === "/llms.txt") return llms;
+      if (robots instanceof Response && url.pathname === "/robots.txt") return robots;
       const body = url.pathname === "/robots.txt" ? (own ? robots : "User-agent: *\nDisallow: /\n") : "# Docs\n";
       return new Response(body, { headers: { "content-type": "text/plain" } });
     },
   });
-  const snapshot = plain(await vm.runInContext(`${source}\ncollectInPage()`, context));
+  const snapshot = plain(await vm.runInContext(`${source}\ncollectInPage(${draftsOnly})`, context));
   return { snapshot, requested };
 }
+
+test("current-tab collection requires corroborating challenge markers and never fetches the page again", async () => {
+  const title = "Attention Required! | Cloudflare";
+  const markers = ["#cf-error-details"];
+  const { snapshot, requested } = await collect({ title, selectors: markers, robots: new Response("Forbidden", { status: 403 }) });
+  assert.equal(snapshot.challengeDom, true);
+  assert.deepEqual(requested.sort(), [`${origin}/llms-full.txt`, `${origin}/llms.txt`, `${origin}/robots.txt`]);
+  const drafts = await collect({ title, selectors: markers, draftsOnly: true });
+  assert.deepEqual(drafts.snapshot, { url: snapshot.url, challengeDom: true });
+  assert.deepEqual(drafts.requested, []);
+  assert.equal((await collect({ title })).snapshot.challengeDom, false);
+  const script = 'script[src^="/cdn-cgi/challenge-platform/"]';
+  assert.equal((await collect({ selectors: [script] })).snapshot.challengeDom, false);
+  assert.equal((await collect({ selectors: [script, "#challenge-stage"] })).snapshot.challengeDom, true);
+  const robotsOnly = await collect({ robots: new Response("Challenge", { headers: { "cf-mitigated": "challenge" } }) });
+  const readablePage = evaluatePageSnapshot(robotsOnly.snapshot, "en");
+  assert.equal(readablePage.robots.fetch.state, "access-denied");
+  assert.equal(readablePage.pageAccess, undefined);
+  assert.ok(Number.isInteger(readablePage.score));
+
+  Object.assign(snapshot, { meta: { robots: "noindex", "og:title": "Interstitial" }, draftHtml: "<h1>Interstitial</h1>" });
+  const report = evaluatePageSnapshot(snapshot, "en", { failOn: CI_RULES, severity: "warning", generation: { targets: ["llms.txt"] } });
+  assert.deepEqual(report.pageAccess, { reason: "page-access-challenge", httpStatus: null });
+  assert.equal(report.headersObserved, false);
+  assert.equal(report.score, null);
+  assert.equal(report.ciScore.value, null);
+  assert.equal(report.ciGate.status, "unverified");
+  assert.ok(report.ciGate.checks.every(check => check.status === "unverified" && check.reason === "page-access-challenge"));
+  assert.deepEqual(report.indexing.blocks, []);
+  assert.equal(report.renderedEvidence, undefined);
+  assert.equal(report.generation, undefined);
+  assert.equal(report.robots.fetch.state, "access-denied");
+  assert.ok(report.crawlerUnverified.every(bot => bot.allowed === null));
+  assert.equal(group(report, "/llms.txt").level, "PASS");
+  assert.equal(labelled(report, "og:title").length, 0);
+  assert.doesNotMatch(buildExtensionPrompt(report), /HTTP 403|Interstitial|\/100/);
+});
+
+test("the selected URL popup treats a legacy 403 as unverified and renders access guidance in all five languages", async () => {
+  const url = `${origin}/docs`;
+  const items = [
+    { category: "access", level: "FAIL", label: "HTTP status", detail: "HTTP 403" },
+    { category: "crawlers", level: "PASS", label: "robots.txt", detail: "No robots.txt file" },
+    { category: "social", level: "PASS", label: SOCIAL_LABEL, detail: "No restrictions" },
+    { category: "social", level: "WARN", label: "og:title", detail: "Missing og:title" },
+    { category: "indexing", level: "FAIL", label: "meta robots", detail: "noindex" },
+    { category: "llms", level: "WARN", label: "/llms.txt", detail: "HTTP 403" },
+  ];
+  const data = {
+    finalUrl: url, status: 403, host: "demo.example", score: 59, ciScore: { value: 70 }, items,
+    ciRules: Object.fromEntries(CI_RULES.map(rule => [rule, { status: "fail", reason: "page-http-error", values: ["403"] }])),
+    indexing: { intent: "exclude", blocks: [{ directive: "noindex" }] },
+    robots: { path: "/docs", fetch: { status: 403, state: "no-file" } },
+    crawlerMatrix: [{ agent: "Googlebot", label: "Google", allowed: true, decision: "allowed" }], crawlerUnverified: [],
+    llms: [{ path: "/llms.txt", status: 403, present: false }],
+    generation: { files: ["llms.txt"] }, renderingEvidence: { title: "Access denied" },
+  };
+  const report = evaluateSelectedAudit(data, url);
+  assert.equal(report.status, 403);
+  assert.equal(report.score, null);
+  assert.equal(report.ciScore.value, null);
+  assert.deepEqual(report.indexing.blocks, []);
+  assert.equal(report.generation, undefined);
+  assert.equal(report.renderingEvidence, undefined);
+  assert.equal(report.robots.fetch.state, "access-denied");
+  assert.equal(report.crawlerMatrix.length, 0);
+  assert.equal(report.crawlerUnverified[0].allowed, null);
+  assert.equal(group(report, "/llms.txt").detail, "HTTP 403");
+  assert.deepEqual(Object.keys(report.ciRules), CI_RULES);
+  assert.ok(Object.values(report.ciRules).every(rule => rule.status === "unverified" && rule.reason === "page-http-error"));
+  const { app, byId } = await openPopup({
+    tabUrl: `${origin}/overview`, snapshot: { selectedText: url },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === url
+      ? new Response(JSON.stringify(data)) : new Response(null, { status: 404 }),
+  });
+  byId("ci-min-score").listeners.change({ target: { value: "80" } });
+  assert.match(app.innerHTML, /CI rule score · Unverified/);
+  for (const locale of SUPPORTED_LANGS) {
+    await byId("lang-select").listeners.change({ target: { value: locale } });
+    const html = app.innerHTML;
+    assert.ok(html.includes(PAGE_ACCESS_COPY[locale].scoreUnavailable), locale);
+    assert.ok(html.includes(PAGE_ACCESS_COPY[locale].retry), locale);
+    assert.match(html, /HTTP 403/);
+    assert.doesNotMatch(html, /og:title|>meta robots<|59<span|generate-drafts|No robots.txt file|data-bot=/);
+    const prompt = buildExtensionPrompt(report, { Googlebot: false }, locale);
+    assert.ok(prompt.includes(PAGE_ACCESS_COPY[locale].retry), locale);
+    assert.match(prompt, /npx search-visibility.* --expect-excluded/);
+    assert.doesNotMatch(prompt, /(?:og:title|noindex|Disallow:|null\/100)/);
+  }
+
+  const fresh = evaluateSelectedAudit({
+    ...data, status: 200, score: null, ciScore: { value: null },
+    ciRules: { noindex: { status: "unverified", reason: "page-access-challenge", values: ["200"] } },
+    pageAccess: { reason: "page-access-challenge", httpStatus: 200 },
+  }, url);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.score, null);
+  assert.equal(fresh.ciRules.noindex.reason, "page-access-challenge");
+  assert.equal(evaluateSelectedAudit({ ...data, status: 200 }, url).score, 59);
+});
 
 test("the popup reads robots.txt and llms files from the page origin despite a cross-origin base href", async () => {
   const { snapshot, requested } = await collect({ baseHref: "https://cdn.example/assets/" });
@@ -307,8 +412,8 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
   });
   elements.set("app", app);
   const context = vm.createContext({
-    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_GATE_COPY, ciGateSarif, evaluateCiGate, renderCiGate,
-    localizeLlmsItems,
+    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_SEVERITIES, CI_GATE_COPY, ciGateSarif, ciPageFindings, applyCiSeverity, evaluateCiGate, renderCiGate,
+    localizeLlmsItems, PAGE_ACCESS_COPY, describePageAccess,
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
     URL, AbortSignal, setTimeout,
     navigator: { languages },
@@ -481,4 +586,35 @@ test("the popup applies the CI score threshold and exports SARIF using the avail
   await byId("toggle-mode-btn").listeners.click();
   assert.match(app.innerHTML, /CI rule score · Unverified/);
   assert.match(app.innerHTML, /id="ci-min-score"[^>]+value="80"/);
+});
+
+test("the popup CI severity distinguishes an observed HTTP 403 from a DOM-only challenge", async () => {
+  const selected = `${origin}/selected`;
+  const worker = await runWebAudit(selected, {
+    lang: "en", severity: "error",
+    fetchImpl: async requested => requested === selected
+      ? new Response("Access denied", { status: 403 })
+      : new Response(null, { status: 404 }),
+  });
+  const { app, page, byId } = await openPopup({
+    snapshot: { selectedText: selected, challengeDom: true, robots: { status: 503 } },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
+      ? new Response(JSON.stringify(worker))
+      : new Response(null, { status: 404 }),
+  });
+  const noindex = page.ciInputs.find(row => row.dataset.ciRule === "noindex");
+  noindex.checked = true;
+  noindex.listeners.change();
+  byId("ci-severity").listeners.change({ target: { value: "error" } });
+  assert.equal(worker.ciGate.status, "fail");
+  assert.match(app.innerHTML, /aria-live="polite"><p><strong>Fail<\/strong>/);
+  assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified · 403/);
+  assert.match(app.innerHTML, /CI rule score · Unverified/);
+  byId("download-sarif").listeners.click();
+  assert.ok(page.download.data.runs[0].results.some(result => result.ruleId === "severity-error" && /HTTP 403/.test(result.message.text)));
+
+  await byId("toggle-mode-btn").listeners.click();
+  assert.match(app.innerHTML, /aria-live="polite"><p><strong>Unverified<\/strong>/);
+  assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified<\/li>/);
+  assert.match(app.innerHTML, /CI rule score · Unverified/);
 });

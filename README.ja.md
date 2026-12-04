@@ -145,6 +145,7 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 
 ## 判定ルール
 
+- **ページへのアクセス。** 最終レスポンスが HTTP エラーを返すか、既知のアクセス確認画面が検出された場合、ページ内容のチェックと総合スコアは未確認になります。観測したページの HTTP ステータスと、別途取得した robots.txt・`llms.txt` の根拠は引き続き表示します。Web と拡張機能の AI 修正プロンプトでは、まずアクセスを確認するよう案内します。そのページの CI ルールは未確認で、`--fail-on error` のように重大度を指定したポリシーは、観測した HTTP アクセスエラーで失敗する場合があります。拡張機能の現在のタブ診断では DOM 上の確認画面の兆候を検出でき、ページの HTTP ステータスとレスポンスヘッダーは未観測と表示します。
 - **robots.txt** の規則は最終URLのパスとクエリに適用します。robots.txt を読み取れない場合（429・5xx・タイムアウト・ネットワークエラー）、クローラーのアクセスは**未確認**であり「許可」とは表示しません。Webチェックリストと拡張機能はトグルを非表示にし、AIプロンプトも robots.txt の変更を指示しません。JSONは `"decision": "unknown"`、`"allowed": null` です（Web APIはこれらのボットを `crawlerMatrix` ではなく `crawlerUnverified` に入れます）。404 では文書化された「制限規則なし」の根拠を表示します。
 - **Kimi・DeepSeek**。`Kimi-SearchBot`（検索）と `Kimi-User`（ユーザーの要求）をブロックする規則は WARN です。Kimi によると、ユーザーの要求には robots.txt が直接適用されない場合があります。学習用の `KimiBot` のブロックは INFO です。DeepSeek の検索ドキュメントにはクローラー名と robots.txt の扱いの記載がないため、アクセス可否を判定できません。
 - **インデックス拒否**（robots メタ・`X-Robots-Tag` の `noindex`・`none`・期限を過ぎた `unavailable_after`。解釈できない日付は判定しません）は、対象ボット・出所・指示値とともにスコアの上に表示します。意図的に除外するページは `intentionallyExcluded`、`--expect-excluded`、またはWeb・拡張機能のチェックボックスで指定します。拡張機能の現在タブ診断では HTTP ステータスとヘッダーは未観測と表示します。結果が非常に多い場合は、拒否の根拠を50件、JSON-LD ブロックの詳細を200件まで表示し、省略した件数を示します。

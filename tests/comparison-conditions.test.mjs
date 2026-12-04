@@ -38,6 +38,23 @@ const search = (before, after) => compareReports(before, after).searchPerformanc
 const reasons = (result) => result.reasons.map((reason) => [reason.code, reason.field ?? reason.side ?? null]);
 const deltas = (result) => [result.clicks.delta, result.impressions.delta, result.ctr.delta];
 
+test("site comparisons withhold diagnostic changes when a page could not be read", () => {
+  const target = "https://example.org/";
+  const after = report();
+  after.site.pages.push({ target, status: 200, results: [] });
+  for (const unavailable of [
+    { status: 403 },
+    { status: 200, pageAccess: { reason: "page-access-challenge", httpStatus: 200 } },
+  ]) {
+    const before = report();
+    before.site.pages.push({ target, ...unavailable, results: [{ level: "FAIL" }, { level: "WARN" }] });
+    const { site } = compareReports(before, after);
+    assert.equal(site.comparable, false);
+    assert.deepEqual(reasons(site), [["page-unavailable", "before"]]);
+    assert.deepEqual([site.fail.delta, site.warn.delta], [null, null]);
+  }
+});
+
 test("two completed seven-day windows with the same conditions are compared in original units", () => {
   const result = search(report({ clicks: 10 }), report({ clicks: 25, scope: { ...baseScope, period: week } }));
   assert.equal(result.status, "comparable");

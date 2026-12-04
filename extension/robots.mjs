@@ -1,5 +1,7 @@
-// robots.txt 판정 — CLI·웹·확장이 같은 입력에 같은 결과를 내도록 의존성 없이 작성한다.
+// robots.txt 판정 — CLI·웹·확장이 같은 입력에 같은 결과를 내도록 공용 모듈로 작성한다.
 // 브라우저 확장은 이 파일의 사본(extension/robots.mjs)을 읽는다. 수정하면 `npm run sync:extension`.
+
+import { pageAccessIssue } from "./page-access.mjs";
 
 // 모든 채널이 점검하는 크롤러. level은 차단했을 때의 지적 수준이며 INFO는 문제로 세지 않는다.
 const crawler = (agent, role, level, skill, ko, en, note = "", labels) => ({ agent, role, level, skill, ko, en, note, ...(labels && { labels }) });
@@ -196,8 +198,10 @@ export function robotsFetchState({ status = null, errorKind = null } = {}) {
   return "redirect";
 }
 
-export function readRobots({ url = null, status = null, body = "", contentType = "", error = null, errorKind = null, truncated = false } = {}) {
-  const state = robotsFetchState({ status, errorKind });
+export function readRobots({ url = null, status = null, body = "", contentType = "", error = null, errorKind = null, truncated = false, pageAccess, cfMitigated } = {}) {
+  const accessDenied = (pageAccess && (status === 401 || status === 403)) ||
+    pageAccessIssue({ cfMitigated });
+  const state = accessDenied ? "access-denied" : robotsFetchState({ status, errorKind });
   const limited = state === "read" ? limitRobots(String(body ?? "")) : { text: "", truncated: false };
   const parsed = state === "read" ? parseRobots(limited.text) : { groups: [], sitemaps: [] };
   return {
@@ -243,6 +247,7 @@ export function describeRobotsFetch({ fetch }, locale) {
     case "read": return pick(locale, `${http} · 규칙을 읽음`, `${http} · Rules read`) +
       (fetch.truncated ? pick(locale, " · 500KiB를 넘는 부분은 읽지 않음(Google 문서의 상한, 다른 엔진의 상한은 미확인)", " · Content beyond 500 KiB was not read (Google's documented limit; other engines' limits were not verified)") : "");
     case "no-file": return pick(locale, `${http} · robots.txt 파일 없음`, `${http} · No robots.txt file`);
+    case "access-denied": return pick(locale, `${http} · 접근 제한으로 robots.txt 규칙 미확인`, `${http} · Access restriction left robots.txt rules unverified`);
     case "rate-limited": return pick(locale, `${http} · 요청량 제한으로 규칙을 읽지 못함`, `${http} · Rate limited; rules were not read`);
     case "server-error": return pick(locale, `${http} · 서버 오류로 규칙을 읽지 못함`, `${http} · Server error; rules were not read`);
     case "timeout": return pick(locale, "응답 시간 초과로 규칙을 읽지 못함", "Timed out; rules were not read");
@@ -255,6 +260,7 @@ export function describeRobotsFetch({ fetch }, locale) {
 export function describeRobotsHandling({ fetch }, engine, locale) {
   const { state, status } = fetch;
   if (state === "read") return "";
+  if (state === "access-denied") return pick(locale, "실제 크롤러의 접근 여부는 별도 확인이 필요합니다", "Actual crawler access requires separate verification");
   if (state === "no-file") {
     if (engine === "google") return pick(locale, "Google 문서: 429를 제외한 4xx는 크롤링 제한 규칙이 없는 것으로 처리", "Google documentation: 4xx responses other than 429 are treated as no crawl restrictions");
     if (engine === "naver") return pick(locale, "네이버 문서: 4xx는 모두 허용", "Naver documentation: 4xx allows all crawling");

@@ -4,8 +4,9 @@ import { currentLocale, t, withLocale } from "./locale.mjs";
 import { html, number, rateText, sourceLink } from "./report-html.mjs";
 import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sourceLinks } from "./report-sources.mjs";
 import { rowsOutsidePeriod } from "./scope.mjs";
-import { describeBlock, describeIndexing } from "./index-status.mjs";
-import { describeRobotsDecision, describeRobotsFetch } from "./robots.mjs";
+import { describeBlock, describeIndexing, indexingStatus } from "./index-status.mjs";
+import { describePageAccess, pageAccessIssue } from "./page-access.mjs";
+import { describeRobotsDecision, describeRobotsFetch, evaluateRobots, readRobots } from "./robots.mjs";
 import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { CI_RULES } from "./ci-gate.mjs";
 import { renderCrawlerLogSections } from "./crawler-logs.mjs";
@@ -228,9 +229,12 @@ function flagged(indexing) {
 
 // 차단 근거와 미확인 사유는 요약 맨 위에 둔다. 의도한 제외는 의도를 함께 설명한다.
 function indexingAlerts(pages) {
-  const alerts = pages.filter((page) => flagged(page.indexing));
+  const alerts = pages.filter((page) => page.pageAccess || flagged(page.indexing));
   if (!alerts.length) return "";
   return alerts.map((page) => {
+    if (page.pageAccess && (page.pageAccess.reason !== "page-http-error" || !page.indexing)) {
+      return `<div class="index-alert"><p><strong>${html(describePageAccess(page.pageAccess, currentLocale()))}</strong></p><p>${html(page.target)}</p></div>`;
+    }
     const { title, note } = describeIndexing(page.indexing, currentLocale());
     const { verdict, crawlBlocked } = page.indexing;
     const calm = verdict === "unverified" || (verdict === "intended-exclusion" && !crawlBlocked);
@@ -546,6 +550,43 @@ export function renderReport(report) {
   return withLocale(report.locale ?? "ko", () => renderLocalizedReport(report));
 }
 
+function isAccessFinding({ item }, robotsDenied) {
+  return ["HTTP status", "HTTP 상태", "Redirect", "리다이렉트", "Temporary redirect", "임시 리다이렉트(302/307)",
+    "/llms.txt", "/llms-full.txt"].includes(item) || (!robotsDenied && /^robots\.txt(?:$| )/.test(item));
+}
+
+function renderableSavedReport(report, lang) {
+  // Older reports judged the error response as page content. Only change the HTML view.
+  const unavailable = new Map();
+  const pages = report.site.pages.map(page => {
+    const status = page.status ?? page.indexing?.httpStatus;
+    const pageAccess = !page.pageAccess && Number.isInteger(status) && pageAccessIssue({ httpStatus: status });
+    if (!pageAccess) return page;
+    const { robots } = page;
+    const robotsStatus = robots?.fetch?.status;
+    const robotsDenied = robotsStatus === 401 || robotsStatus === 403;
+    unavailable.set(page.target, robotsDenied);
+    if (page.finalUrl) unavailable.set(page.finalUrl, robotsDenied);
+    const results = page.results.filter(finding => isAccessFinding(finding, robotsDenied));
+    const view = {
+      ...page, pageAccess, results,
+      indexing: indexingStatus({ rules: [], intent: page.indexing?.intent, headersObserved: false, httpStatus: status }),
+    };
+    if (robotsDenied) {
+      const source = readRobots({ url: robots.fetch.url, status: robotsStatus, pageAccess });
+      const rules = rows => rows?.map(row => ({ ...row, ...evaluateRobots(source, row.agent, robots.path) }));
+      view.robots = { ...robots, fetch: source.fetch, sitemaps: source.sitemaps, crawlers: rules(robots.crawlers), otherCrawlers: rules(robots.otherCrawlers) };
+      results.push({ item: "robots.txt", level: "WARN", channel: t("공통", "General"), detail: describeRobotsFetch(source, lang) });
+    }
+    return view;
+  });
+  if (!unavailable.size) return report;
+  const { site, ciGate } = report;
+  const findings = ciGate?.findings?.filter(finding =>
+    !unavailable.has(finding.target) || isAccessFinding(finding, unavailable.get(finding.target)));
+  return { ...report, site: { ...site, pages }, ...(findings && { ciGate: { ...ciGate, findings } }) };
+}
+
 export function renderSavedReport(report, lang = report?.locale ?? "ko") {
   const invalid = () => new Error(t("유효한 v1 검색 가시성 report.json이 필요합니다.", "Expected a valid v1 Search Visibility report.json."));
   return withLocale(lang, () => {
@@ -557,7 +598,7 @@ export function renderSavedReport(report, lang = report?.locale ?? "ko") {
         !Array.isArray(crawl.sitemap?.warnings) || typeof crawl.orphanCheckComplete !== "boolean" ||
         ["topology", "readiness"].some(key => crawl[key] !== undefined && !Array.isArray(crawl[key])))) throw invalid();
     try {
-      return renderReport({ ...report, locale: lang });
+      return renderReport({ ...renderableSavedReport(report, lang), locale: lang });
     } catch {
       throw invalid();
     }
@@ -659,9 +700,11 @@ function renderLocalizedReport(report) {
   const score = site.score;
   const scoreText = Number.isFinite(score?.value) ? number(score.value) + " / 100" : t("미확인", "Unverified");
   const failedPages = site.pages.filter((p) => p.error).length;
+  const unavailablePages = site.pages.filter((p) => !p.error && p.pageAccess).length;
   const title = t("검색 가시성 보고서", "Search Visibility Report");
   const brandTitle = brand ? `${html(brand)}${t(" ", " · ")}${title}` : title;
-  const audited = currentLocale() === "en" ? `${number(site.pages.length)} targets · ${number(failedPages)} audit errors` : `대상 ${number(site.pages.length)}개 · 점검 오류 ${number(failedPages)}개`;
+  const unavailable = unavailablePages ? t(` · 본문 미확인 ${number(unavailablePages)}개`, ` · ${number(unavailablePages)} with unavailable page content`) : "";
+  const audited = t(`대상 ${number(site.pages.length)}개 · 점검 오류 ${number(failedPages)}개`, `${number(site.pages.length)} targets · ${number(failedPages)} audit errors`) + unavailable;
   const counts = severityCounts(site.pages);
   const summary = [
     brandTitle,
@@ -682,7 +725,7 @@ ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데�
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
 <main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}${report.externalSignals ? `<a href="#external-signals">${t("외부 신호", "External signals")}</a>` : ""}${report.geoAssets ? `<a href="#geo-assets">${t("파일 초안", "File drafts")}</a>` : ""}${report.botLogs ? `<a href="#bot-logs">${t("크롤러 로그", "Crawler logs")}</a>` : ""}</nav>
 <section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2>${indexingAlerts(site.pages)}<dl class="metrics">
-  <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages)}${t("개", "")}<small>${audited}</small></dd></div>
+  <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages - unavailablePages)}${t("개", "")}<small>${audited}</small></dd></div>
   ${score ? `<div><dt>${t("CI 규칙 점수", "CI rule score")}</dt><dd>${scoreText}<small>
     ${t("관측", "Observed")} ${number(score.observed)} · ${t("미확인", "Unverified")} ${number(score.unavailable)}</small>
     ${Number.isFinite(score.value) ? renderPercentBar(score.value / 100) : ""}</dd></div>` : ""}

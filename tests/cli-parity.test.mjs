@@ -199,7 +199,7 @@ test("the intended-exclusion finding follows the indexing verdict", async (t) =>
     [origin + "/open", "intended-but-open", ["WARN"]],
     [origin + "/partial", "intended-partial", ["WARN"]],
     [origin + "/blocked", "intended-exclusion", []],
-    [origin + "/gone-blocked", "intended-exclusion", []],
+    [origin + "/gone-blocked", "unverified", ["INFO"]],
     [origin + "/gone", "unverified", ["INFO"]],
     [join(dir, "local.html"), "unverified", ["INFO"]],
     [join(dir, "local-partial.html"), "intended-partial", ["WARN"]],
@@ -214,6 +214,9 @@ test("the intended-exclusion finding follows the indexing verdict", async (t) =>
   const gone = await withLocale("en", () => run(origin + "/gone", { expectExcluded: true }));
   assert.match(rowsFor(gone, "Exclusion intent")[0].detail, /HTTP 404.*unverified/);
   assert.doesNotMatch(rowsFor(gone, "Exclusion intent")[0].detail, /no noindex applies/);
+  const goneWithNoindex = await withLocale("en", () => run(origin + "/gone-blocked", { expectExcluded: true }));
+  assert.deepEqual(goneWithNoindex.indexing.blocks, []);
+  assert.deepEqual(goneWithNoindex.pageAccess, { reason: "page-http-error", httpStatus: 404 });
   const local = await withLocale("en", () => run(join(dir, "local.html"), { expectExcluded: true }));
   assert.match(rowsFor(local, "Exclusion intent")[0].detail, /headers were not observed.*unverified/);
 });

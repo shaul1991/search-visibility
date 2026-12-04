@@ -1,6 +1,7 @@
 import { currentLocale, t } from "./locale.mjs";
 import { html, renderCitationGaps, renderPercentBar } from "./visibility-report.mjs";
 import { pairObservations } from "./comparison-pairs.mjs";
+import { pageAccessIssue } from "./page-access.mjs";
 import { compareScopes, comparisonStatus, describeReason, fieldLabel, rowsOutsidePeriod, statusLabel, valueText } from "./scope.mjs";
 
 const SEARCH_FIELDS = ["property", "reportType", "dimension", "searchType", "aggregation", "timeZone", "filters"];
@@ -61,7 +62,7 @@ function snapshot(report, label) {
   const observed = report.site.pages.map(page => ({
     target: page.target,
     unread: typeof page.robots?.fetch?.state === "string" && !["read", "no-file"].includes(page.robots.fetch.state),
-    unavailable: page.status === 429 || page.status >= 500,
+    unavailable: Boolean(page.pageAccess ?? pageAccessIssue({ httpStatus: page.status })),
     intent: page.indexing?.intent ?? null,
   }));
   const search = report.searchPerformance;

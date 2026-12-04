@@ -145,6 +145,7 @@ CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用�
 
 ## 判定规则
 
+- **页面访问。** 最终响应返回 HTTP 错误或检测到已知的访问验证页面时，页面内容检查和总评分均标记为未确认。审核仍会显示观测到的页面 HTTP 状态，以及单独获取的 robots.txt 和 `llms.txt` 证据。网页和扩展的 AI 修复提示词会要求先检查访问问题。该页面的 CI 规则标记为未确认，`--fail-on error` 等显式严重级别策略仍可能因观测到的 HTTP 访问错误而失败。扩展检查当前标签页时可以识别 DOM 中的访问验证信号，页面 HTTP 状态和响应头标记为未观测。
 - **robots.txt** 规则应用于最终 URL 的路径和查询参数。无法读取 robots.txt（429、5xx、超时或网络错误）时，爬虫访问为**未确认**，绝不显示为“允许”：网页清单和扩展会移除开关，AI 提示词也不会要求修改 robots.txt。JSON 中为 `"decision": "unknown"`、`"allowed": null`（网页 API 将这些爬虫放在 `crawlerUnverified`，与 `crawlerMatrix` 分开）。404 会显示文档记载的“无限制规则”依据。
 - **Kimi 和 DeepSeek。** 屏蔽 `Kimi-SearchBot`（搜索）或 `Kimi-User`（用户请求）的规则会触发 WARN。Kimi 说明，robots.txt 规则可能不会直接适用于用户发起的请求。屏蔽训练爬虫 `KimiBot` 仅记为 INFO。DeepSeek 的搜索文档未说明爬虫名称和 robots.txt 处理方式，因此无法判断其访问权限。
 - **索引阻止**（robots meta 或 `X-Robots-Tag` 中的 `noindex`、`none` 或日期已过的 `unavailable_after`；无法解析的日期不作判定）连同目标爬虫、来源和指令值显示在评分上方。有意排除的页面请用 `intentionallyExcluded`、`--expect-excluded` 或网页与扩展中的复选框标记。扩展检测当前标签页时，HTTP 状态和响应头显示为未观测。结果过多时，最多显示 50 条阻止来源和 200 个 JSON-LD 区块详情，并注明省略数量。

@@ -81,6 +81,31 @@ test("Crossplane BFS reports status, referring pages, redirect chains and sitema
   assert.deepEqual(report.errors, []);
 });
 
+test("unavailable entry documents preserve HTTP status without adding crawl evidence", async t => {
+  const requests = [];
+  const { origin } = await startHttpFixture(t, url => {
+    requests.push(url.pathname);
+    const page = html('<a href="/from-challenge">Link in the response</a>');
+    if (url.pathname === "/forbidden") return { ...page, status: 403 };
+    if (url.pathname === "/challenge") return { ...page, headers: { ...page.headers, "cf-mitigated": "challenge" } };
+    if (url.pathname === "/empty") return { ...page, body: " \n " };
+    return { status: 404 };
+  });
+  for (const [path, status] of [["/forbidden", 403], ["/challenge", 200], ["/empty", 200]]) {
+    const observed = [];
+    const { report, seedPage } = await crawlSite(origin + path, 10, { onPage: page => observed.push(page.url) });
+    assert.equal(seedPage, undefined);
+    assert.equal(report.startStatus, status);
+    assert.deepEqual(report.visited, [origin + path]);
+    assert.equal(report.topology[0].status, status);
+    assert.deepEqual(report.readiness, []);
+    assert.deepEqual(observed, []);
+    assert.equal(report.orphanCheckComplete, false);
+    if (status === 200) assert.match(report.errors[0].error, /HTTP 200/);
+  }
+  assert.ok(!requests.includes("/from-challenge"));
+});
+
 test("short traversal withholds orphan findings", async t => {
   const { origin } = await crossplane(t);
   const { report } = await crawlSite(origin, 1);

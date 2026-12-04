@@ -15,6 +15,7 @@ on:
       - "skills/seo-orchestrator/scripts/hreflang.mjs"
       - "skills/seo-orchestrator/scripts/link-header.mjs"
       - "skills/seo-orchestrator/scripts/llms-status.mjs"
+      - "skills/seo-orchestrator/scripts/page-access.mjs"
       - "skills/seo-orchestrator/scripts/canonical.mjs"
       - "skills/seo-orchestrator/scripts/command.mjs"
       - "skills/seo-orchestrator/scripts/ci-gate.mjs"
