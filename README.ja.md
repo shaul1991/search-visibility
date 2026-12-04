@@ -43,13 +43,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
 | `llms.txt` 監査 | `/llms.txt`・`/llms-full.txt` のHTTPステータス、Content-Type、Markdown見出し、内部リンク有効性。両ファイルは任意です。Google検索はAI機能を含め、`llms.txt` を使用しません。 [Google検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
+| CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認 |
 | AIクローラーのrobots.txtチェック | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User`、`KimiBot` などに適用される規則 |
 | SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedInのクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
 | Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・クローラーOn/Offトグル・AI修正プロンプトコピー（[`extension/`](extension/)） |
-| ブラウザ・MCPでの取り込みと比較 | CLI の実測データ入力と `compare` を、[Webの取り込み画面](https://search-visibility.js.org/import/)、拡張機能の取り込み画面、MCP の `build_report` でも利用可能。ブラウザで選んだファイルはアップロードしません |
+| ブラウザ・MCPでのレポート取り込み | ブラウザまたは MCP の `build_report` で実測データからレポートを作成。[Webの取り込み画面](https://search-visibility.js.org/import/)や拡張機能で保存したレポートを1つ開くか、2つ比較。ファイルはブラウザ内で処理 |
 
 ```sh
 # Discord / Telegram / Slack へ診断サマリーを自動通知
@@ -57,6 +58,27 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## ルールを選択して CI ゲートを実行
+
+プレビューサーバーを起動して、デプロイ前に診断します。
+
+```sh
+npx search-visibility http://127.0.0.1:4321 --ci \
+  --fail-on noindex,missing-canonical,blocked-ai-bots --format markdown --lang en
+```
+
+- `noindex` は、インデックス登録を意図したページで既知の検索クローラーに適用される `noindex` または `none` の指示を確認します。URL を直接指定するとインデックス登録を意図したページとして扱います。設定ファイルでは `expectIndexable: true` を指定し、意図的に除外するページを `intentionallyExcluded` に追加します。インデックス登録の意図が未指定の場合は未確認になり、意図した除外はチェックを省略します。
+- `missing-canonical` は、HTML の `<head>` と HTTP `Link` ヘッダーの両方に canonical 宣言がないかを確認します。宣言の欠落を確定するには両方を観測する必要があります。無効な宣言は別の診断項目に表示します。
+- `blocked-ai-bots` は、最終 URL で既知の AI 検索クローラーをブロックする robots.txt のルールを確認します。学習用、ユーザーリクエスト用、グラウンディング用のクローラーは対象外です。
+
+設定ファイルの `"failOn": ["noindex", "blocked-ai-bots"]` で、CLI と MCP の `build_report` に同じポリシーを適用できます。コマンドラインの `--fail-on` で、その実行に適用するポリシーを指定します。
+
+Web チェックリストと Chrome 拡張機能の CI ゲートで同じルールを選択できます。Web 診断 API（`/api/audit`）はクエリパラメーター `failOn=noindex,blocked-ai-bots` を受け取ります。MCP の `audit_url` と `audit_site` は任意の `failOn` 配列を受け取ります。`audit_url` でインデックス登録を意図したページの `noindex` を調べるには `expectIndexable: true` も指定します。
+
+ブラウザの取り込み画面では設定にある対象ページを取得できないため、そのページのポリシーの検証には CLI または MCP を使います。robots.txt を読み取れない場合、HTML が途中で切れた場合、レスポンスヘッダーを観測できない場合は、選択したチェックが未確認になることがあります。拡張機能の現在のタブでは DOM のブロック指示を確認できます。ヘッダーに指示がないことの確認には HTTP レスポンスの診断が必要です。 [経路ごとの対応範囲と制限](docs/channel-parity.md)
+
+終了コードは、選択したルールの違反なく完了した場合は `0`、違反は `1`、入力・収集・書き込みのエラーやゲートの未確認は `2` です。すべての FAIL を対象にするには、ルールポリシーを指定せず `--ci` を実行するか、従来の `--fail-on-findings` を使います。通常どおり `report.json` と `index.html` を出力します。機械処理用のサマリーには `--format json`、GitHub Actions のステップサマリーには `--format markdown` を使えます。
 
 ## AIエージェントへの依頼プロンプト例
 
@@ -105,7 +127,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応しています。
 
-**コマンドラインを使わない場合:** [Webの取り込み画面](https://search-visibility.js.org/import/)または拡張機能のポップアップから取り込み画面を開きます。設定ファイルとそれが指すファイルをまとめて追加するか、ファイルごとに種類を選ぶと同じレポートを作成でき、`report.json` を2つ追加すると前後を比較します。ファイルはブラウザ内でのみ読み取り、アップロードしません。この画面は `targets`・`sitemap` のページを診断しないため、ページ診断と現在の URL との照合は CLI か MCP で実行してください。AI ツールからは同じ設定とファイル内容を MCP の `build_report` に渡します。
+**コマンドラインを使わない場合:** [Webの取り込み画面](https://search-visibility.js.org/import/)または拡張機能のポップアップから取り込み画面を開きます。保存した `report.json` を1つ選ぶかドロップするとレポートを開けます。2つ追加すると前後を比較できます。CLI の `--crawl` レポートには、記録されたリンク切れ、リダイレクト、クロールで到達しなかったサイトマップ URL が表示されます。新しく作成するには、設定ファイルと参照先のファイルを追加するか、書き出しファイルごとに種類を選びます。ファイルはブラウザ内でのみ読み取り、アップロードしません。この画面は `targets`・`sitemap` のページを診断しないため、ページ診断と現在の URL との照合は CLI か MCP で実行してください。AI ツールからは同じ設定とファイル内容を MCP の `build_report` に渡します。
 
 ## ローカルMCPサーバー設定
 

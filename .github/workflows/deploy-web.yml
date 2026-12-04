@@ -16,6 +16,8 @@ on:
       - "skills/seo-orchestrator/scripts/link-header.mjs"
       - "skills/seo-orchestrator/scripts/canonical.mjs"
       - "skills/seo-orchestrator/scripts/command.mjs"
+      - "skills/seo-orchestrator/scripts/ci-gate.mjs"
+      - "skills/seo-orchestrator/scripts/ci-gate-copy.mjs"
       # 정적 페이지 빌드와 가져오기 화면이 읽는 모듈 (scripts/browser-modules.mjs)
       - "scripts/build-pages.mjs"
       - "scripts/browser-modules.mjs"

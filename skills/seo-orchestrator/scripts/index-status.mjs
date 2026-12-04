@@ -127,6 +127,8 @@ const SEARCH_AGENTS = {
   yeti: ["Yeti"], daum: ["Daum"], bingbot: ["Bingbot"],
 };
 
+export const isSearchScope = scope => Object.hasOwn(SEARCH_AGENTS, scope);
+
 // 제외를 의도한 페이지를 robots.txt가 막으면 검색로봇이 noindex를 읽지 못할 수 있다.
 export function unreadableExclusions(status, decisions) {
   if (status.intent !== "exclude") return [];

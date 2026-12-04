@@ -8,8 +8,9 @@ import { parseBingAiPerformance, parseGoogleAiPerformance } from "./ai-performan
 import { parseNaverAdvisor } from "./naver-advisor.mjs";
 import { analyzeUrlInspections, parseUrlInspections } from "./url-inspection.mjs";
 import { parseAiReferrals } from "./ai-referrals.mjs";
+import { evaluateSiteCiGate, validateCiRules } from "./ci-gate.mjs";
 
-export const CONFIG_KEYS = ["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale"];
+export const CONFIG_KEYS = ["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale", "failOn"];
 
 // 사이트 지적의 판정 규칙이 바뀌면 올린다. 버전이 다른 보고서의 지적 건수는 비교하지 않는다.
 export const RULESET = 4;
@@ -69,13 +70,15 @@ function unauditedSite(config) {
   };
 }
 
-async function collect(config, locale, { readText, readJson, audit, referrals }) {
+async function collect(config, locale, { readText, readJson, audit, referrals, failOn }) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
   const keys = new Set(CONFIG_KEYS);
   for (const key of Object.keys(config)) {
     if (!keys.has(key)) throw new Error((currentLocale() === "en" ? `Unknown config setting: ${key}` : `알 수 없는 설정: ${key}`));
   }
   if (config.sample !== undefined && typeof config.sample !== "boolean") throw new Error(t("sample은 true 또는 false여야 합니다.", "sample must be true or false."));
+  const configRules = config.failOn === undefined ? undefined : validateCiRules(config.failOn);
+  const rules = failOn === undefined ? configRules : validateCiRules(failOn);
   const observations = typeof config.observations === "string" ? await readJson(config.observations) : config.observations;
   const ai = analyzeObservations({
     brand: config.brand, aliases: config.aliases, domains: config.domains,
@@ -136,6 +139,7 @@ async function collect(config, locale, { readText, readJson, audit, referrals })
   }
   return {
     schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai,
+    ...(rules && { ciGate: evaluateSiteCiGate(rules, site) }),
     ...(aiReferrals && { aiReferrals }), ...(aiPerformance && { aiPerformance }), ...(naver && { naverSearchAdvisor: naver }),
     ...(inspections && { urlInspection: analyzeUrlInspections(inspections, site.pages) }),
   };

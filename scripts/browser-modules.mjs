@@ -2,7 +2,7 @@
 export const SCRIPTS = "skills/seo-orchestrator/scripts/";
 
 // 판정 모듈
-export const JUDGEMENT_MODULES = ["robots.mjs", "index-status.mjs", "structured-data.mjs", "hreflang.mjs", "link-header.mjs", "canonical.mjs", "command.mjs"];
+export const JUDGEMENT_MODULES = ["robots.mjs", "index-status.mjs", "structured-data.mjs", "hreflang.mjs", "link-header.mjs", "canonical.mjs", "command.mjs", "ci-gate.mjs", "ci-gate-copy.mjs"];
 
 // 가져온 자료로 보고서를 만들고 비교하는 모듈
 export const REPORT_MODULES = ["report-input.mjs", "observations.mjs", "search-performance.mjs", "ai-referrals.mjs", "scope.mjs", "ai-performance.mjs",

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import vm from "node:vm";
+import { CI_GATE_COPY } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { describeIndexing, indexingStatus } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { CRAWLERS, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
@@ -33,7 +34,7 @@ const home = async () => (await worker.fetch(new Request("https://visibility.exa
 const inlineScript = (html) => html.match(/<script>\n([\s\S]*?)\n {2}<\/script>/)[1];
 
 // 페이지의 인라인 스크립트를 최소한의 DOM 대역에서 실행한다.
-async function openPage({ language = "en" } = {}) {
+async function openPage({ language = "en", search = "" } = {}) {
   const elements = new Map();
   const element = (id) => {
     if (!elements.has(id)) {
@@ -48,7 +49,7 @@ async function openPage({ language = "en" } = {}) {
   };
   const context = vm.createContext({
     URLSearchParams,
-    location: { search: "", origin: "https://visibility.example" },
+    location: { search, origin: "https://visibility.example" },
     localStorage: { getItem: () => null, setItem() {} },
     navigator: { languages: [language] },
     history: { replaceState() {} },
@@ -59,6 +60,86 @@ async function openPage({ language = "en" } = {}) {
 }
 // API 응답처럼 JSON을 거친 값을 화면에 넘긴다.
 const served = (report) => JSON.parse(JSON.stringify(report));
+
+test("the Worker validates CI policy input and returns the policy requested despite cached audits", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  const entries = new Map();
+  Object.defineProperty(globalThis, "caches", {
+    configurable: true,
+    value: {
+      default: {
+        match: async request => entries.get(request.url)?.clone(),
+        put: async (request, response) => entries.set(request.url, response.clone()),
+      },
+    },
+  });
+  const fetched = [];
+  globalThis.fetch = async requested => {
+    fetched.push(requested);
+    if (requested === url) return new Response('<title>CI fixture</title><meta name="robots" content="noindex">', {
+      headers: { "content-type": "text/html" },
+    });
+    return new Response(null, { status: 404 });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalCaches) Object.defineProperty(globalThis, "caches", originalCaches);
+    else delete globalThis.caches;
+  });
+
+  const query = args => worker.fetch(new Request(`https://visibility.example/api/audit?url=${encodeURIComponent(url)}&lang=en${args}`), {}, {});
+  const invalid = await query("&failOn=unknown-rule");
+  assert.equal(invalid.status, 400);
+  assert.deepEqual(fetched, []);
+
+  const pending = [];
+  const request = policy => worker.fetch(new Request(`https://visibility.example/api/audit?url=${encodeURIComponent(url)}&lang=en${policy}`), {}, {
+    waitUntil: task => pending.push(task),
+  });
+  const noindex = await request("&failOn=noindex");
+  assert.equal(noindex.status, 200);
+  assert.equal((await noindex.json()).ciGate.status, "fail");
+  await Promise.all(pending);
+  const bots = await request("&failOn=blocked-ai-bots");
+  assert.equal(bots.status, 200);
+  const { ciGate } = await bots.json();
+  assert.equal(ciGate.status, "pass");
+  assert.deepEqual(ciGate.rules, ["blocked-ai-bots"]);
+  await Promise.all(pending);
+  const unselected = await query("");
+  assert.equal(unselected.status, 200);
+  assert.equal((await unselected.json()).ciGate, undefined);
+});
+
+test("a checklist share link restores the CI policy and localizes the result and fix prompt", async () => {
+  const report = await audit('<title>CI fixture</title><meta name="robots" content="noindex">');
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language, search: "?failOn=noindex" });
+    context.renderReport(served(report));
+    const markup = element("results").innerHTML;
+    const copy = CI_GATE_COPY[language];
+    assert.match(markup, /data-ci-rule="noindex" checked/);
+    assert.ok(markup.includes(copy.title), language);
+    assert.ok(markup.includes(copy.status.fail), language);
+    assert.ok(markup.includes(copy.prompt), language);
+    assert.match(markup, /--fail-on noindex/);
+  }
+});
+
+test("a merged noindex header after an AI bot scope stays unverified while separate headers confirm it", async t => {
+  const html = "<title>Header scope fixture</title>";
+  const directives = ["GPTBot: noarchive", "noindex"];
+  const { origin } = await startHttpFixture(t, requested => requested.pathname === "/" ? {
+    headers: { "content-type": "text/html", "x-robots-tag": directives }, body: html,
+  } : { status: 404 });
+  const cli = await run(origin + "/", { expectIndexable: true });
+  const web = await audit(html, { page: () => new Response(html, {
+    headers: [["content-type", "text/html"], ...directives.map(value => ["x-robots-tag", value])],
+  }) });
+  assert.deepEqual(cli.ciRules.noindex, { status: "fail", reason: "indexing-directive", values: ["robots"] });
+  assert.deepEqual(web.ciRules.noindex, { status: "unverified", reason: "indexing-evidence-incomplete", values: [] });
+});
 
 test("the web judges the shared crawler table and keeps each bot's severity", async () => {
   const report = await audit("<title>x</title>");

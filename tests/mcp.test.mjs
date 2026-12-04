@@ -203,3 +203,74 @@ test("Kimi search, user fetch and training rules have the same verdict and evide
     assert.doesNotMatch(issue.detail, /KimiBot/);
   }
 });
+
+test("CI policy returns the same rule statuses, reasons and evidence in CLI, MCP, web and the current tab", { timeout: 30000 }, async t => {
+  const failOn = ["noindex", "missing-canonical", "blocked-ai-bots"];
+  const publicUrl = "https://docs.example/guide";
+  const html = `<!doctype html><html><head><title>Example Guide</title>
+    <meta name="robots" content="noindex"><link rel="canonical" href="${publicUrl}">
+    </head><body><h1>Guide</h1></body></html>`;
+  const robots = {
+    status: 200, contentType: "text/plain",
+    body: "User-agent: OAI-SearchBot\nDisallow: /guide\nUser-agent: GPTBot\nDisallow: /\nUser-agent: ChatGPT-User\nDisallow: /",
+  };
+  const route = url => {
+    if (url.pathname === "/robots.txt") return { ...robots, headers: { "content-type": robots.contentType } };
+    if (url.pathname === "/guide") return { headers: { "content-type": "text/html" }, body: html };
+    return { status: 404 };
+  };
+  const { origin, tcp } = await startHttpFixture(t, route);
+  if (!tcp) return t.skip("CLI and MCP child processes require the TCP transport");
+  const url = origin + "/guide";
+  const dir = await mkdtemp(join(tmpdir(), "visibility-ci-parity-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const out = join(dir, "report");
+  let cliResult;
+  await assert.rejects(
+    execute(url, "--ci", "--fail-on", failOn.join(","), "--format", "json", "--out", out, "--lang", "ko"),
+    error => {
+      assert.equal(error.code, 1, error.stderr);
+      cliResult = JSON.parse(error.stdout);
+      return true;
+    },
+  );
+  const report = JSON.parse(await readFile(join(out, "report.json"), "utf8"));
+  assert.deepEqual(cliResult, report.ciGate);
+  assert.equal(cliResult.status, "fail");
+  assert.match(await readFile(join(out, "index.html"), "utf8"), /blocked-ai-bots/);
+
+  const rpc = client(t, "en");
+  await rpc.initialize("2025-11-25");
+  const mcpPage = await rpc.result("audit_url", { url, expectIndexable: true, failOn });
+  const mcpSite = await rpc.result("audit_site", { targets: [url], expectIndexable: true, failOn });
+  const mcpReport = await rpc.result("build_report", { config: { targets: [url], expectIndexable: true, failOn } });
+  const invalid = await rpc.call("audit_url", { url, failOn: ["typo"] });
+  assert.equal(invalid.result.isError, true);
+  assert.match(invalid.result.content[0].text, /failOn/);
+  await rpc.close();
+
+  const web = await runWebAudit(publicUrl, {
+    lang: "en", failOn,
+    fetchImpl: async requested => {
+      const { body, ...init } = route(new URL(requested));
+      return new Response(body, init);
+    },
+  });
+  const extension = evaluatePageSnapshot({
+    url: publicUrl, title: "Example Guide", robots, canonical: publicUrl,
+    metaTags: [{ name: "robots", content: "noindex" }],
+  }, "en", { failOn });
+  const [cliPage] = report.site.pages;
+  for (const channel of [mcpPage, mcpSite.pages[0], mcpReport.site.pages[0], web, extension]) {
+    assert.deepEqual(channel.ciRules, cliPage.ciRules);
+  }
+  for (const channel of [mcpPage, mcpSite, mcpReport, web, extension]) {
+    assert.deepEqual({
+      ...channel.ciGate,
+      checks: channel.ciGate.checks.map(check => ({ ...check, target: url })),
+    }, cliResult);
+  }
+  assert.equal(cliPage.ciRules.noindex.status, "fail");
+  assert.equal(cliPage.ciRules["missing-canonical"].status, "pass");
+  assert.deepEqual(cliPage.ciRules["blocked-ai-bots"].values, ["OAI-SearchBot"]);
+});

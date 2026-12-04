@@ -1,4 +1,6 @@
 import { canonicalDeclarations, describeCanonical, evaluateCanonical } from "./canonical.mjs";
+import { checkCiRules, evaluateCiGate, validateCiRules } from "./ci-gate.mjs";
+import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
@@ -153,7 +155,8 @@ export function extractUrlFromSelection(rawText) {
   return null;
 }
 
-export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" } = {}) {
+export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", failOn } = {}) {
+  const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
   const isKo = lang === "ko";
   const locale = isKo ? "ko" : "en";
   const goal = intent === "exclude" ? "exclude" : "index";
@@ -363,6 +366,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
   if (indexing.omitted) counts[goal === "exclude" ? "INFO" : "FAIL"] += indexing.omitted;
   const scored = counts.PASS + counts.WARN + counts.FAIL;
   const score = scored > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scored) * 100) : 100;
+  const ciRules = checkCiRules({ indexing, canonical: declared, crawlers: evaluated });
 
   return {
     url: snapshot.url,
@@ -371,6 +375,8 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
     score,
     counts,
     items,
+    ciRules,
+    ...(selectedRules.length && { ciGate: evaluateCiGate(selectedRules, [{ target: snapshot.url, ciRules }]) }),
     headersObserved: false,
     indexing: { ...indexing, ...indexingText },
     robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
@@ -382,7 +388,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index" }
   };
 }
 
-export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
+export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate = report.ciGate) {
   const issues = (report.items || []).filter((i) => i.level === "FAIL" || i.level === "WARN");
   const toAllow = [];
   const toBlock = [];
@@ -395,7 +401,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
     }
   }
   const hasChanges = toAllow.length + toBlock.length > 0;
-  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude");
+  const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules);
   const blockedBots = blockedCrawlers(report.crawlerMatrix ?? [], REVIEW_ROLES).agents;
   const missingLlms = (report.llms ?? []).every((entry) => !entry.present);
 
@@ -523,6 +529,11 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en") {
   }
   if (blockedBots.length && !hasChanges) lines.push(t.bots + blockedBots.join(", "));
   if (missingLlms) lines.push(t.llms);
+  if (ciGate?.rules.length) {
+    const ci = CI_GATE_COPY[lang] || CI_GATE_COPY.en;
+    lines.push(ci.prompt, ...ciGate.checks.map(({ rule, status, values }) =>
+      `- ${rule} · ${ci.status[status]}${values.length ? ` · ${values.join(", ")}` : ""}`));
+  }
   lines.push(t.after, verifyCmd);
   return lines.join("\n");
 }

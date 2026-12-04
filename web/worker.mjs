@@ -1,4 +1,6 @@
 import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
+import { CI_RULES, evaluateCiGate, validateCiRules } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
+import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
@@ -106,6 +108,8 @@ function renderHtml(origin) {
     .examples button:hover { background: rgba(255,255,255,0.24); }
     main { padding: 28px 20px 64px; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; margin-bottom: 18px; }
+    #ci-gate summary { cursor: pointer; font-weight: 700; }
+    .ci-rule { display: block; margin-top: 6px; }
     .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
     .stat-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
     .stat-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
@@ -218,7 +222,7 @@ function renderHtml(origin) {
 
     <section class="card" id="import-card">
       <h2 style="margin:0 0 8px;font-size:18px" id="import-title">Import data & compare reports</h2>
-      <p class="bot-hint" id="import-sub">Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files are processed in your browser, and two report.json files can be compared.</p>
+      <p class="bot-hint" id="import-sub">Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare two.</p>
       <div class="actions">
         <a class="btn-outline" id="import-link" href="/import/?lang=en">Open import & compare</a>
       </div>
@@ -238,8 +242,12 @@ function renderHtml(origin) {
   <script>
     // 확인 명령은 CLI·확장과 같은 함수의 소스를 그대로 쓴다.
     const verifyCommand = ${verifyCommand.toString()};
+    const evaluateCiGate = ${evaluateCiGate.toString()};
+    const renderCiGate = ${renderCiGate.toString()};
+    const CI_RULES = ${JSON.stringify(CI_RULES)};
     const COPY = {
       ko: {
+        ci: ${JSON.stringify(CI_GATE_COPY.ko)},
         crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.ko)},
         unverified: "미확인",
         excludeLabel: "검색 결과에서 제외하려는 페이지입니다",
@@ -298,7 +306,7 @@ function renderHtml(origin) {
         toolsTitle: "공식 검증 도구로 이어서 확인",
         truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
         importTitle: "자료 가져오기 · 보고서 비교",
-        importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일은 브라우저 안에서 처리하며, report.json 두 개를 비교할 수 있습니다.",
+        importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 두 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
         cats: {
           access: "1. 접근성 & 리다이렉트",
@@ -311,6 +319,7 @@ function renderHtml(origin) {
         }
       },
       en: {
+        ci: ${JSON.stringify(CI_GATE_COPY.en)},
         crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.en)},
         unverified: "Unverified",
         excludeLabel: "This page should stay out of search results",
@@ -369,7 +378,7 @@ function renderHtml(origin) {
         toolsTitle: "Verify further with official tools",
         truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
         importTitle: "Import data & compare reports",
-        importSub: "Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files are processed in your browser, and two report.json files can be compared.",
+        importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare two.",
         importLink: "Open import & compare",
         cats: {
           access: "1. Access & Redirects",
@@ -382,6 +391,7 @@ function renderHtml(origin) {
         }
       },
       ja: {
+        ci: ${JSON.stringify(CI_GATE_COPY.ja)},
         crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.ja)},
         unverified: "未確認",
         excludeLabel: "このページは検索結果から除外する意図です",
@@ -440,7 +450,7 @@ function renderHtml(origin) {
         toolsTitle: "公式検証ツールでさらに確認",
         truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
         importTitle: "データの取り込みとレポート比較",
-        importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルはブラウザ内で処理します。2 つの report.json を比較することもできます。",
+        importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、2 件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
         cats: {
           access: "1. アクセス性 & リダイレクト",
@@ -453,6 +463,7 @@ function renderHtml(origin) {
         }
       },
       es: {
+        ci: ${JSON.stringify(CI_GATE_COPY.es)},
         crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.es)},
         unverified: "Sin verificar",
         excludeLabel: "Esta página debe quedar fuera de los resultados de búsqueda",
@@ -511,7 +522,7 @@ function renderHtml(origin) {
         toolsTitle: "Verificar con herramientas oficiales",
         truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
         importTitle: "Importar datos y comparar informes",
-        importSub: "Los archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA se procesan en tu navegador, y puedes comparar dos archivos report.json.",
+        importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara dos.",
         importLink: "Abrir importación y comparación",
         cats: {
           access: "1. Acceso y redirecciones",
@@ -524,6 +535,7 @@ function renderHtml(origin) {
         }
       },
       zh: {
+        ci: ${JSON.stringify(CI_GATE_COPY.zh)},
         crawlerScope: ${JSON.stringify(CRAWLER_SCOPE_NOTES.zh)},
         unverified: "未确认",
         excludeLabel: "此页面应从搜索结果中排除",
@@ -582,7 +594,7 @@ function renderHtml(origin) {
         toolsTitle: "使用官方工具进一步验证",
         truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
         importTitle: "导入数据并对比报告",
-        importSub: "Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件均在浏览器内处理，还可以对比两个 report.json 文件。",
+        importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一个已保存的 report.json，或比较两份报告。",
         importLink: "打开导入与对比页面",
         cats: {
           access: "1. 可访问性与重定向",
@@ -619,6 +631,8 @@ function renderHtml(origin) {
     let lastReport = null;
     let botOverrides = {};
     let currentPrompt = "";
+    const requestedRules = new URLSearchParams(location.search).get("failOn")?.split(",") || [];
+    const ciSelection = new Set(CI_RULES.filter((rule) => requestedRules.includes(rule)));
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -667,7 +681,8 @@ function renderHtml(origin) {
       const unreadBots = (data.crawlerUnverified || []).length > 0;
       const missingLlms = (data.llms || []).every((l) => !l.present);
       const changes = getBotChanges(data);
-      const verifyCmd = verifyCommand(data.finalUrl, currentLang, Boolean(data.indexing && data.indexing.intent === "exclude"));
+      const gate = data.ciGate;
+      const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules);
 
       const P = {
         en: {
@@ -794,6 +809,11 @@ function renderHtml(origin) {
       }
       if (blockedSearch.length > 0 && changes.count === 0) lines.push(t.bots + blockedSearch.map((b) => b.agent).join(", "));
       if (missingLlms) lines.push(t.llms);
+      if (gate?.rules.length) {
+        const ci = (COPY[currentLang] || COPY.en).ci;
+        lines.push(ci.prompt, ...gate.checks.map(({ rule, status, values }) =>
+          "- " + rule + " · " + ci.status[status] + (values.length ? " · " + values.join(", ") : "")));
+      }
       lines.push(t.after, verifyCmd);
       return lines.join("\\n");
     }
@@ -829,7 +849,11 @@ function renderHtml(origin) {
       document.getElementById("empty-guide").classList.add("hidden");
       results.classList.remove("hidden");
 
-      currentPrompt = buildAiPrompt(data, lang);
+      const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
+      const gate = selectedRules.length ? evaluateCiGate(selectedRules, [{ target: data.finalUrl, ciRules: data.ciRules }]) : undefined;
+      currentPrompt = buildAiPrompt({ ...data, ciGate: gate }, lang);
+      const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
+      const focusedRule = document.activeElement?.getAttribute("data-ci-rule");
       const changes = getBotChanges(data);
 
       const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData", "platform"];
@@ -897,6 +921,7 @@ function renderHtml(origin) {
             '</div>' +
           '</div>' +
         '</div>' +
+        renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc) +
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
           '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>' +
@@ -922,6 +947,18 @@ function renderHtml(origin) {
           '<a class="btn-outline" href="https://pagespeed.web.dev/" target="_blank" rel="noopener">PageSpeed Insights</a>' +
         '</div></section>';
 
+      document.querySelectorAll("[data-ci-rule]").forEach((input) => {
+        if (input.dataset.ciRule === focusedRule) input.focus({ preventScroll: true });
+        input.addEventListener("change", () => {
+          if (input.checked) ciSelection.add(input.dataset.ciRule);
+          else ciSelection.delete(input.dataset.ciRule);
+          const share = new URL(location.href);
+          if (ciSelection.size) share.searchParams.set("failOn", CI_RULES.filter((rule) => ciSelection.has(rule)).join(","));
+          else share.searchParams.delete("failOn");
+          history.replaceState(null, "", share.href);
+          renderReport(data);
+        });
+      });
       document.querySelectorAll("[data-bot-toggle]").forEach((input) => {
         input.addEventListener("change", () => {
           const agent = input.getAttribute("data-bot-toggle");
@@ -950,14 +987,15 @@ function renderHtml(origin) {
       });
 
       document.getElementById("copy-link-btn").addEventListener("click", async (e) => {
-        const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang + (data.indexing && data.indexing.intent === "exclude" ? "&index=exclude" : "");
+        const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang +
+          (data.indexing?.intent === "exclude" ? "&index=exclude" : "") + ciQuery();
         await navigator.clipboard.writeText(shareUrl).catch(() => {});
         e.target.textContent = c.copied;
         setTimeout(() => { e.target.textContent = c.copyLink; }, 1600);
       });
 
       document.getElementById("download-json-btn").addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const blob = new Blob([JSON.stringify({ ...data, ciGate: gate }, null, 2)], { type: "application/json" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
         a.download = "search-visibility-" + (data.host || "report") + ".json";
@@ -967,6 +1005,10 @@ function renderHtml(origin) {
 
     function intentQuery() {
       return document.getElementById("exclude-intent").checked ? "&index=exclude" : "";
+    }
+
+    function ciQuery() {
+      return ciSelection.size ? "&failOn=" + encodeURIComponent(CI_RULES.filter((rule) => ciSelection.has(rule)).join(",")) : "";
     }
 
     async function runAudit(url) {
@@ -986,7 +1028,7 @@ function renderHtml(origin) {
         if (!res.ok) throw new Error(data.error || "Audit failed");
         if (!lastReport || lastReport.finalUrl !== data.finalUrl) botOverrides = {};
         lastReport = data;
-        history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery());
+        history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery() + ciQuery());
         renderReport(data);
       } catch (err) {
         errBox.textContent = err.message || "Error";
@@ -1092,11 +1134,19 @@ export default {
         return jsonResponse({ error: lang === "en" ? "Missing ?url= parameter" : "url 파라미터가 필요합니다." }, 400);
       }
 
-      let normalized;
+      let normalized, failOn;
       try {
         normalized = validatePublicUrl(target).href;
       } catch (err) {
         return jsonResponse({ error: err instanceof Error ? err.message : "Invalid URL" }, 400);
+      }
+      if (url.searchParams.has("failOn")) {
+        try {
+          failOn = validateCiRules(url.searchParams.get("failOn").split(",").map((rule) => rule.trim()));
+        } catch {
+          const message = lang === "ko" ? "failOn에 쉼표로 구분한 규칙 ID를 지정하세요." : "Use comma-separated rule IDs in failOn.";
+          return jsonResponse({ error: message, rules: CI_RULES }, 400);
+        }
       }
 
       const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
@@ -1110,14 +1160,14 @@ export default {
       }
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
-      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}&index=${intent}`);
+      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}&index=${intent}&ci=1${failOn ? "&failOn=" + encodeURIComponent(failOn.join(",")) : ""}`);
       if (cache) {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
       }
 
       try {
-        const report = await runWebAudit(normalized, { lang, intent });
+        const report = await runWebAudit(normalized, { lang, intent, failOn });
         const resp = jsonResponse(report, 200, { "Cache-Control": "public, max-age=180" });
         if (cache && ctx?.waitUntil) {
           ctx.waitUntil(cache.put(cacheKey, resp.clone()));

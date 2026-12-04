@@ -31,8 +31,8 @@ const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility
 const url = "https://site.example/";
 const extension = (snapshot, options) => evaluatePageSnapshot({ url, meta: {}, robots: { status: 404 }, ...snapshot }, "en", options);
 const labelled = (report, label) => report.items.filter((item) => item.label === label);
-const webPage = (html, { robots = "", headers = {}, intent, status = 200 } = {}) => runWebAudit(url, {
-  lang: "en", intent,
+const webPage = (html, { robots = "", headers = {}, intent, failOn, status = 200 } = {}) => runWebAudit(url, {
+  lang: "en", intent, failOn,
   fetchImpl: async (requested) => (requested === url ? new Response(html, { status, headers: { "content-type": "text/html", ...headers } })
     : requested.endsWith("/robots.txt") ? new Response(robots) : new Response("", { status: 404 })),
 });
@@ -47,6 +47,21 @@ test("the extension judges canonical declarations like the CLI and web", () => {
   assert.deepEqual(level([]), ["INFO"]);
   const other = extension({ url: `${url}ko`, canonicalLinks: [{ href: `${url}en`, inHead: true }], alternates: [{ lang: "ko", href: `${url}ko` }, { lang: "en", href: `${url}en` }] });
   assert.ok(labelled(other, "canonical target").some((item) => item.level === "WARN"));
+});
+
+test("a current-tab CI policy preserves unobserved X-Robots-Tag and Link headers", async () => {
+  const failOn = ["noindex", "missing-canonical"];
+  const web = await webPage("<title>Guide</title>", {
+    headers: { "x-robots-tag": "noindex", link: `<${url}>; rel="canonical"` }, failOn,
+  });
+  assert.deepEqual(web.ciGate.checks.map(check => check.status), ["fail", "pass"]);
+  const tab = extension({}, { failOn });
+  assert.equal(tab.ciGate.status, "unverified");
+  assert.deepEqual(tab.ciGate.checks.map(check => check.status), ["unverified", "unverified"]);
+  const visible = extension({
+    metaTags: [{ name: "robots", content: "noindex" }], canonical: url,
+  }, { failOn });
+  assert.deepEqual(visible.ciGate, web.ciGate);
 });
 
 test("the extension reports blocked preview bots and empty JSON-LD blocks", () => {

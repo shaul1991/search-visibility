@@ -1,4 +1,6 @@
 import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
+import { CI_RULES, evaluateCiGate } from "./ci-gate.mjs";
+import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
 
 import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
@@ -248,6 +250,7 @@ let remoteReport = null;
 let mode = "tab"; // "selected" | "tab"
 let overrides = {};
 let excludeIntent = false;
+const ciSelection = new Set();
 
 async function fetchRemoteAudit(targetUrl) {
   const apiLang = lang === "ko" ? "ko" : "en";
@@ -261,6 +264,7 @@ async function fetchRemoteAudit(targetUrl) {
     score: data.score,
     counts: data.counts,
     items: data.items,
+    ciRules: data.ciRules,
     crawlerMatrix: data.crawlerMatrix,
     crawlerUnverified: data.crawlerUnverified,
     llms: data.llms,
@@ -295,7 +299,11 @@ function render() {
     : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang, { intent: excludeIntent ? "exclude" : "index" }) : null);
   if (!report) return;
 
-  const prompt = buildExtensionPrompt(report, overrides, lang);
+  const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
+  const gate = selectedRules.length ? evaluateCiGate(selectedRules, [{ target: report.url, ciRules: report.ciRules }]) : undefined;
+  const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
+  const focusedRule = document.activeElement?.getAttribute?.("data-ci-rule");
+  const prompt = buildExtensionPrompt(report, overrides, lang, gate);
   const changedCount = report.crawlerMatrix.filter((b) =>
     typeof b.allowed === "boolean" && Object.prototype.hasOwnProperty.call(overrides, b.agent) && overrides[b.agent] !== b.allowed).length;
 
@@ -334,7 +342,7 @@ function render() {
     </div>`).join("");
 
   const webLink = report.isPublic
-    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
+    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}${selectedRules.length ? "&failOn=" + encodeURIComponent(selectedRules.join(",")) : ""}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
 
   const modeBanner = selectedUrl
@@ -372,6 +380,8 @@ function render() {
       </div>
       <pre class="prompt-box">${esc(prompt)}</pre>
     </section>
+
+    ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc)}
 
     <section class="card">
       <div class="section-head">
@@ -427,6 +437,15 @@ function render() {
 
   const grid = document.querySelector(".bot-grid");
   if (grid) grid.scrollTop = gridTop;
+
+  document.querySelectorAll("[data-ci-rule]").forEach((input) => {
+    if (input.dataset.ciRule === focusedRule) input.focus({ preventScroll: true });
+    input.addEventListener("change", () => {
+      if (input.checked) ciSelection.add(input.dataset.ciRule);
+      else ciSelection.delete(input.dataset.ciRule);
+      render();
+    });
+  });
 
   document.querySelectorAll("[data-bot]").forEach((input) => {
     if (input.getAttribute("data-bot") === focusedBot) input.focus({ preventScroll: true });

@@ -7,6 +7,7 @@ import { buildReport } from "./report-input.mjs";
 import { run } from "./seo-check.mjs";
 import { auditSite, PAGE_BYTES, TIMEOUT_MS } from "./site-audit.mjs";
 import { compareReports } from "./visibility-comparison.mjs";
+import { CI_RULES, evaluateCiGate, evaluateSiteCiGate, validateCiRules } from "./ci-gate.mjs";
 
 const versions = ["2025-11-25", "2025-06-18"];
 const object = { type: "object" };
@@ -14,6 +15,8 @@ const string = { type: "string" };
 const url = { type: "string", pattern: "^https?://", format: "uri" };
 const boolean = { type: "boolean" };
 const array = (items, maxItems) => ({ type: "array", items, maxItems });
+const failOnSchema = { ...array({ type: "string", enum: CI_RULES }, CI_RULES.length), minItems: 1, uniqueItems: true,
+  description: "Optional CI gate rules. ciGate reports pass, fail or unverified using audit evidence." };
 const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 function tool(name, description, required, properties, runTool, openWorldHint = false) {
@@ -60,17 +63,23 @@ function reportFromInline({ config, files = {} }) {
 
 const tools = new Map([
   tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps and counterpart pages are not checked (use audit_site).", ["url"],
-    { url, expectIndexable: boolean, expectExcluded: boolean }, args => {
+    { url, expectIndexable: boolean, expectExcluded: boolean, failOn: failOnSchema }, async args => {
       if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
-      return run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) } });
+      const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);
+      const page = await run(args.url, { expectIndexable: args.expectIndexable, expectExcluded: args.expectExcluded, network: { maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) } });
+      if (rules) page.ciGate = evaluateCiGate(rules, [{ ...page, target: page.finalUrl ?? page.target }]);
+      return page;
     }, true),
   tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL.", [],
-    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean, intentionallyExcluded: array(url, 100) },
-    args => {
+    { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean, intentionallyExcluded: array(url, 100), failOn: failOnSchema },
+    async args => {
       if (!args.targets?.length && !args.sitemap) throw new Error(t("targets 또는 sitemap을 지정하세요.", "Provide targets or sitemap."));
-      return auditSite(args);
+      const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);
+      const site = await auditSite(args);
+      if (rules) site.ciGate = evaluateSiteCiGate(rules, site);
+      return site;
     }, true),
-  tool("build_report", "Build a Search Visibility report.json from the CLI config settings, with each referenced file passed as text in files. Covers Search Console CSV, Google generative AI performance, Bing AI Performance, Naver Search Advisor, URL Inspection, AI answers and AI referrals, plus audits of HTTP(S) targets or a sitemap. Pass the result to compare_reports.", ["config"],
+  tool("build_report", "Build a Search Visibility report.json from the CLI config settings, with each referenced file passed as text in files. Covers Search Console CSV, Google generative AI performance, Bing AI Performance, Naver Search Advisor, URL Inspection, AI answers and AI referrals, plus audits of HTTP(S) targets or a sitemap. Set config.failOn to evaluate a CI gate. Pass the result to compare_reports.", ["config"],
     { config: object, files: object }, reportFromInline, true),
   tool("compare_reports", "Compare two inline Search Visibility report.json objects (from build_report or the CLI). Changes are null, with reasons, when collection conditions differ or are not recorded. Inputs that are not compared are listed in notCompared.", ["before", "after"],
     { before: object, after: object }, ({ before, after }) => compareReports(before, after)),

@@ -23,7 +23,7 @@ const importPage = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
   <title>Import &amp; compare · Search Visibility</title>
-  <meta name="description" content="Build a search visibility report from your own export files, or compare two report.json files. Files are processed in your browser and are not uploaded." />
+  <meta name="description" content="Build a search visibility report from your own export files, open one saved report.json, or compare two reports. Files are processed in your browser and are not uploaded." />
   <link rel="canonical" href="${ORIGIN}/import/" />
 </head>
 <body>
