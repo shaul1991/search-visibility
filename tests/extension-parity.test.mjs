@@ -11,6 +11,8 @@ import { LLMS_STATUS_COPY, localizeLlmsItems } from "../extension/llms-status.mj
 import { describePageAccess, PAGE_ACCESS_COPY } from "../extension/page-access.mjs";
 import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
+import { auditLlms } from "../skills/seo-orchestrator/scripts/llms-audit.mjs";
+import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { analyzeJsonLd, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
@@ -604,6 +606,26 @@ test("the popup uses the selected URL's 403 and the tab's 404 and 410 in their r
   assert.ok(app.innerHTML.includes(`HTTP 410 · ${copy.missing}`));
   assert.ok(app.innerHTML.includes(copy.addOptional));
   assert.ok(!app.innerHTML.includes(copy.checkAccess));
+});
+
+test("CLI, Worker and Chrome preserve HTTP 200 when a file body cannot be read", async t => {
+  const { origin: fixture } = await startHttpFixture(t, requested => requested.pathname === "/llms.txt"
+    ? { headers: { "content-type": "text/plain", "content-encoding": "gzip" }, body: "Invalid gzip" }
+    : { status: 404 });
+  const [cli] = await withLocale("en", () => auditLlms(fixture, "Fixture"));
+  const failedResponse = () => new Response(new ReadableStream({
+    start(controller) { controller.error(new Error("Fixture body failure")); },
+  }), { headers: { "content-type": "text/plain" } });
+  const remote = await runWebAudit(origin, {
+    lang: "en",
+    fetchImpl: async requested => requested === `${origin}/llms.txt` ? failedResponse() : new Response("<title>Fixture</title>"),
+  });
+  const { snapshot } = await collect({ llms: failedResponse() });
+  const [webFile] = remote.llms;
+  assert.deepEqual(audit(snapshot).llms[0], webFile);
+  assert.deepEqual([webFile.status, webFile.present, webFile.reason, webFile.level], [200, false, "body-unavailable", "WARN"]);
+  assert.deepEqual([cli.status, cli.reason, cli.findings[0].level], [webFile.status, webFile.reason, webFile.level]);
+  assert.ok(cli.findings[0].detail.startsWith(webFile.detail));
 });
 
 test("the SPA HTML response is a red 200 failure in both popup modes", async () => {

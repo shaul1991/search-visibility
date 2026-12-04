@@ -122,7 +122,8 @@ async function readTextLimited(response, maxBytes) {
   return { text, bytes: total, truncated };
 }
 
-async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch, skipErrorBody = false, shouldReadBody } = {}) {
+async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch, skipErrorBody = false, shouldReadBody,
+  keepUnreadableBody = false } = {}) {
   let current = validatePublicUrl(urlString);
   const chain = [];
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -158,8 +159,13 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
         res.body?.cancel().catch(() => {});
         return { ...metadata, body: "", bytes: 0, truncated: false };
       }
-      const { text, bytes, truncated } = await readTextLimited(res, maxBytes);
-      return { ...metadata, body: text, bytes, truncated };
+      try {
+        const { text, bytes, truncated } = await readTextLimited(res, maxBytes);
+        return { ...metadata, body: text, bytes, truncated };
+      } catch (error) {
+        if (!keepUnreadableBody) throw error;
+        return { ...metadata, reason: "body-unavailable" };
+      }
     } finally {
       clearTimeout(timer);
     }
@@ -185,7 +191,7 @@ function inspectLlms(path, response) {
   const locale = currentLocale();
   const contentType = response?.headers["content-type"]?.toLowerCase() ?? "";
   const finding = llmsHttpFinding(file, locale) ?? llmsContentFinding({ ...file, contentType, body: response.body,
-    cfMitigated: response.headers["cf-mitigated"] }, locale);
+    cfMitigated: response.headers["cf-mitigated"], reason: response.reason }, locale);
   if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail, ...(finding.reason && { reason: finding.reason }) };
   const hasHeading = /^#\s+\S+/m.test(response.body);
   const linkCount = (response.body.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) || []).length;
@@ -277,7 +283,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       emptyBody: !pageRes.body.trim() });
 
     const fetchLlms = path => fetchSafe(`${origin}${path}`, {
-      maxBytes: MAX_TEXT_BYTES, fetchImpl, skipErrorBody: true,
+      maxBytes: MAX_TEXT_BYTES, fetchImpl, skipErrorBody: true, keepUnreadableBody: true,
       shouldReadBody: ({ status, headers }) => !llmsContentFinding({ status, contentType: headers["content-type"] }, locale),
     }).catch(() => null);
     const [robots, llmsRes, llmsFullRes] = await Promise.all([

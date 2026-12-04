@@ -107,33 +107,28 @@ export async function auditLlms(origin, userAgent, { allowRequest } = {}) {
     files.push(file);
     const add = (level, detail) => file.findings.push({ level, detail });
     let response;
+    let bodyError;
     try {
       response = await request(url, ({ status, headers }) => !llmsContentFinding({
         status, contentType: headers["content-type"], cfMitigated: headers["cf-mitigated"],
       }, locale));
     } catch (error) {
-      if (error.response) {
-        file.status = error.response.status;
-        file.contentType = error.response.headers["content-type"] ?? null;
-        file.finalUrl = error.response.finalUrl;
-        const finding = llmsHttpFinding({ status: file.status, redirected: error.response.chain.length > 1 }, locale);
-        if (finding) {
-          file.missing = finding.missing;
-          add(finding.level, finding.detail);
-          continue;
-        }
+      if (!error.response) {
+        add("WARN", error.message);
+        continue;
       }
-      add("WARN", error.message);
-      continue;
+      response = error.response;
+      bodyError = error.message;
     }
     const { status, headers, bytes, finalUrl } = response;
     Object.assign(file, { status, contentType: headers["content-type"] ?? null, finalUrl, ...(bytes && { bytes: bytes.length }) });
     const markdown = new TextDecoder().decode(bytes);
     const mime = file.contentType?.split(";")[0].trim().toLowerCase();
-    const contentFinding = llmsContentFinding({ status, contentType: mime, body: markdown, cfMitigated: headers["cf-mitigated"] }, locale);
+    const contentFinding = llmsContentFinding({ status, contentType: mime, body: markdown,
+      cfMitigated: headers["cf-mitigated"], reason: bodyError && "body-unavailable" }, locale);
     if (contentFinding) {
       file.reason = contentFinding.reason;
-      add(contentFinding.level, contentFinding.detail);
+      add(contentFinding.level, bodyError ? `${contentFinding.detail} · ${bodyError}` : contentFinding.detail);
       continue;
     }
     if (status !== 200) {

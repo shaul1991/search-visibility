@@ -83,7 +83,7 @@ export function llmsContentFinding({ status, contentType = "", body = "", cfMiti
     /^(?:<!doctype\s+html\b|<(?:html|head|body)\b)/i.test(start);
   if (html) return { reason: "html-response", level: status === 200 ? "FAIL" : "WARN", detail: `HTTP ${status} · ${copy.htmlResponse}` };
   if (errorKind || reason === "body-unavailable") {
-    return { reason: "body-unavailable", level: "INFO", detail: `HTTP ${status} · ${copy.fetchFailed}` };
+    return { reason: "body-unavailable", level: "WARN", detail: `HTTP ${status} · ${copy.fetchFailed}` };
   }
   if (reason === "html-fragment" || /^<(?:title|div|main|h1)\b/i.test(start)) {
     return { reason: "html-fragment", level: "WARN", detail: `HTTP ${status} · ${copy.htmlFragment}` };
