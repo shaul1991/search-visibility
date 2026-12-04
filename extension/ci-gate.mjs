@@ -88,9 +88,13 @@ export function checkCiRules({ indexing, canonical, crawlers, bodyComplete = tru
 
 // The checklist uses this function in its standalone browser script.
 export function evaluateCiGate(rules, pages, { incomplete = false, auditError = false, minScore, score } = {}) {
-  const checks = pages.flatMap(({ target, ciRules }) => rules.map(rule => ({
-    rule, target, ...(ciRules?.[rule] ?? { status: "unverified", reason: "rule-unobserved", values: [] }),
-  })));
+  const checks = pages.flatMap(({ target, ciRules }) => rules.map(rule => {
+    const evidence = ciRules?.[rule] ?? { status: "unverified", reason: "rule-unobserved", values: [] };
+    // The file-only score excludes server rules. An explicit gate must still
+    // report that it could not observe the server-side evidence.
+    const status = evidence.reason === "local-html-only" ? "unverified" : evidence.status;
+    return { rule, target, ...evidence, status };
+  }));
   const failed = checks.some(({ status }) => status === "fail");
   const unresolved = checks.some(({ status }) => status === "unverified");
   const scoreStatus = minScore === undefined ? null : score?.value == null ? "unverified" : score.value < minScore ? "fail" : "pass";

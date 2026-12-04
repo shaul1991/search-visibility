@@ -25,6 +25,12 @@ test("v2 CLI aliases preserve the original report and create standalone HTML and
   assert.equal(annotated.status, 1, annotated.stderr);
   assert.match(annotated.stdout, /::error::CI score below minimum/);
   assert.match(annotated.stdout, /::error file=site\/index\.html::/);
+  const unobserved = execute(cwd, "site", "--fail-on", "blocked-ai-bots", "--format", "json", "--out", "local-rules");
+  assert.equal(unobserved.status, 2, unobserved.stderr);
+  const localGate = JSON.parse(unobserved.stdout);
+  assert.equal(localGate.status, "unverified");
+  assert.equal(localGate.checks[0].reason, "local-html-only");
+  assert.equal(execute(cwd, "site", "--crawl").status, 2);
   assert.equal(execute(cwd, "before/report.json", "--html").status, 0);
   assert.match(await readFile(join(cwd, "report.html"), "utf8"), /Content-Security-Policy/);
   assert.equal(execute(cwd, "--compare", "before/report.json", "other/report.json", "--html").status, 0);

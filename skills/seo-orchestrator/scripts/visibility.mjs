@@ -413,11 +413,12 @@ async function main() {
     if (url === undefined && input !== undefined) {
       const absolute = resolve(input);
       if ((await stat(absolute)).isDirectory()) {
+        if (maxPages !== undefined) throw new Error(t("--crawl에는 HTTP(S) URL이 필요합니다.", "--crawl requires an HTTP(S) URL."));
         const { targets, root } = await localAuditTargets(absolute);
         const cwd = process.cwd();
         const projectTargets = targets.map(target => relative(cwd, join(root, target)));
         const report = await collectFrom({ targets: projectTargets, limit: 100, expectIndexable: true }, cwd,
-          { lang: currentLocale(), minScore, failOn, localAudit: true });
+          { lang: currentLocale(), minScore, failOn, aiReferralsFile, localAudit: true });
         return writeAndSummarize(report, values);
       }
       if (values.output !== undefined && !ciOptions && maxPages === undefined && aiReferralsFile === undefined && !values["fail-on-findings"]) {
