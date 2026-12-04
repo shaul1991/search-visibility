@@ -6,6 +6,7 @@ import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
 import { CI_RULES, ciGateSarif, evaluateCiGate } from "../extension/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
+import { LLMS_STATUS_COPY, localizeLlmsItems } from "../extension/llms-status.mjs";
 import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
@@ -101,7 +102,7 @@ test("crawler group levels match the CLI rows for the same robots.txt", async (t
 });
 
 // 팝업의 수집 함수를 페이지 환경처럼 실행한다. 상대 URL은 브라우저처럼 base 기준으로 해석한다.
-async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n" } = {}) {
+async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n", llms } = {}) {
   const from = popupSource.indexOf("async function collectInPage()");
   const source = popupSource.slice(from, popupSource.indexOf("\nlet lang = detectLang();", from));
   const page = new URL(`${origin}/docs/page`);
@@ -119,6 +120,7 @@ async function collect({ baseHref = null, robots = "User-agent: *\nAllow: /\n" }
       const url = new URL(input, baseHref ?? page.href);
       requested.push(url.href);
       const own = url.origin === page.origin;
+      if (llms && url.pathname === "/llms.txt") return llms;
       const body = url.pathname === "/robots.txt" ? (own ? robots : "User-agent: *\nDisallow: /\n") : "# Docs\n";
       return new Response(body, { headers: { "content-type": "text/plain" } });
     },
@@ -306,6 +308,7 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
   elements.set("app", app);
   const context = vm.createContext({
     ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_GATE_COPY, ciGateSarif, evaluateCiGate, renderCiGate,
+    localizeLlmsItems,
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
     URL, AbortSignal, setTimeout,
     navigator: { languages },
@@ -419,6 +422,38 @@ test("the popup uses Worker header evidence for a selected URL and re-evaluates 
   await byId("toggle-mode-btn").listeners.click();
   assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified/);
   assert.match(app.innerHTML, /data-ci-rule="noindex" checked/);
+});
+
+test("the popup uses the selected URL's 403 and the tab's 404 and 410 in their respective prompts", async () => {
+  const selected = `${origin}/selected`;
+  const report = await runWebAudit(selected, {
+    lang: "en",
+    fetchImpl: async requested => requested === selected ? new Response("<title>Selected page</title>")
+      : new Response(null, { status: requested.endsWith("/llms.txt") ? 403 : 404 }),
+  });
+  const localFiles = { llmsTxt: { status: 404 }, llmsFullTxt: { status: 410 } };
+  const failedBody = new ReadableStream({ start(controller) { controller.error(new Error("Fixture body failure")); } });
+  const { snapshot } = await collect({ llms: new Response(failedBody, { status: 403 }) });
+  const localBlocked = audit({ ...noLlms, llmsTxt: snapshot.llmsTxt });
+  assert.deepEqual(localBlocked.llms.map(({ status, level, detail }) => [status, level, detail]),
+    report.llms.map(({ status, level, detail }) => [status, level, detail]));
+
+  const { app, byId } = await openPopup({
+    snapshot: { selectedText: selected, ...localFiles },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
+      ? new Response(JSON.stringify(report))
+      : new Response(null, { status: 404 }),
+  });
+  await byId("lang-select").listeners.change({ target: { value: "ja" } });
+  const copy = LLMS_STATUS_COPY.ja;
+  assert.ok(app.innerHTML.includes(`HTTP 403 · ${copy.forbidden}`));
+  assert.ok(app.innerHTML.includes(`${copy.checkAccess} /llms.txt (HTTP 403)`));
+  assert.ok(!app.innerHTML.includes(copy.addOptional));
+  await byId("toggle-mode-btn").listeners.click();
+  assert.ok(app.innerHTML.includes(`HTTP 404 · ${copy.missing}`));
+  assert.ok(app.innerHTML.includes(`HTTP 410 · ${copy.missing}`));
+  assert.ok(app.innerHTML.includes(copy.addOptional));
+  assert.ok(!app.innerHTML.includes(copy.checkAccess));
 });
 
 test("the popup applies the CI score threshold and exports SARIF using the available evidence", async () => {

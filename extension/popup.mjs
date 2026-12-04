@@ -1,6 +1,7 @@
 import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "./ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
+import { localizeLlmsItems } from "./llms-status.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 
 import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
@@ -205,11 +206,16 @@ async function collectInPage() {
   const jsonLd = [...document.querySelectorAll("script[type]")].filter((s) => s.getAttribute("type").trim().toLowerCase() === "application/ld+json" && !s.closest("svg, math")).map((s) => s.textContent?.trim() || "");
 
   // <base href>가 다른 출처를 가리켜도 항상 페이지 출처의 파일을 읽는다.
-  async function safeText(path, limit = 200000) {
+  async function safeText(path, { limit = 200000, skipErrorBody = false } = {}) {
     try {
       const res = await fetch(new URL(path, location.origin).href, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+      const metadata = { status: res.status, redirected: res.redirected, contentType: res.headers.get("content-type") || "" };
+      if (skipErrorBody && !res.ok) {
+        res.body?.cancel().catch(() => {});
+        return { ...metadata, body: "" };
+      }
       const body = (await res.text()).slice(0, limit);
-      return { status: res.status, contentType: res.headers.get("content-type") || "", body };
+      return { ...metadata, body };
     } catch (error) {
       return { status: 0, contentType: "", body: "", errorKind: error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network" };
     }
@@ -217,9 +223,9 @@ async function collectInPage() {
 
   const [robots, llmsTxt, llmsFullTxt] = await Promise.all([
     // 500KiB 상한과 잘림 안내는 공용 robots 모듈이 적용하므로 본문을 넉넉히 넘긴다.
-    safeText("/robots.txt", 2 * 1024 * 1024),
-    safeText("/llms.txt"),
-    safeText("/llms-full.txt"),
+    safeText("/robots.txt", { limit: 2 * 1024 * 1024 }),
+    safeText("/llms.txt", { skipErrorBody: true }),
+    safeText("/llms-full.txt", { skipErrorBody: true }),
   ]);
 
   return {
@@ -345,7 +351,7 @@ function render() {
   }).join("");
 
   const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
-  const sortedItems = [...report.items].sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+  const sortedItems = localizeLlmsItems(report.items, report.llms ?? [], lang).sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
   const checksHtml = sortedItems.map((i) => `
     <div class="check-row">
       <span><span class="badge badge-${esc(i.level)}">${esc(i.level)}</span></span>

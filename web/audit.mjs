@@ -4,7 +4,8 @@ import { generateGeoAssets, pageEvidenceFromHtml } from "../skills/seo-orchestra
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, sourceName, summarizeDeclarations } from "../skills/seo-orchestrator/scripts/hreflang.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
-import { t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
+import { llmsHttpFinding } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { currentLocale, t, withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import {
   blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
@@ -119,7 +120,7 @@ async function readTextLimited(response, maxBytes) {
   return { text, bytes: total, truncated };
 }
 
-async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch } = {}) {
+async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fetch, skipErrorBody = false } = {}) {
   let current = validatePublicUrl(urlString);
   const chain = [];
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -147,18 +148,15 @@ async function fetchSafe(urlString, { maxBytes = MAX_HTML_BYTES, fetchImpl = fet
         current = validatePublicUrl(next.href);
         continue;
       }
-      const { text, bytes, truncated } = await readTextLimited(res, maxBytes);
       const headers = {};
       for (const [k, v] of res.headers.entries()) headers[k.toLowerCase()] = v;
-      return {
-        url: current.href,
-        status: res.status,
-        headers,
-        body: text,
-        bytes,
-        truncated,
-        chain,
-      };
+      const metadata = { url: current.href, status: res.status, headers, chain };
+      if (skipErrorBody && !res.ok) {
+        res.body?.cancel().catch(() => {});
+        return { ...metadata, body: "", bytes: 0, truncated: false };
+      }
+      const { text, bytes, truncated } = await readTextLimited(res, maxBytes);
+      return { ...metadata, body: text, bytes, truncated };
     } finally {
       clearTimeout(timer);
     }
@@ -179,33 +177,14 @@ async function fetchRobots(origin, fetchImpl) {
 }
 
 function inspectLlms(path, response) {
-  if (!response) {
-    return { path, status: null, present: false, level: "INFO", detail: t("확인 실패", "Could not fetch") };
-  }
-  if (response.status === 404 || response.status === 410) {
-    return {
-      path,
-      status: response.status,
-      present: false,
-      level: "INFO",
-      detail: t(`HTTP ${response.status} · 선택 파일 없음`, `HTTP ${response.status} · Optional file not published`),
-    };
-  }
-  if (response.status < 200 || response.status >= 300) {
-    return {
-      path,
-      status: response.status,
-      present: false,
-      level: "WARN",
-      detail: t(`HTTP ${response.status} 응답`, `Returned HTTP ${response.status}`),
-    };
-  }
+  const file = { path, status: response?.status ?? null, redirected: (response?.chain.length ?? 0) > 1 };
+  const finding = llmsHttpFinding(file, currentLocale());
+  if (finding) return { ...file, present: false, level: finding.level, detail: finding.detail };
   const ct = (response.headers["content-type"] || "").toLowerCase();
   const looksHtml = /text\/html/i.test(ct) || /^\s*<!doctype\s+html|^\s*<html/i.test(response.body);
   if (looksHtml) {
     return {
-      path,
-      status: response.status,
+      ...file,
       present: false,
       level: "WARN",
       detail: t("HTTP 200이지만 Markdown 대신 HTML 페이지를 반환합니다", "Returned HTML instead of Markdown/text"),
@@ -214,8 +193,7 @@ function inspectLlms(path, response) {
   const hasHeading = /^#\s+\S+/m.test(response.body);
   const linkCount = (response.body.match(/\[[^\]]+\]\(https?:\/\/[^)]+\)/g) || []).length;
   return {
-    path,
-    status: response.status,
+    ...file,
     present: true,
     bytes: response.bytes,
     contentType: ct || "text/plain",
@@ -262,10 +240,13 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     const finalUrl = new URL(pageRes.url);
     const origin = finalUrl.origin;
 
+    const fetchLlms = path => fetchSafe(`${origin}${path}`, {
+      maxBytes: MAX_TEXT_BYTES, fetchImpl, skipErrorBody: true,
+    }).catch(() => null);
     const [robots, llmsRes, llmsFullRes] = await Promise.all([
       fetchRobots(origin, fetchImpl),
-      fetchSafe(`${origin}/llms.txt`, { maxBytes: MAX_TEXT_BYTES, fetchImpl }).catch(() => null),
-      fetchSafe(`${origin}/llms-full.txt`, { maxBytes: MAX_TEXT_BYTES, fetchImpl }).catch(() => null),
+      fetchLlms("/llms.txt"),
+      fetchLlms("/llms-full.txt"),
     ]);
 
     const items = [];

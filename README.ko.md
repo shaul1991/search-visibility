@@ -69,7 +69,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기능 | 확인할 수 있는 것 |
 | --- | --- |
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
-| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성. 두 파일은 선택 사항이며 Google 검색은 AI 기능을 포함해 `llms.txt`를 사용하지 않습니다. [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko) |
+| `llms.txt` 감사 | `/llms.txt`·`/llms-full.txt` 상태 코드, Content-Type, Markdown 구조, 내부 링크 유효성. 파일 경로에서 바로 HTTP 404·410이 반환되면 선택 파일 미게시로 표시합니다. HTTP 403은 파일 존재 여부를 미확인으로 표시하며, 웹과 Chrome 확장의 AI 프롬프트는 접근 여부부터 확인하도록 안내합니다. Google 검색은 AI 기능을 포함해 `llms.txt`를 사용하지 않습니다. [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
 | CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인 |
 | AI 크롤러 robots.txt 점검 | 최종 URL의 검색용(`Kimi-SearchBot` 등)·사용자 요청용(`Kimi-User`)·학습용(`GPTBot`, `KimiBot`) 규칙 |
@@ -370,7 +370,7 @@ npx --package=search-visibility seo-check https://example.com/docs --lang ko --j
 
 URL을 감사하면 최종 출처의 루트에서 두 파일을 자동으로 확인합니다. HTML의 **llms.txt 진단**과 JSON의 `llms` 배열에 HTTP 상태, Content-Type, 다운로드 크기, Markdown 제목·설명, 내부 링크 표본을 기록합니다. 여러 페이지를 감사할 때는 출처당 한 번 검사합니다. 로컬 HTML 파일은 HTTP 진단 대상에서 제외합니다.
 
-두 파일은 선택 사항입니다. 일반적인 404·410은 INFO입니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)
+두 파일은 선택 사항입니다. 파일 경로에서 바로 반환된 404·410은 INFO로 표시합니다. 403은 관측한 응답 코드를 그대로 기록하고 파일 존재 여부는 미확인으로 표시합니다. 전체 문서를 게시했는데 인덱스가 없거나, 실제 응답에 잘못된 유형·HTML 오류 페이지·깨진 Markdown 링크가 있으면 WARN을 표시합니다. 파일당 동일 출처의 처음 다섯 개 고유 내부 링크를 검사합니다. 권장 크기는 각각 64 KiB와 1 MiB이고 읽기 상한은 각각 2 MiB입니다. [llms.txt 제안](https://llmstxt.org/)
 
 ## 내부 링크 크롤링
 

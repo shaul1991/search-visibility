@@ -41,7 +41,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Funcionalidad | Qué puedes verificar |
 | --- | --- |
 | Auditoría técnica | Redirecciones HTTP, `robots.txt`, `noindex`, `canonical`, sitemaps, `hreflang`, tarjetas sociales y JSON-LD |
-| Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt`. Ambos archivos son opcionales. La Búsqueda de Google, incluidas sus funciones de IA, ignora `llms.txt`. [Guía de la Búsqueda de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es) |
+| Auditoría de `llms.txt` | Estado HTTP, Content-Type, estructura Markdown y enlaces internos de `/llms.txt` y `/llms-full.txt`. Si la URL devuelve directamente HTTP 404 o 410, el informe indica que el archivo opcional no está publicado. Con HTTP 403, la existencia del archivo queda sin verificar y el mensaje para la IA en la web y en la extensión de Chrome pide comprobar primero el acceso. La Búsqueda de Google, incluidas sus funciones de IA, ignora `llms.txt`. [Guía de la Búsqueda de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es) |
 | Rastreo interno (`--crawl`) | Rastreo BFS respetando `robots.txt` para enlaces rotos (4xx/5xx), bucles/cadenas de redirección y páginas huérfanas |
 | Control de CI (`--fail-on`) | Comprueba antes del despliegue las reglas seleccionadas de indexación, canonical y rastreadores de búsqueda de IA |
 | Reglas de robots.txt para rastreadores de IA | Directivas para `OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Google-Extended`, `GPTBot`, `Kimi-SearchBot`, `Kimi-User` y `KimiBot`, entre otros |
