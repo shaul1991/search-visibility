@@ -8,18 +8,29 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | --- | --- | --- | --- | --- |
 | robots.txt states, crawler list and severity, 500 KiB limit | Yes | `audit_url`, `audit_site` | Yes | Yes (current tab and selected URL) |
 | Indexing blocks, intended exclusion, per-block JSON-LD | Yes | `audit_url`, `audit_site` | Yes | Yes |
-| Rule-based CI gate | `--fail-on` or config `failOn`. Selected result in JSON and HTML reports, exit status, and optional JSON or Markdown summary | `audit_url` and `audit_site` accept `failOn`. `build_report` uses config `failOn` | Select rules in the checklist or use the `failOn` audit API query parameter | Select rules for the current-tab or selected-URL audit |
+| Rule-, score- and severity-based CI gate | `--fail-on` accepts rule IDs or severity. `--min-score` and config `failOn` / `minScore` are supported. Exit codes, JSON, HTML, Markdown, SARIF and GitHub annotations. `--init-ci` creates a local workflow template | `audit_url` and `audit_site` accept the policy. `build_report` uses the same config | Select a policy in the checklist or pass it in the audit API query | Select a policy for the current-tab or selected-URL audit |
 | hreflang | HTML, `Link` header, sitemaps, cross-page | `audit_site` (same as CLI); `audit_url` reads one page | One response: HTML head and `Link` header | Current tab: DOM; selected URL: same as web |
 | Search Console, Google AI, Bing AI, Naver, URL Inspection, AI answers, AI referrals | Config file | `build_report` | Import page (`/import/`) | Import page |
-| View a saved report, including crawl findings | Saved report already has standalone HTML | `build_report` returns a report for the browser viewer | Drop or select one `report.json` on the import page | Same import page |
-| Before/after comparison | `compare` | `compare_reports` | Import page | Import page |
+| View a saved report, including crawl topology, readiness and merged signals | `render report.json --output report.html` or `--html` | `render_report` | Drop or select one `report.json` on the import page | Same import page |
+| Compare 2–10 saved reports | `compare` or `--compare`, with optional `--output` or `--html` | `compare_reports` and `compare_report_history` | Import page | Import page |
+| Draft GEO assets | `--generate` from a URL or local HTML/Markdown. May save a report with `--out` | `generate_geo_assets` returns drafts. `generate_geo_patches` writes project-local review files | Checklist and public audit API for URL drafts. Import page for local sources and saved reports | Current-tab and selected-URL drafts. Same local import tools |
+| Collect AI API answers | `--probe` using provider keys in the local process | `probe_ai_answers` using provider keys in the local process | Import the resulting `observations.config.json` and analyze it locally | Same import page |
+| Analyze crawler logs | `--parse-logs` on files or a glob. May save a report with `--out` | `analyze_crawler_logs` accepts inline data. `parse_bot_logs` streams a project file | Analyze local files on the import page | Same import page |
+| Merge external signals and compare static and rendered captures | `--merge-signals` | `merge_external_signals` accepts project paths or inline evidence | Merge local inputs, or open a previously merged report on the import page | Same import page |
+| Help configure external tools | Local CLI guide and project workflow template | `check_ecosystem`, `visibility://reports/latest`, `visibility://guides/mcp-ecosystem` and four workflow prompts | Local workflow instructions and report import | Local workflow instructions and report import |
 | Copied verification command with a quoted URL | — | — | AI fix prompt | AI fix prompt |
-| Internal link crawl (`--crawl`) | Yes | No | No | No |
+| Internal link crawl collection (`--crawl`) | Yes | `audit_site` with `crawl` | View a saved crawl on the import page | Same import page |
 | Webhook notifications | Yes | No (CLI only by design) | No | No |
 
 All four channels use the same Kimi crawler rules. A block for `Kimi-SearchBot` or `Kimi-User` produces a WARN. A block for the training crawler `KimiBot` is informational. DeepSeek access cannot be assessed from robots.txt because its search documentation does not identify a crawler or describe its robots.txt handling. [Crawler judgement rules](page-signals.en.md)
 
 All four channels evaluate the same CI rules and report selected results in `ciGate` with rule IDs, a gate status, and per-target check results. `noindex` checks confirmed indexing exclusion directives on pages intended for indexing. `missing-canonical` checks whether a declaration is absent from both the HTML head and the HTTP `Link` header. `blocked-ai-bots` checks known AI search crawler rules on the final URL. The web and extension import pages mark a configured policy unverified when they cannot audit the target pages. Run the CLI or MCP to verify those targets.
+
+The optional CI score summarizes the three shared rules. The score is unverified when required evidence is missing. Report history draws a line between measurements only for compatible audit conditions and scoring rules. Crawl readiness is based on successful HTML responses observed during the crawl. The discovery tree shows the first internal link that led to each attempted URL.
+
+Provider keys stay in the CLI or MCP environment. Web and extension import use recorded API observations. Log analysis groups User-Agent claims, includes the latest observed time and distinct path coverage, and flags 401, 403 and 500 responses on paths allowed by a supplied robots.txt snapshot. It records 404 responses from the logs. The snapshot comparison does not establish the cause of an HTTP response.
+
+Page-level external signals attach to matched audited URLs. The import page, CLI and MCP use the same merge rules. A rendered capture without static evidence leaves the comparison unverified. Playwright, analytics providers and GitHub run through host-configured external tools. [MCP ecosystem recipes](mcp-ecosystem.en.md)
 
 ## Platform limits
 
@@ -33,6 +44,8 @@ All four channels evaluate the same CI rules and report selected results in `ciG
 | Extension current tab | A robots.txt that redirects to another origin without CORS cannot be read | Crawler access unverified |
 | Import page (web and extension) | Pages in `targets` and `sitemap` cannot be fetched from the browser, so page findings and current-URL comparisons are not produced | Notice on the page and in the report |
 | Import page (web and extension) | Browsers expose file names without folders, so config references are matched by file name | Missing or ambiguous file message |
+| Import page (web and extension) | Collection that requires provider API secrets runs in a local CLI or MCP process | Import the resulting observations config to view and compare the evidence |
+| MCP project file tools | File paths and real symlink destinations must be inside the server's project directory | Input error or inline data option where supported |
 
 ## Open gaps (not platform limits)
 
@@ -50,5 +63,5 @@ These differences existed before the parity rule and are still open. Close them 
 - Findings are English or Korean on the web and extension for Japanese, Spanish and Chinese; some errors and the extension context menu are English only.
 - The extension does not explain why a selected `localhost` URL or a failed selected-URL audit shows the current tab.
 - The AI fix prompt exists only on the web and extension.
-- Internal link crawl is CLI only.
+- The public audit API and current-tab audit collect one page. Saved crawl topology and readiness are available in all report viewers.
 - Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or page collection errors.

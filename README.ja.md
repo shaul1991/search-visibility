@@ -50,7 +50,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
 | Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・クローラーOn/Offトグル・AI修正プロンプトコピー（[`extension/`](extension/)） |
-| ブラウザ・MCPでのレポート取り込み | ブラウザまたは MCP の `build_report` で実測データからレポートを作成。[Webの取り込み画面](https://search-visibility.js.org/import/)や拡張機能で保存したレポートを1つ開くか、2つ比較。ファイルはブラウザ内で処理 |
+| ブラウザ・MCPでのレポート取り込み | ブラウザまたは MCP の `build_report` で実測データからレポートを作成。[Webの取り込み画面](https://search-visibility.js.org/import/)や拡張機能で保存したレポートを1つ開くか、最大10件を比較。ファイルはブラウザ内で処理 |
 
 ```sh
 # Discord / Telegram / Slack へ診断サマリーを自動通知
@@ -79,6 +79,55 @@ Web チェックリストと Chrome 拡張機能の CI ゲートで同じルー�
 ブラウザの取り込み画面では設定にある対象ページを取得できないため、そのページのポリシーの検証には CLI または MCP を使います。robots.txt を読み取れない場合、HTML が途中で切れた場合、レスポンスヘッダーを観測できない場合は、選択したチェックが未確認になることがあります。拡張機能の現在のタブでは DOM のブロック指示を確認できます。ヘッダーに指示がないことの確認には HTTP レスポンスの診断が必要です。 [経路ごとの対応範囲と制限](docs/channel-parity.md)
 
 終了コードは、選択したルールの違反なく完了した場合は `0`、違反は `1`、入力・収集・書き込みのエラーやゲートの未確認は `2` です。すべての FAIL を対象にするには、ルールポリシーを指定せず `--ci` を実行するか、従来の `--fail-on-findings` を使います。通常どおり `report.json` と `index.html` を出力します。機械処理用のサマリーには `--format json`、GitHub Actions のステップサマリーには `--format markdown` を使えます。
+
+`--min-score 80` は共通の CI ルール3つから算出した100点満点の合格点を指定します。根拠が不足するとスコアは未確認です。ルールまたはスコアのゲートに `--format sarif` を使用できます。
+
+`--ci --fail-on warning --ci-format github-annotations` で重要度とスコアを組み合わせます。デプロイポリシーの既定値は80点とエラーです。出力は `text` または `json` も選べます。`--init-ci` で既存ファイルを保持したまま `.github/workflows/search-visibility.yml` を生成します。 対象 URL はリポジトリ変数 `SEARCH_VISIBILITY_URL` に設定します。
+
+## レポートの書き出しと根拠の収集
+
+```bash
+npx search-visibility render before/report.json --output audit.html --lang en
+npx search-visibility compare before/report.json middle/report.json after/report.json --output trend.html --lang en
+npx search-visibility https://example.org --generate llms.txt,json-ld --out-dir drafts --lang en
+npx search-visibility --probe prompts.json --dry-run --max-requests 8 --lang en
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
+```
+
+- **HTML レポート。** `--output` は診断結果、保存したレポート、比較結果を単一のオフライン HTML に書き出します。2〜10件のレポートを比較できます。Web と拡張機能の取り込み画面でも、1件を開いたり、最大10件をローカルで比較したりできます。新しいクロールレポートには、内部リンクの発見ツリーと取得したページの確認結果が表示されます。
+- **ファイルの下書き。** `llms.txt`、`llms-full.txt`、`json-ld`、`robots-ai`、`all` から選択します。ローカル HTML ディレクトリには `--site-url` で公開用の基準 URL を指定します。robots 下書きには `--robots-policy search=allow,training=block` などで方針を指定します。既存の出力ファイルを置き換える場合は `--force` を使います。反映前に内容を確認します。
+- **AI クエリ収集。** `{"brand":"Example","domains":["example.org"],"prompts":["どのツールを検討すべきですか？"],"facts":{"価格":"無料"}}` のような JSON を用意します。ローカルプロセスは設定済みの `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`PERPLEXITY_API_KEY` を使います。ドライランでリクエスト数とトークン推定を確認できます。実行結果の `observations.config.json` をブラウザーに取り込めます。引用、感情の推定、登録した事実との不一致は API 回答の確認に使えます。 `locale` と `region` は比較用の記録で、API の地域設定には使いません。[サンプルの質問](examples/probe/prompts.json)を参照してください。
+- **クローラーログ。** `nginx`、`clf`、`cloudflare-json`、`vercel` に対応します。HTTP 403 を robots.txt のスナップショットと比較する場合は `--robots-file robots.txt --robots-url https://example.org/robots.txt` を同時に指定します。クローラーはログの User-Agent に基づく自己申告で分類します。Web と拡張機能の取り込み画面ではブラウザー内で分析します。
+
+ローカル MCP は `render_report`、`compare_report_history`、`generate_geo_assets`、`probe_ai_answers`、`analyze_crawler_logs` を提供します。MCP のクエリ収集は既定でドライランです。
+
+`--html` は `report.html` または `comparison.html` を生成します。ファイル名は `--output` で指定します。対象引数なしの `--generate` は `--format llms|jsonld|all` を受け付け、既定の保存先は `./search-visibility-patches` です。ローカル HTML・Markdown からタイトル、説明、対応する構造化データを取得できます。クローラー方針の変更は `robots-ai-patch.txt` に確認用の差分として出力します。生成・ログ解析の `--out` で取り込み用の標準レポートを保存します。
+
+プローブ設定では `prompts` の代わりに `queries` を使え、競合名は文字列でも指定できます。別の事実ファイルは `--facts facts.json` で指定します。HTTP 429 の再試行も `--max-requests` に含まれます。API キーなしでも、手動で記録した回答を取り込めます。
+
+```sh
+npx search-visibility --compare before/report.json after/report.json --html
+npx search-visibility ./dist --site-url https://example.org/ --generate --format all --robots-policy search=allow,training=block --out reports/drafts
+npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-run --max-requests 8
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
+npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
+```
+
+## MCP の連携レシピ
+
+`check_ecosystem` でプロジェクトのファイルと Playwright・Google Analytics・GitHub の設定例を確認できます。Search Console の書き出し、または別途設定した信頼できる MCP を使います。`merge_external_signals` は実測の GSC・GA4 データを診断ページに結び付け、ブラウザーのキャプチャと静的な根拠を比較します。`generate_geo_patches` は確認用ファイルを保存し、`parse_bot_logs` はプロジェクトのログ1件をストリーミング処理します。MCP サーバーには2つのリソースと4つのプロンプトがあります。 [MCP 設定と連携例（英語）](docs/mcp-ecosystem.en.md)
+
+## 商用ツールの作業をローカルで行う方法
+
+CLI と取り込み機能はオープンソースです。BYOK でのモデル呼び出しや外部ホストには費用がかかる場合があります。以下の作業には自分で収集または提供したデータを使います。
+
+| サービス | 作業 | Search Visibility の使い方 |
+| --- | --- | --- |
+| [Otterly.AI](https://help.otterly.ai/prompt-detail-analysis) | プロンプトと引用の追跡 | ローカル BYOK プローブ、または手動の観測を取り込み、条件のそろったサンプルを比較します。 |
+| [Peec AI](https://help.peec.ai/article/what-is-share-of-voice-and-how-is-it-calculated) | 競合とのシェア・オブ・ボイス比較 | 対象ブランドを定義し、言及シェア、引用、感情の推定を比較します。 |
+| [AthenaHQ](https://answers.athenahq.ai/athenahq-official-ai-search-visibility-platform-features) | 可視性と流入データの連携 | GSC・GA4 の書き出しをページ診断と結び付け、優先度の高い URL を確認します。 |
+| [Profound](https://www.tryprofound.com/) | 診断から修正案の作成 | 回答を事実データと比較し、GEO の下書きを作成します。レビュー後に GitHub MCP を使います。 |
+| [Semrush](https://www.semrush.com/kb/1626-ai-visibility-features) / [Ahrefs](https://ahrefs.com/brand-radar) | 競合プロンプトと引用ギャップの調査 | 自分で選んだ質問、引用 URL、実測データを使います。範囲は入力サンプルに依存します。 |
 
 ## AIエージェントへの依頼プロンプト例
 
@@ -127,7 +176,7 @@ npm run visibility -- examples/korea-search/advisor-blocked.config.json --lang e
 
 CLIとHTMLレポートは英語（`--lang en`）と韓国語に対応しています。
 
-**コマンドラインを使わない場合:** [Webの取り込み画面](https://search-visibility.js.org/import/)または拡張機能のポップアップから取り込み画面を開きます。保存した `report.json` を1つ選ぶかドロップするとレポートを開けます。2つ追加すると前後を比較できます。CLI の `--crawl` レポートには、記録されたリンク切れ、リダイレクト、クロールで到達しなかったサイトマップ URL が表示されます。新しく作成するには、設定ファイルと参照先のファイルを追加するか、書き出しファイルごとに種類を選びます。ファイルはブラウザ内でのみ読み取り、アップロードしません。この画面は `targets`・`sitemap` のページを診断しないため、ページ診断と現在の URL との照合は CLI か MCP で実行してください。AI ツールからは同じ設定とファイル内容を MCP の `build_report` に渡します。
+**コマンドラインを使わない場合:** [Webの取り込み画面](https://search-visibility.js.org/import/)または拡張機能のポップアップから取り込み画面を開きます。保存した `report.json` を1つ選ぶかドロップするとレポートを開けます。最大10件まで比較できます。CLI の `--crawl` レポートには、記録されたリンク切れ、リダイレクト、クロールで到達しなかったサイトマップ URL が表示されます。新しく作成するには、設定ファイルと参照先のファイルを追加するか、書き出しファイルごとに種類を選びます。ファイルはブラウザ内でのみ読み取り、アップロードしません。この画面は `targets`・`sitemap` のページを診断しないため、ページ診断と現在の URL との照合は CLI か MCP で実行してください。AI ツールからは同じ設定とファイル内容を MCP の `build_report` に渡します。
 
 ## ローカルMCPサーバー設定
 

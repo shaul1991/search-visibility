@@ -269,7 +269,8 @@ test("manual selections are checked before running", async () => {
   assert.equal(single.reportEntry.name, "a.json");
   assert.throws(() => runView(single, { lang: "en" }), /a\.json could not be opened as a v1 Search Visibility report/);
   assert.deepEqual(codes(await plan([report("a.json"), csv()])), ["mixed-compare"]);
-  assert.deepEqual(codes(await plan([report("a.json"), report("b.json"), report("c.json")])), ["too-many-reports"]);
+  assert.deepEqual(codes(await plan([report("a.json"), report("b.json"), report("c.json")])), []);
+  assert.deepEqual(codes(await plan(Array.from({ length: 11 }, (_, index) => report(`report-${index}.json`)))), ["too-many-reports"]);
   assert.deepEqual(codes(await plan([report("a.json"), report("b.json"), csv()])), ["mixed-compare"]);
   const entries = await entriesOf([report("a.json"), report("b.json"), csv()]);
   entries[2].type = "ignore";

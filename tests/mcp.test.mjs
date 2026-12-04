@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -18,8 +18,8 @@ const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility
 const execute = (...args) => promisify(execFile)(process.execPath, [cli, ...args]);
 const rpc = (method, params, id) => JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
 
-function client(t, lang) {
-  const child = spawn(process.execPath, [cli, "mcp", "--lang", lang], { stdio: ["pipe", "pipe", "pipe"] });
+function client(t, lang, cwd) {
+  const child = spawn(process.execPath, [cli, "mcp", "--lang", lang], { cwd, stdio: ["pipe", "pipe", "pipe"] });
   const closed = once(child, "close");
   t.after(() => { if (child.exitCode === null) child.kill(); });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -41,7 +41,7 @@ function client(t, lang) {
   }
   async function initialize(protocolVersion) {
     const reply = await request("initialize", { protocolVersion, capabilities: {}, clientInfo: { name: "test", version: "1" } });
-    assert.deepEqual(reply.result.capabilities, { tools: {} });
+    assert.deepEqual(reply.result.capabilities, { tools: {}, resources: {}, prompts: {} });
     assert.equal(reply.result.serverInfo.name, "search-visibility");
     send(rpc("notifications/initialized"));
     return reply.result.protocolVersion;
@@ -71,7 +71,11 @@ test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications 
   assert.equal(await rpc.initialize("unsupported"), "2025-11-25");
   assert.deepEqual((await rpc.request("ping")).result, {});
   const { tools } = (await rpc.request("tools/list")).result;
-  assert.deepEqual(tools.map(tool => tool.name), ["audit_url", "audit_site", "build_report", "compare_reports", "analyze_observations"]);
+  assert.deepEqual(tools.map(tool => tool.name), [
+    "audit_url", "audit_site", "build_report", "compare_reports", "compare_report_history",
+    "render_report", "generate_geo_assets", "probe_ai_answers", "analyze_crawler_logs", "analyze_observations",
+    "check_ecosystem", "merge_external_signals", "generate_geo_patches", "parse_bot_logs",
+  ]);
   assert.equal((await rpc.request("unknown")).error.code, -32601);
   assert.equal((await rpc.call("unknown", {})).error.code, -32602);
   const invalid = await rpc.call("audit_url", { url: "file:///etc/hosts" });
@@ -79,6 +83,54 @@ test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications 
   assert.match(invalid.result.content[0].text, /잘못된 도구 인수/);
   assert.equal((await rpc.call("audit_site", { targets: ["./page.html"] })).result.isError, true);
   await rpc.close();
+});
+
+test("the MCP control plane serves resources and prompts and keeps operated files inside its project", async t => {
+  const base = await mkdtemp(join(tmpdir(), "visibility-ecosystem-"));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const cwd = join(base, "project");
+  await mkdir(join(cwd, ".github", "workflows"), { recursive: true });
+  await mkdir(join(cwd, "build"));
+  await writeFile(join(cwd, "package.json"), "{}");
+  await writeFile(join(cwd, "build", "index.html"), "<title>Tool docs</title><main><h1>Tool docs</h1><p>Useful pages</p></main>");
+  await writeFile(join(base, "outside.log"), "private");
+  await symlink(join(base, "outside.log"), join(cwd, "outside.log"));
+  await writeFile(join(cwd, "access.log"), '127.0.0.1 - - [04/Dec/2026:06:00:00 +0000] "GET /docs HTTP/1.1" 403 5 "-" "GPTBot/1.0"\n');
+  const local = client(t, "en", cwd);
+  await local.initialize("2025-11-25");
+  const list = (await local.request("resources/list")).result.resources;
+  assert.deepEqual(list.map(row => row.uri), ["visibility://reports/latest", "visibility://guides/mcp-ecosystem"]);
+  const guide = await local.request("resources/read", { uri: list[1].uri });
+  assert.match(guide.result.contents[0].text, /@playwright\/mcp/);
+  assert.equal((await local.request("resources/read", { uri: list[0].uri })).error.code, -32002);
+  const prompts = (await local.request("prompts/list")).result.prompts;
+  assert.deepEqual(prompts.map(row => row.name), ["audit-spa-with-browser", "cross-analyze-traffic-and-geo", "fix-geo-gaps-in-codebase", "detect-ai-hallucinations"]);
+  const prompt = await local.request("prompts/get", { name: prompts[0].name, arguments: { target: "https://example.org/" } });
+  assert.match(prompt.result.messages[0].content.text, /merge_external_signals.*\n\nRequested target · https:\/\/example.org\//s);
+  assert.equal((await local.request("prompts/get", { name: "missing" })).error.code, -32602);
+  const ecosystem = await local.result("check_ecosystem", { goal: "spa-crawl" });
+  assert.equal(ecosystem.files["package.json"], true);
+  assert.equal(ecosystem.files[".mcp.json"], false);
+  assert.ok(ecosystem.config.mcpServers.playwright);
+  const log = await local.result("parse_bot_logs", { logPath: "access.log" });
+  assert.equal(log.byCrawler[0].agent, "GPTBot");
+  assert.equal((await local.call("parse_bot_logs", { logPath: "outside.log" })).result.isError, true);
+  const patches = await local.result("generate_geo_patches", { sourceDir: "build", siteUrl: "https://example.org/", targets: ["llms.txt"], outDir: "drafts" });
+  assert.ok(patches.files[0].endsWith("llms.txt"));
+  assert.match(await readFile(join(cwd, "drafts", "llms.txt"), "utf8"), /# Tool docs/);
+  assert.equal((await local.call("generate_geo_patches", { sourceDir: "build", siteUrl: "https://example.org/", targets: ["llms.txt"], outDir: "../escape" })).result.isError, true);
+
+  const report = await local.result("build_report", { config: { brand: "Example", observations: [
+    { engine: "manual", query: "Example", answer: "Example", observedAt: "2026-12-04", sources: [] },
+  ] } });
+  await writeFile(join(cwd, "report.json"), JSON.stringify(report));
+  const result = await local.result("merge_external_signals", { auditReportPath: "report.json",
+    gsc: "Page,Clicks,Impressions\nhttps://example.org/,10,100\n" });
+  assert.equal(result.outputPath, "merged-report.json");
+  assert.ok(result.report.externalSignals);
+  const latest = await local.request("resources/read", { uri: list[0].uri });
+  assert.deepEqual(JSON.parse(latest.result.contents[0].text), result.report);
+  await local.close();
 });
 
 test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools over TCP and stdio", { timeout: 30000 }, async t => {
@@ -244,6 +296,25 @@ test("CI policy returns the same rule statuses, reasons and evidence in CLI, MCP
   const mcpPage = await rpc.result("audit_url", { url, expectIndexable: true, failOn });
   const mcpSite = await rpc.result("audit_site", { targets: [url], expectIndexable: true, failOn });
   const mcpReport = await rpc.result("build_report", { config: { targets: [url], expectIndexable: true, failOn } });
+  const mcpScore = await rpc.result("audit_url", { url, expectIndexable: true, minScore: 80, sarif: true });
+  assert.equal(mcpScore.ciGate.score.value, 33);
+  assert.equal(mcpScore.ciGate.scoreStatus, "fail");
+  assert.equal(mcpScore.sarif.version, "2.1.0");
+  assert.deepEqual(mcpScore.sarif.runs[0].results, [
+    { ruleId: "min-score", level: "error", message: { text: "33 < 80" } },
+  ]);
+  const mcpSiteScore = await rpc.result("audit_site", { targets: [url], expectIndexable: true, minScore: 80, sarif: true });
+  assert.deepEqual(mcpSiteScore.sarif, mcpScore.sarif);
+  await assert.rejects(
+    execute(url, "--ci", "--min-score", "80", "--format", "sarif", "--out", join(dir, "sarif"), "--lang", "ko"),
+    error => {
+      assert.equal(error.code, 1, error.stderr);
+      assert.deepEqual(JSON.parse(error.stdout), mcpScore.sarif);
+      return true;
+    },
+  );
+  assert.equal((await rpc.call("audit_url", { url, minScore: 101 })).result.isError, true);
+  assert.equal((await rpc.call("audit_site", { targets: [url], sarif: true })).result.isError, true);
   const invalid = await rpc.call("audit_url", { url, failOn: ["typo"] });
   assert.equal(invalid.result.isError, true);
   assert.match(invalid.result.content[0].text, /failOn/);

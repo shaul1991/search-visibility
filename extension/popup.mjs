@@ -1,6 +1,7 @@
 import { buildExtensionPrompt, evaluatePageSnapshot, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
-import { CI_RULES, evaluateCiGate } from "./ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "./ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
+import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 
 import { CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
@@ -237,6 +238,7 @@ async function collectInPage() {
     h1Count: h1s.length,
     firstH1: h1s[0]?.textContent?.trim().slice(0, 80) || "",
     jsonLd,
+    visibleBodyChars: (document.querySelector("main, article, [role=main]") ?? document.body)?.innerText?.trim().replace(/\s+/gu, " ").length ?? 0,
     robots,
     llmsTxt,
     llmsFullTxt,
@@ -251,10 +253,12 @@ let mode = "tab"; // "selected" | "tab"
 let overrides = {};
 let excludeIntent = false;
 const ciSelection = new Set();
+let minimum, severity, activeTabId;
+const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
 
-async function fetchRemoteAudit(targetUrl) {
+async function fetchRemoteAudit(targetUrl, drafts = false) {
   const apiLang = lang === "ko" ? "ko" : "en";
-  const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}${excludeIntent ? "&index=exclude" : ""}`);
+  const res = await fetch(`${API_BASE}/api/audit?url=${encodeURIComponent(targetUrl)}&lang=${apiLang}${excludeIntent ? "&index=exclude" : ""}${drafts ? "&generate=" + draftTargets.join(",") : ""}`);
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || "Failed to audit selected URL");
   return {
@@ -265,6 +269,9 @@ async function fetchRemoteAudit(targetUrl) {
     counts: data.counts,
     items: data.items,
     ciRules: data.ciRules,
+    ciScore: data.ciScore,
+    generation: data.generation,
+    renderingEvidence: data.renderingEvidence,
     crawlerMatrix: data.crawlerMatrix,
     crawlerUnverified: data.crawlerUnverified,
     llms: data.llms,
@@ -296,11 +303,16 @@ function render() {
   document.getElementById("lang-select").value = lang;
   const app = document.getElementById("app");
   const report = mode === "selected" ? remoteReport
-    : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang, { intent: excludeIntent ? "exclude" : "index" }) : null);
+    : (rawSnapshot ? evaluatePageSnapshot(rawSnapshot, lang, { intent: excludeIntent ? "exclude" : "index",
+      generation: rawSnapshot.draftHtml ? { targets: draftTargets } : undefined }) : null);
   if (!report) return;
 
   const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
-  const gate = selectedRules.length ? evaluateCiGate(selectedRules, [{ target: report.url, ciRules: report.ciRules }]) : undefined;
+  const minScore = minimum ?? (severity ? 80 : undefined);
+  let gate = selectedRules.length || minScore !== undefined
+    ? evaluateCiGate(selectedRules, [{ target: report.url, ciRules: report.ciRules }], { minScore, score: report.ciScore }) : undefined;
+  if (severity) gate = applyCiSeverity(gate, ciPageFindings(report), severity);
+  const roadmap = ROADMAP_COPY[lang] || ROADMAP_COPY.en;
   const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
   const focusedRule = document.activeElement?.getAttribute?.("data-ci-rule");
   const prompt = buildExtensionPrompt(report, overrides, lang, gate);
@@ -342,7 +354,7 @@ function render() {
     </div>`).join("");
 
   const webLink = report.isPublic
-    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}${selectedRules.length ? "&failOn=" + encodeURIComponent(selectedRules.join(",")) : ""}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
+    ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}${selectedRules.length ? "&failOn=" + encodeURIComponent(selectedRules.join(",")) : ""}${minimum === undefined ? "" : "&minScore=" + minimum}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
 
   const modeBanner = selectedUrl
@@ -381,7 +393,8 @@ function render() {
       <pre class="prompt-box">${esc(prompt)}</pre>
     </section>
 
-    ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc)}
+    ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap)}
+    ${renderDrafts(report.generation, roadmap, esc)}
 
     <section class="card">
       <div class="section-head">
@@ -446,6 +459,43 @@ function render() {
       render();
     });
   });
+  document.getElementById("ci-min-score")?.addEventListener("change", (event) => {
+    const value = event.target.value;
+    if (value !== "" && (!/^\d{1,3}$/.test(value) || Number(value) > 100)) return;
+    minimum = value === "" ? undefined : Number(value);
+    render();
+  });
+  document.getElementById("ci-severity")?.addEventListener("change", event => {
+    severity = CI_SEVERITIES.includes(event.target.value) ? event.target.value : undefined;
+    render();
+  });
+  if (gate) document.getElementById("download-sarif")?.addEventListener("click", () =>
+    downloadJson(ciGateSarif(gate), "search-visibility.sarif", document));
+  document.getElementById("generate-drafts")?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      if (mode === "selected" && selectedUrl) remoteReport = await fetchRemoteAudit(selectedUrl, true);
+      else {
+        const [{ result: draft }] = await chrome.scripting.executeScript({ target: { tabId: activeTabId }, func: () => {
+          const source = document.documentElement.outerHTML;
+          const limit = 512 * 1024;
+          return { url: location.href, draftHtml: source.slice(0, limit), draftTruncated: source.length > limit };
+        } });
+        if (draft.url !== rawSnapshot.url) throw new Error(roadmap.noDrafts);
+        Object.assign(rawSnapshot, draft);
+      }
+      render();
+    } catch (error) {
+      const status = document.createElement("p");
+      status.setAttribute("role", "alert");
+      status.textContent = error.message;
+      button.after(status);
+      button.disabled = false;
+    }
+  });
+  if (report.generation) document.getElementById("download-drafts")?.addEventListener("click", () =>
+    downloadJson(report.generation, "geo-drafts.json", document));
 
   document.querySelectorAll("[data-bot]").forEach((input) => {
     if (input.getAttribute("data-bot") === focusedBot) input.focus({ preventScroll: true });
@@ -541,6 +591,7 @@ async function init() {
       document.getElementById("status-msg").textContent = t.unsupported;
       return;
     }
+    activeTabId = tab.id;
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       func: collectInPage,

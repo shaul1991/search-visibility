@@ -1,4 +1,5 @@
 import { t, currentLocale } from "./locale.mjs";
+import { checkProbeFacts, inspectProbeAnswer, probeCitationDomains } from "./probe-evidence.mjs";
 
 function requiredText(value, field) {
   if (typeof value !== "string" || !value.trim()) throw new Error((currentLocale() === "en" ? `${field} must be a nonempty string.` : `${field}에는 문자열을 입력하세요.`));
@@ -145,10 +146,15 @@ function brandMatcher({ brand, aliases = [], domains = [], ownedUrlPrefixes = []
     return { mentioned: matchedTerms.length > 0, matchedTerms,
       cited: tracksCitations ? matchedSources.length > 0 : null, matchedSources };
   }
-  return { brand, tracksCitations, definition, match };
+  const patterns = [...terms.values()].map(({ pattern }) => pattern);
+  const firstMention = (body) => {
+    const matches = patterns.map(pattern => body.search(pattern)).filter(index => index >= 0);
+    return matches.length ? Math.min(...matches) : null;
+  };
+  return { brand, tracksCitations, definition, match, patterns, firstMention };
 }
 
-export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes, competitors = [], observations = [] } = {}) {
+export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes, competitors = [], observations = [], probeFacts } = {}) {
   list(observations, "observations");
   list(competitors, "competitors");
   const brandName = brand === undefined && !observations.length && !competitors.length ? "" : requiredText(brand, "brand");
@@ -169,6 +175,7 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
   const citationGaps = [];
   const engines = new Map();
   const failures = [];
+  const facts = checkProbeFacts(probeFacts);
 
   const records = observations.flatMap((row, index) => {
     const field = `observations[${index}]`;
@@ -185,6 +192,7 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
       }
       const failure = conditions(row, { engine, query, observedAt, status }, field);
       if (row.reason !== undefined) failure.reason = requiredText(row.reason, field + ".reason");
+      if (row.probe === true) failure.probe = true;
       failures.push(failure);
       return [];
     }
@@ -197,6 +205,13 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
       urls.set(url.href, url);
     }
     const record = { engine, query, observedAt, ...own.match(body, urls), sources: [...urls.keys()] };
+    if (row.probe === true) {
+      const mentionOrder = [own, ...rivals].map(matcher => ({
+        brand: matcher.brand, position: matcher.firstMention(body),
+      })).filter(({ position }) => position !== null).sort((a, b) => a.position - b.position)
+        .map((entry, index) => ({ ...entry, rank: index + 1 }));
+      record.probe = { mentionOrder, ...inspectProbeAnswer(body, own.patterns, facts, query) };
+    }
     if (row.evidenceUrl !== undefined) record.evidenceUrl = parseSource(row.evidenceUrl, field + ".evidenceUrl").href;
     conditions(row, record, field);
     const citedCompetitors = [];
@@ -220,6 +235,8 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
   }));
   const summary = summarize(records, own.tracksCitations);
   const report = { ...summary, byEngine, records };
+  const probes = records.filter(record => record.probe);
+  if (probes.length) report.probe = { citationDomains: probeCitationDomains(probes) };
   if (failures.length) report.failures = failures;
   // 언급·인용 판정에 쓴 설정. 전후 비교에서 같은 판정 기준인지 확인한다.
   if (brandName) report.definition = { brand: brandName, ...own.definition };

@@ -34,7 +34,10 @@ const specifiers = (source) => [...source.matchAll(/(?:^\s*(?:import|export)\b[^
 function imports(base, entry, { node = false, seen = new Set() } = {}) {
   if (seen.has(entry)) return seen;
   seen.add(entry);
-  for (const specifier of specifiers(readFileSync(resolve(base, entry), "utf8"))) {
+  const source = readFileSync(resolve(base, entry), "utf8");
+  // The generated browser entry's imports resolve in dist/import, not next to the build script.
+  const code = entry === "scripts/build-pages.mjs" ? source.replace(/^const importMain = \`[\s\S]*?^\`;/m, "") : source;
+  for (const specifier of specifiers(code)) {
     if (node && specifier.startsWith("node:")) continue;
     assert.ok(specifier.startsWith("./") || specifier.startsWith("../"), `${entry} imports ${specifier}, which the browser cannot load`);
     const target = relative(base, resolve(base, dirname(entry), specifier)).split(sep).join("/");
@@ -62,7 +65,9 @@ test("the import folder holds every browser module and loads only its own files"
   assert.deepEqual(readdirSync(join(out, "import/lib")).sort(), [...BROWSER_SOURCES.keys()].sort());
   for (const [name, source] of BROWSER_SOURCES) assert.equal(built(`import/lib/${name}`), read(source), name);
   const loaded = imports(join(out, "import"), "main.mjs");
-  assert.ok(loaded.has("lib/import-app.mjs") && loaded.has("lib/visibility-comparison.mjs") && loaded.has("lib/locale.mjs"));
+  for (const module of ["import-app", "visibility-comparison", "locale", "roadmap-import", "crawler-logs-ui", "generate-assets-ui"]) {
+    assert.ok(loaded.has(`lib/${module}.mjs`), module);
+  }
   for (const name of BROWSER_SOURCES.keys()) {
     for (const specifier of specifiers(built(`import/lib/${name}`))) assert.match(specifier, /^\.\/[a-z-]+\.mjs$/, `${name}: ${specifier}`);
     assert.doesNotMatch(built(`import/lib/${name}`), /["']node:/, name);
@@ -70,6 +75,7 @@ test("the import folder holds every browser module and loads only its own files"
   const app = await import(pathToFileURL(join(out, "import/lib/import-app.mjs")).href);
   assert.equal(typeof app.mountImportApp, "function");
   assert.match(built("import/main.mjs"), /mountImportApp\(root, \{ homeHref: root\.dataset\.home \}\)/);
+  assert.match(built("import/main.mjs"), /mountRoadmapImport\(root\)/);
 });
 
 test("both import pages forbid uploads and run no inline script", () => {

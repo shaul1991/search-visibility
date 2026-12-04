@@ -1,14 +1,19 @@
 import { fetchResource } from "./fetch-page.mjs";
-import { parseHtml } from "./html.mjs";
+import { canonicalDeclarations, parseHtml } from "./html.mjs";
 import { t } from "./locale.mjs";
 import { crawlLines, crawlSummary } from "./crawl-report.mjs";
-import { evaluateRobots } from "./robots.mjs";
+import { CRAWLERS, evaluateRobots, robotsPathFor } from "./robots.mjs";
+import { checkCiRules } from "./ci-gate.mjs";
+import { indexingRules, indexingStatus } from "./index-status.mjs";
+import { parseLinkHeader } from "./link-header.mjs";
 import { fetchRobots, UA } from "./seo-check.mjs";
 import { discoverCrawlSitemaps } from "./site-audit.mjs";
+import { renderingEvidence } from "./rendering-evidence.mjs";
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_HOPS = 5;
 const MAX_BYTES = 2 * 1024 * 1024;
+const AI_SEARCH_AGENTS = CRAWLERS.filter(({ role }) => role === "ai-search").map(({ agent }) => agent);
 
 function httpUrl(raw, base) {
   try {
@@ -31,7 +36,7 @@ export function crawlLimit(enabled, raw) {
   return limit;
 }
 
-export async function crawlSite(start, maxPages, { sitemap } = {}) {
+export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexable = true, intentionallyExcluded = [] } = {}) {
   const seed = typeof start === "string" && /^https?:\/\//i.test(start) && httpUrl(start);
   if (!seed) throw new Error(t("--crawl에는 HTTP(S) 시작 URL이 필요합니다.", "--crawl requires an HTTP(S) start URL."));
   const origin = seed.origin;
@@ -49,7 +54,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
     start: seed.href, startStatus: null, maxPages, visited: [], truncated: false, blocked: [],
     brokenLinks: [], redirectChains: [], orphanPages: [], errors: [],
     sitemap: { sitemapsRead: 0, truncated: false, discoveryErrors: [], warnings: [] },
-    orphanCheckComplete: false,
+    orphanCheckComplete: false, topology: [], readiness: [],
   };
   const robots = await fetchRobots(seed, { signal: AbortSignal.timeout(Math.max(1, Math.min(5000, deadline - Date.now()))) });
   // 429를 제외한 4xx는 파일 없음(제한 없음)이다. 429·5xx·네트워크 실패처럼 규칙을 읽지 못하면 크롤링하지 않는다.
@@ -60,7 +65,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
   }
   const allowsPath = path => evaluateRobots(robots, UA.split("/")[0], path).decision !== "blocked";
   const allowRequest = url => robotsAvailable && url.origin === origin && allowsPath(url.pathname + url.search);
-  if (!robotsAvailable) return { report, allowRequest, origin };
+  if (!robotsAvailable) return { report, allowRequest, origin, robots };
 
   let seedPage;
   let sitemapHreflang;
@@ -69,6 +74,8 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
   const parsed = new Set();
   const queued = new Set([seed.href]);
   const queue = [seed.href];
+  const parents = new Map();
+  const exclusions = new Set(intentionallyExcluded.map(value => httpUrl(value)?.href).filter(Boolean));
   const sources = new Map();
   const responses = new Map();
   const terminal = new Map();
@@ -112,9 +119,23 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
       if (entry === seed.href && bytes) {
         seedPage = { ...response, chain: [...chain], html: new TextDecoder().decode(bytes) };
       }
-      if (bytes?.length && !parsed.has(url.href)) {
+      if (bytes && !parsed.has(url.href)) {
         parsed.add(url.href);
-        const { anchors, baseHref } = parseHtml(new TextDecoder().decode(bytes));
+        const html = new TextDecoder().decode(bytes);
+        const page = parseHtml(html);
+        const { anchors, baseHref } = page;
+        const indexing = indexingStatus({
+          rules: indexingRules(page.metaTags, response.robotsHeaders),
+          intent: exclusions.has(entry) || exclusions.has(url.href) ? "exclude" : expectIndexable,
+          httpStatus: status,
+        });
+        const canonical = canonicalDeclarations(page, url.href, parseLinkHeader(response.linkHeaders, url.href));
+        const crawlers = AI_SEARCH_AGENTS.map(agent => ({
+          agent, ...evaluateRobots(robots, agent, robotsPathFor(url)),
+        }));
+        report.readiness.push({ url: url.href, checks: checkCiRules({ indexing, canonical, crawlers }),
+          renderingEvidence: renderingEvidence(html, { parsed: page }) });
+        onPage?.({ url: url.href, html, parsed: page, robotsHeaders: response.robotsHeaders, linkHeaders: response.linkHeaders });
         const base = baseHref === null ? url : httpUrl(baseHref, url);
         if (base) for (const href of anchors) {
           const link = httpUrl(href, base);
@@ -130,6 +151,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
               continue;
             }
             queued.add(link.href);
+            parents.set(link.href, { parent: entry, via: url.href });
             queue.push(link.href);
           }
           if (!sources.has(link.href)) sources.set(link.href, new Set());
@@ -140,6 +162,8 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
       break;
     }
     if (chain.length) report.visited.push(entry);
+    const result = terminal.get(entry);
+    report.topology.push({ url: entry, parent: null, ...parents.get(entry), status: result?.status ?? null, finalUrl: result?.finalUrl ?? null });
     const hops = chain.length - (terminal.has(entry) ? 1 : 0);
     if (hops >= 2 || issue === "loop" || issue === "limit") {
       report.redirectChains.push({ url: entry, chain, issue: issue ?? null, destination: url?.href ?? null });
@@ -166,7 +190,7 @@ export async function crawlSite(start, maxPages, { sitemap } = {}) {
       !report.truncated && !report.errors.length && !report.redirectChains.some(chain => chain.issue === "limit");
     if (report.orphanCheckComplete) report.orphanPages = urls.filter(url => !reachable.has(url) && allowRequest(new URL(url)));
   }
-  return { report, allowRequest, origin, seedPage, hreflang: sitemapHreflang };
+  return { report, allowRequest, origin, seedPage, robots, hreflang: sitemapHreflang };
 }
 
 export { crawlLines, crawlSummary };

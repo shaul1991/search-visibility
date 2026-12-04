@@ -78,7 +78,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
 | Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
 | Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 크롤러 On/Off 토글 · AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
-| 브라우저·MCP 보고서 가져오기 | 브라우저 또는 MCP `build_report`에서 실측 보고서 생성. [웹 가져오기 화면](https://search-visibility.js.org/import/)과 확장에서 저장한 보고서 한 개 열기 또는 두 개 비교. 브라우저에서 고른 파일은 기기 안에서 처리 |
+| 브라우저·MCP 보고서 가져오기 | 브라우저 또는 MCP `build_report`에서 실측 보고서 생성. [웹 가져오기 화면](https://search-visibility.js.org/import/)과 확장에서 저장한 보고서 한 개 열기 또는 최대 열 개 비교. 브라우저에서 고른 파일은 기기 안에서 처리 |
 
 ### Discord · Telegram · Slack 알림 전송
 
@@ -108,6 +108,55 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 브라우저 가져오기 화면은 설정의 대상 페이지를 가져올 수 없으므로 대상 페이지의 정책 검증은 CLI나 MCP에서 실행합니다. robots.txt를 읽지 못했거나 HTML이 잘렸거나 응답 헤더를 관측하지 못하면 선택한 검사 결과가 미확인으로 남을 수 있습니다. 확장의 현재 탭에서는 DOM의 차단 지시를 확인할 수 있으며, 헤더 지시의 부재를 확인하려면 HTTP 응답을 점검해야 합니다. [채널별 지원 범위와 제한](docs/channel-parity.md)
 
 종료 코드 `0`은 선택한 위반 없이 완료, `1`은 위반 발견, `2`는 입력·수집·쓰기 오류 또는 게이트 미확인을 뜻합니다. 전체 FAIL을 검사하려면 규칙 정책 없이 `--ci`를 실행하거나 기존 `--fail-on-findings`를 사용합니다. 점검은 기존처럼 `report.json`과 `index.html`을 생성합니다. 자동 처리용 요약은 `--format json`, GitHub Actions 단계 요약은 `--format markdown`을 사용합니다.
+
+`--min-score 80`은 공용 CI 규칙 세 가지로 계산한 100점 만점 점수의 통과 기준을 지정합니다. 근거가 부족하면 점수는 미확인입니다. 규칙 또는 점수 게이트는 `--format sarif`로도 출력할 수 있습니다.
+
+`--ci --fail-on warning --ci-format github-annotations`는 심각도와 점수 기준을 함께 적용합니다. 배포 정책의 기본값은 80점과 오류 기준입니다. 출력 형식은 `text` 또는 `json`으로도 지정할 수 있습니다. `--init-ci`로 기존 파일을 덮어쓰지 않고 `.github/workflows/search-visibility.yml`을 생성합니다. 감사할 URL은 저장소 변수 `SEARCH_VISIBILITY_URL`에 지정합니다.
+
+## 보고서 내보내기와 추가 근거 수집
+
+```bash
+npx search-visibility render before/report.json --output audit.html --lang ko
+npx search-visibility compare before/report.json middle/report.json after/report.json --output trend.html --lang ko
+npx search-visibility https://example.org --generate llms.txt,json-ld --out-dir drafts --lang ko
+npx search-visibility --probe prompts.json --dry-run --max-requests 8 --lang ko
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang ko
+```
+
+- **HTML 보고서.** 점검 결과, 저장 보고서 또는 비교 결과를 `--output`으로 오프라인 HTML 한 파일에 저장합니다. 보고서 2~10건을 비교할 수 있습니다. 웹·확장에서도 한 건을 열거나 최대 열 건을 로컬에서 비교합니다. 새 크롤링 보고서에는 내부 링크 발견 트리와 정상 HTML 응답에서 관측한 준비 신호가 표시됩니다.
+- **파일 초안.** `llms.txt`, `llms-full.txt`, `json-ld`, `robots-ai`, `all` 중에서 선택합니다. 로컬 HTML 폴더는 `--site-url`로 배포 기준 URL을 지정합니다. robots 초안에는 `--robots-policy search=allow,training=block`처럼 정책을 선택합니다. 기존 출력 파일을 교체하려면 `--force`를 사용합니다. 적용 전에 사이트 내용과 정책에 맞는지 확인합니다.
+- **AI 질의 수집.** `{"brand":"Example","domains":["example.org"],"prompts":["어떤 도구를 검토해야 할까?"],"facts":{"가격":"무료"}}`처럼 JSON 파일을 작성합니다. 로컬 프로세스는 설정된 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`를 사용합니다. 드라이런으로 요청 수와 토큰 추정치를 확인합니다. 실제 실행에서는 API 관측 결과와 브라우저로 가져올 수 있는 `observations.config.json`을 생성합니다. 인용 근거, 감성 추정, 기준 정보 불일치 표시는 답변 검토에 사용합니다. 선택 항목인 `locale`과 `region`은 비교용 기록이며 API 호출 지역을 지정하지 않습니다. [예시 질문 파일](examples/probe/prompts.json)을 참고하세요.
+- **크롤러 로그.** `nginx`, `clf`, `cloudflare-json`, `vercel` 형식을 지원합니다. 관측한 HTTP 403과 robots.txt 스냅샷을 비교하려면 `--robots-file robots.txt --robots-url https://example.org/robots.txt`를 함께 지정합니다. User-Agent 집계는 요청이 스스로 밝힌 봇 이름을 기준으로 합니다. 웹·확장 가져오기 화면에서도 파일을 브라우저에서 분석합니다.
+
+로컬 MCP 서버는 `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers`, `analyze_crawler_logs`를 제공합니다. 질의 수집은 로컬 프로세스에서 실행하며 MCP에서는 드라이런이 기본입니다.
+
+`--html`은 `report.html` 또는 `comparison.html`을 생성합니다. 이름을 지정하려면 `--output`을 사용합니다. 대상 인수 없이 `--generate`를 사용하면 `--format llms|jsonld|all`을 선택할 수 있으며 기본 출력 폴더는 `./search-visibility-patches`입니다. 로컬 HTML과 마크다운에서 제목·설명·지원하는 구조화 데이터를 추출합니다. 크롤러 정책 변경은 `robots-ai-patch.txt`에 검토용 diff로 표시합니다. 생성이나 로그 분석에 `--out`을 지정하면 가져오기용 표준 보고서를 저장합니다.
+
+프로브 설정은 `prompts` 대신 `queries`와 문자열 형태의 경쟁사 이름을 받습니다. 별도 기준 데이터는 `--facts facts.json`으로 지정합니다. HTTP 429 재시도는 `--max-requests`에 포함됩니다. API 키가 없으면 수동 수집한 관측을 가져올 수 있습니다.
+
+```sh
+npx search-visibility --compare before/report.json after/report.json --html
+npx search-visibility ./dist --site-url https://example.org/ --generate --format all --robots-policy search=allow,training=block --out reports/drafts
+npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-run --max-requests 8
+npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
+npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
+```
+
+## MCP 생태계 레시피
+
+`check_ecosystem`으로 프로젝트 파일을 확인하고 Playwright·Google Analytics·GitHub 연동 설정을 받습니다. Search Console은 페이지 내보내기 또는 별도로 설정한 신뢰할 수 있는 MCP를 사용합니다. `merge_external_signals`는 감사 페이지에 GSC·GA4 실측 수치를 연결하고 브라우저 캡처와 정적 근거를 비교합니다. `generate_geo_patches`는 검토용 파일을 저장하고 `parse_bot_logs`는 프로젝트의 로그 한 건을 스트리밍으로 처리합니다. MCP 서버는 리소스 두 개와 워크플로 프롬프트 네 개를 제공합니다. [MCP 설정과 연동 레시피](docs/mcp-ecosystem.ko.md)
+
+## 상용 서비스의 작업을 로컬에서 수행하는 방법
+
+CLI와 가져오기 도구는 오픈소스입니다. BYOK 모델 호출과 외부 호스트에는 비용이 발생할 수 있습니다. 아래 작업은 직접 수집하거나 제공한 근거를 사용합니다.
+
+| 서비스 | 작업 | Search Visibility 활용 |
+| --- | --- | --- |
+| [Otterly.AI](https://help.otterly.ai/prompt-detail-analysis) | 프롬프트와 인용 추적 | 로컬 BYOK 프로브를 반복하거나 수동 관측을 가져와 같은 조건의 표본을 비교합니다. |
+| [Peec AI](https://help.peec.ai/article/what-is-share-of-voice-and-how-is-it-calculated) | 경쟁사 점유율 비교 | 추적 브랜드를 정의하고 표본의 언급 점유율, 인용, 감성 추정을 비교합니다. |
+| [AthenaHQ](https://answers.athenahq.ai/athenahq-official-ai-search-visibility-platform-features) | 가시성과 유입 자료 연결 | GSC·GA4 내보내기를 페이지 감사에 연결하고 개선 우선순위가 높은 URL을 검토합니다. |
+| [Profound](https://www.tryprofound.com/) | 진단을 검토 가능한 수정으로 연결 | AI 답변을 기준 정보와 비교하고 GEO 파일 초안을 만듭니다. 검토 후 GitHub MCP를 사용합니다. |
+| [Semrush](https://www.semrush.com/kb/1626-ai-visibility-features) / [Ahrefs](https://ahrefs.com/brand-radar) | 경쟁사 프롬프트와 인용 격차 분석 | 직접 고른 질문, 인용 URL, 실측 내보내기를 사용합니다. 분석 범위는 입력 표본에 따릅니다. |
 
 ## AI 에이전트에게 시키는 법 (프롬프트 예시)
 
@@ -211,7 +260,7 @@ npm run visibility -- examples/bing-ai/performance.config.json
 npm run visibility -- examples/korea-search/advisor-blocked.config.json
 ```
 
-**명령줄 없이:** [웹 가져오기 화면](https://search-visibility.js.org/import/)이나 확장 팝업의 가져오기 화면을 엽니다. `report.json` 한 개를 선택하거나 끌어다 놓으면 저장한 보고서를 열고, 두 개면 비교합니다. CLI `--crawl` 보고서에서는 기록된 깨진 링크, 리디렉션, 탐색에서 도달하지 못한 사이트맵 URL을 확인할 수 있습니다. 새 보고서를 만들려면 설정 파일과 그 설정이 가리키는 파일을 함께 넣거나 내보낸 파일마다 종류를 선택합니다. 파일은 브라우저에서만 읽고 업로드하지 않습니다. 이 화면은 `targets`·`sitemap`의 페이지를 점검하지 않으므로 페이지 점검과 현재 URL 대조는 CLI나 MCP에서 실행하세요. AI 도구에서는 같은 설정과 파일 내용을 MCP `build_report`에 전달합니다.
+**명령줄 없이:** [웹 가져오기 화면](https://search-visibility.js.org/import/)이나 확장 팝업의 가져오기 화면을 엽니다. `report.json` 한 개를 선택하거나 끌어다 놓으면 저장한 보고서를 열고, 최대 열 개까지 비교합니다. CLI `--crawl` 보고서에서는 기록된 깨진 링크, 리디렉션, 탐색에서 도달하지 못한 사이트맵 URL을 확인할 수 있습니다. 새 보고서를 만들려면 설정 파일과 그 설정이 가리키는 파일을 함께 넣거나 내보낸 파일마다 종류를 선택합니다. 파일은 브라우저에서만 읽고 업로드하지 않습니다. 이 화면은 `targets`·`sitemap`의 페이지를 점검하지 않으므로 페이지 점검과 현재 URL 대조는 CLI나 MCP에서 실행하세요. AI 도구에서는 같은 설정과 파일 내용을 MCP `build_report`에 전달합니다.
 
 ## 플랫폼별 가이드
 

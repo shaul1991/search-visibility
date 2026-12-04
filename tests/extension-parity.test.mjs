@@ -4,8 +4,9 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import * as evaluator from "../extension/evaluator.mjs";
-import { CI_RULES, evaluateCiGate } from "../extension/ci-gate.mjs";
+import { CI_RULES, ciGateSarif, evaluateCiGate } from "../extension/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
+import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { CRAWLERS, CRAWLER_SCOPE_NOTES, ROBOTS_BYTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
@@ -304,7 +305,9 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
   });
   elements.set("app", app);
   const context = vm.createContext({
-    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_GATE_COPY, evaluateCiGate, renderCiGate, URL, AbortSignal, setTimeout,
+    ...evaluator, CRAWLER_SCOPE_NOTES, CI_RULES, CI_GATE_COPY, ciGateSarif, evaluateCiGate, renderCiGate,
+    ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
+    URL, AbortSignal, setTimeout,
     navigator: { languages },
     localStorage: { getItem: () => null, setItem() {} },
     fetch: fetchImpl,
@@ -416,4 +419,31 @@ test("the popup uses Worker header evidence for a selected URL and re-evaluates 
   await byId("toggle-mode-btn").listeners.click();
   assert.match(app.innerHTML, /<code>noindex<\/code> · Unverified/);
   assert.match(app.innerHTML, /data-ci-rule="noindex" checked/);
+});
+
+test("the popup applies the CI score threshold and exports SARIF using the available evidence", async () => {
+  const selected = `${origin}/selected`;
+  const report = await runWebAudit(selected, {
+    lang: "en",
+    fetchImpl: async requested => requested === selected
+      ? new Response("<title>Selected page</title>")
+      : new Response(null, { status: 404 }),
+  });
+  const { app, page, byId } = await openPopup({
+    snapshot: { selectedText: selected },
+    fetchImpl: async requested => new URL(requested).searchParams.get("url") === selected
+      ? new Response(JSON.stringify(report))
+      : new Response(null, { status: 404 }),
+  });
+  byId("ci-min-score").listeners.change({ target: { value: "80" } });
+  assert.match(app.innerHTML, /CI rule score · 67\/100/);
+  assert.match(app.innerHTML, /--min-score 80/);
+  byId("download-sarif").listeners.click();
+  assert.equal(page.download.name, "search-visibility.sarif");
+  assert.deepEqual(plain(page.download.data.runs[0].results), [
+    { ruleId: "min-score", level: "error", message: { text: "67 < 80" } },
+  ]);
+  await byId("toggle-mode-btn").listeners.click();
+  assert.match(app.innerHTML, /CI rule score · Unverified/);
+  assert.match(app.innerHTML, /id="ci-min-score"[^>]+value="80"/);
 });

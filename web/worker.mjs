@@ -1,6 +1,8 @@
 import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
-import { CI_RULES, evaluateCiGate, validateCiRules } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
 import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
+import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
+import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
@@ -222,7 +224,7 @@ function renderHtml(origin) {
 
     <section class="card" id="import-card">
       <h2 style="margin:0 0 8px;font-size:18px" id="import-title">Import data & compare reports</h2>
-      <p class="bot-hint" id="import-sub">Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare two.</p>
+      <p class="bot-hint" id="import-sub">Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.</p>
       <div class="actions">
         <a class="btn-outline" id="import-link" href="/import/?lang=en">Open import & compare</a>
       </div>
@@ -244,7 +246,14 @@ function renderHtml(origin) {
     const verifyCommand = ${verifyCommand.toString()};
     const evaluateCiGate = ${evaluateCiGate.toString()};
     const renderCiGate = ${renderCiGate.toString()};
+    const ciGateSarif = ${ciGateSarif.toString()};
+    const ciPageFindings = ${ciPageFindings.toString()};
+    const applyCiSeverity = ${applyCiSeverity.toString()};
+    const renderDrafts = ${renderDrafts.toString()};
+    const downloadJson = ${downloadJson.toString()};
+    const ROADMAP_COPY = ${JSON.stringify(ROADMAP_COPY)};
     const CI_RULES = ${JSON.stringify(CI_RULES)};
+    const CI_SEVERITIES = ${JSON.stringify(CI_SEVERITIES)};
     const COPY = {
       ko: {
         ci: ${JSON.stringify(CI_GATE_COPY.ko)},
@@ -306,7 +315,7 @@ function renderHtml(origin) {
         toolsTitle: "공식 검증 도구로 이어서 확인",
         truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
         importTitle: "자료 가져오기 · 보고서 비교",
-        importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 두 건을 비교할 수 있습니다.",
+        importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 최대 열 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
         cats: {
           access: "1. 접근성 & 리다이렉트",
@@ -378,7 +387,7 @@ function renderHtml(origin) {
         toolsTitle: "Verify further with official tools",
         truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
         importTitle: "Import data & compare reports",
-        importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare two.",
+        importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.",
         importLink: "Open import & compare",
         cats: {
           access: "1. Access & Redirects",
@@ -450,7 +459,7 @@ function renderHtml(origin) {
         toolsTitle: "公式検証ツールでさらに確認",
         truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
         importTitle: "データの取り込みとレポート比較",
-        importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、2 件を比較したりできます。",
+        importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、最大10件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
         cats: {
           access: "1. アクセス性 & リダイレクト",
@@ -522,7 +531,7 @@ function renderHtml(origin) {
         toolsTitle: "Verificar con herramientas oficiales",
         truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
         importTitle: "Importar datos y comparar informes",
-        importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara dos.",
+        importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara hasta diez.",
         importLink: "Abrir importación y comparación",
         cats: {
           access: "1. Acceso y redirecciones",
@@ -594,7 +603,7 @@ function renderHtml(origin) {
         toolsTitle: "使用官方工具进一步验证",
         truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
         importTitle: "导入数据并对比报告",
-        importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一个已保存的 report.json，或比较两份报告。",
+        importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一份已保存的 report.json，或比较最多十份报告。",
         importLink: "打开导入与对比页面",
         cats: {
           access: "1. 可访问性与重定向",
@@ -633,6 +642,11 @@ function renderHtml(origin) {
     let currentPrompt = "";
     const requestedRules = new URLSearchParams(location.search).get("failOn")?.split(",") || [];
     const ciSelection = new Set(CI_RULES.filter((rule) => requestedRules.includes(rule)));
+    const requestedMinimum = new URLSearchParams(location.search).get("minScore");
+    let minimum = requestedMinimum !== null && /^\\d{1,3}$/.test(requestedMinimum) && Number(requestedMinimum) <= 100
+      ? Number(requestedMinimum) : undefined;
+    const requestedSeverity = new URLSearchParams(location.search).get("severity");
+    let severity = CI_SEVERITIES.includes(requestedSeverity) ? requestedSeverity : undefined;
 
     function esc(s) {
       return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -682,7 +696,7 @@ function renderHtml(origin) {
       const missingLlms = (data.llms || []).every((l) => !l.present);
       const changes = getBotChanges(data);
       const gate = data.ciGate;
-      const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules);
+      const verifyCmd = verifyCommand(data.finalUrl, currentLang, data.indexing?.intent === "exclude", gate?.rules, gate?.minScore, gate?.severity);
 
       const P = {
         en: {
@@ -814,7 +828,9 @@ function renderHtml(origin) {
         lines.push(ci.prompt, ...gate.checks.map(({ rule, status, values }) =>
           "- " + rule + " · " + ci.status[status] + (values.length ? " · " + values.join(", ") : "")));
       }
-      lines.push(t.after, verifyCmd);
+      if (gate?.minScore !== undefined) lines.push((ROADMAP_COPY[currentLang] || ROADMAP_COPY.en).score + " · " +
+        (gate.score?.value ?? (COPY[currentLang] || COPY.en).ci.status.unverified) + " / " + gate.minScore);
+      lines.push(gate ? (ROADMAP_COPY[currentLang] || ROADMAP_COPY.en).verifyGate : t.after, verifyCmd);
       return lines.join("\\n");
     }
 
@@ -850,7 +866,11 @@ function renderHtml(origin) {
       results.classList.remove("hidden");
 
       const selectedRules = CI_RULES.filter((rule) => ciSelection.has(rule));
-      const gate = selectedRules.length ? evaluateCiGate(selectedRules, [{ target: data.finalUrl, ciRules: data.ciRules }]) : undefined;
+      const minScore = minimum ?? (severity ? 80 : undefined);
+      let gate = selectedRules.length || minScore !== undefined
+        ? evaluateCiGate(selectedRules, [{ target: data.finalUrl, ciRules: data.ciRules }], { minScore, score: data.ciScore }) : undefined;
+      if (severity) gate = applyCiSeverity(gate, ciPageFindings(data), severity);
+      const roadmap = ROADMAP_COPY[lang] || ROADMAP_COPY.en;
       currentPrompt = buildAiPrompt({ ...data, ciGate: gate }, lang);
       const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
       const focusedRule = document.activeElement?.getAttribute("data-ci-rule");
@@ -921,7 +941,8 @@ function renderHtml(origin) {
             '</div>' +
           '</div>' +
         '</div>' +
-        renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc) +
+        renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap) +
+        renderDrafts(data.generation, roadmap, esc) +
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +
           '<p style="margin:0;font-size:13px;color:var(--muted)">' + esc(c.promptSub) + '</p>' +
@@ -959,6 +980,29 @@ function renderHtml(origin) {
           renderReport(data);
         });
       });
+      document.getElementById("ci-min-score")?.addEventListener("change", (event) => {
+        const value = event.target.value;
+        if (value !== "" && (!/^\\d{1,3}$/.test(value) || Number(value) > 100)) return;
+        minimum = value === "" ? undefined : Number(value);
+        const share = new URL(location.href);
+        if (minimum === undefined) share.searchParams.delete("minScore");
+        else share.searchParams.set("minScore", String(minimum));
+        history.replaceState(null, "", share.href);
+        renderReport(data);
+      });
+      document.getElementById("ci-severity")?.addEventListener("change", event => {
+        severity = CI_SEVERITIES.includes(event.target.value) ? event.target.value : undefined;
+        const share = new URL(location.href);
+        if (severity) share.searchParams.set("severity", severity);
+        else share.searchParams.delete("severity");
+        history.replaceState(null, "", share.href);
+        renderReport(data);
+      });
+      if (gate) document.getElementById("download-sarif")?.addEventListener("click", () =>
+        downloadJson(ciGateSarif(gate), "search-visibility.sarif", document));
+      document.getElementById("generate-drafts")?.addEventListener("click", () => runAudit(data.finalUrl, true));
+      if (data.generation) document.getElementById("download-drafts")?.addEventListener("click", () =>
+        downloadJson(data.generation, "geo-drafts.json", document));
       document.querySelectorAll("[data-bot-toggle]").forEach((input) => {
         input.addEventListener("change", () => {
           const agent = input.getAttribute("data-bot-toggle");
@@ -1008,10 +1052,11 @@ function renderHtml(origin) {
     }
 
     function ciQuery() {
-      return ciSelection.size ? "&failOn=" + encodeURIComponent(CI_RULES.filter((rule) => ciSelection.has(rule)).join(",")) : "";
+      const rules = ciSelection.size ? "&failOn=" + encodeURIComponent(CI_RULES.filter((rule) => ciSelection.has(rule)).join(",")) : "";
+      return rules + (minimum === undefined ? "" : "&minScore=" + minimum) + (severity ? "&severity=" + severity : "");
     }
 
-    async function runAudit(url) {
+    async function runAudit(url, drafts = false) {
       const c = COPY[lang];
       const errBox = document.getElementById("error-box");
       const loadBox = document.getElementById("loading-box");
@@ -1023,7 +1068,8 @@ function renderHtml(origin) {
       btn.textContent = c.btnLoading;
 
       try {
-        const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery());
+        const generation = drafts ? "&generate=llms.txt,llms-full.txt,json-ld" : "";
+        const res = await fetch("/api/audit?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery() + generation);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Audit failed");
         if (!lastReport || lastReport.finalUrl !== data.finalUrl) botOverrides = {};
@@ -1113,7 +1159,7 @@ export default {
 
     if (url.pathname === "/llms.txt") {
       return new Response(
-        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Import & Compare](${origin}/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare two report.json files.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
+        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Import & Compare](${origin}/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare up to ten report.json files.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
         { headers: { "Content-Type": "text/markdown; charset=utf-8" } }
       );
     }
@@ -1134,7 +1180,7 @@ export default {
         return jsonResponse({ error: lang === "en" ? "Missing ?url= parameter" : "url 파라미터가 필요합니다." }, 400);
       }
 
-      let normalized, failOn;
+      let normalized, failOn, minScore, severity, generation;
       try {
         normalized = validatePublicUrl(target).href;
       } catch (err) {
@@ -1148,6 +1194,25 @@ export default {
           return jsonResponse({ error: message, rules: CI_RULES }, 400);
         }
       }
+      const minimum = url.searchParams.get("minScore");
+      const sarif = url.searchParams.get("format") === "sarif";
+      try {
+        if (minimum !== null) minScore = validateMinScore(/^\d{1,3}$/.test(minimum) ? Number(minimum) : NaN);
+        if (url.searchParams.has("severity")) {
+          severity = url.searchParams.get("severity");
+          if (!CI_SEVERITIES.includes(severity)) throw new Error("Invalid severity");
+        }
+        if (sarif && !failOn && minScore === undefined && !severity) throw new Error("CI gate required");
+        const targets = url.searchParams.get("generate");
+        const policy = url.searchParams.get("robotsPolicy");
+        if (targets !== null) {
+          const robotsPolicy = policy === null ? {} : JSON.parse(policy);
+          validateRobotsPolicy(robotsPolicy);
+          generation = { targets: parseGenerationTargets(targets), robotsPolicy };
+        }
+      } catch {
+        return jsonResponse({ error: lang === "ko" ? "최소 점수, 출력 형식 또는 생성 옵션이 올바르지 않습니다." : "Invalid minimum score, output format or generation options." }, 400);
+      }
 
       const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
       const rate = checkRateLimit(ip);
@@ -1160,14 +1225,19 @@ export default {
       }
 
       const cache = typeof caches !== "undefined" ? caches.default : null;
-      const cacheKey = new Request(`${origin}/api/audit?url=${encodeURIComponent(normalized)}&lang=${lang}&index=${intent}&ci=1${failOn ? "&failOn=" + encodeURIComponent(failOn.join(",")) : ""}`);
+      const cacheUrl = new URL("/api/audit", origin);
+      cacheUrl.search = new URLSearchParams({ url: normalized, lang, index: intent, ci: "2",
+        ...(failOn && { failOn: failOn.join(",") }), ...(minScore !== undefined && { minScore }),
+        ...(severity && { severity }),
+        ...(sarif && { format: "sarif" }), ...(generation && { generation: JSON.stringify(generation) }) });
+      const cacheKey = new Request(cacheUrl.href);
       if (cache) {
         const cached = await cache.match(cacheKey);
         if (cached) return cached;
       }
 
       try {
-        const report = await runWebAudit(normalized, { lang, intent, failOn });
+        const report = await runWebAudit(normalized, { lang, intent, failOn, minScore, severity, sarif, generation });
         const resp = jsonResponse(report, 200, { "Cache-Control": "public, max-age=180" });
         if (cache && ctx?.waitUntil) {
           ctx.waitUntil(cache.put(cacheKey, resp.clone()));

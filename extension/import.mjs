@@ -1,4 +1,6 @@
-// 확장의 가져오기·비교 화면. import.html?lang=xx로 연다.
 import { mountImportApp } from "./import-app.mjs";
+import { mountRoadmapImport } from "./roadmap-import.mjs";
 
-mountImportApp(document.getElementById("app"));
+const root = document.getElementById("app");
+mountImportApp(root);
+mountRoadmapImport(root);

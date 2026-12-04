@@ -110,6 +110,15 @@ test("the Worker validates CI policy input and returns the policy requested desp
   const unselected = await query("");
   assert.equal(unselected.status, 200);
   assert.equal((await unselected.json()).ciGate, undefined);
+  const threshold = await request("&minScore=80&format=sarif");
+  assert.equal(threshold.status, 200);
+  const gated = await threshold.json();
+  assert.equal(gated.ciScore.value, 33);
+  assert.equal(gated.ciGate.reason, "below-min-score");
+  assert.equal(gated.sarif.runs[0].results[0].ruleId, "min-score");
+  const drafts = await query("&generate=llms.txt");
+  assert.equal(drafts.status, 200);
+  assert.deepEqual((await drafts.json()).generation.warnings.map(row => row.code), ["page-noindex", "no-publishable-pages"]);
 });
 
 test("a checklist share link restores the CI policy and localizes the result and fix prompt", async () => {
@@ -125,6 +134,17 @@ test("a checklist share link restores the CI policy and localizes the result and
     assert.ok(markup.includes(copy.prompt), language);
     assert.match(markup, /--fail-on noindex/);
   }
+});
+
+test("a checklist share link restores a score threshold and uses it in the copied verification command", async () => {
+  const report = await audit('<title>CI fixture</title><link rel="canonical" href="https://demo.example/">');
+  const { context, element } = await openPage({ language: "en", search: "?minScore=80" });
+  context.renderReport(served(report));
+  const markup = element("results").innerHTML;
+  assert.match(markup, /id="ci-min-score"[^>]+value="80"/);
+  assert.match(markup, /CI rule score[^<]+100\/100/);
+  assert.match(markup, /--ci --min-score 80/);
+  assert.match(markup, /Download SARIF/);
 });
 
 test("a merged noindex header after an AI bot scope stays unverified while separate headers confirm it", async t => {

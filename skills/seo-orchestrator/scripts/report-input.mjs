@@ -8,9 +8,10 @@ import { parseBingAiPerformance, parseGoogleAiPerformance } from "./ai-performan
 import { parseNaverAdvisor } from "./naver-advisor.mjs";
 import { analyzeUrlInspections, parseUrlInspections } from "./url-inspection.mjs";
 import { parseAiReferrals } from "./ai-referrals.mjs";
-import { evaluateSiteCiGate, validateCiRules } from "./ci-gate.mjs";
+import { evaluateSiteCiGate, scoreCiSite, validateCiRules, validateMinScore } from "./ci-gate.mjs";
+import { probeReportSection } from "./probe-evidence.mjs";
 
-export const CONFIG_KEYS = ["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale", "failOn"];
+export const CONFIG_KEYS = ["brand", "aliases", "domains", "ownedUrlPrefixes", "competitors", "targets", "sitemap", "limit", "expectIndexable", "intentionallyExcluded", "observations", "searchConsole", "aiReferrals", "googleAiPerformance", "bingAiPerformance", "naverSearchAdvisor", "urlInspection", "sample", "locale", "failOn", "minScore", "probeFacts", "botLogs", "geoAssets"];
 
 // 사이트 지적의 판정 규칙이 바뀌면 올린다. 버전이 다른 보고서의 지적 건수는 비교하지 않는다.
 export const RULESET = 4;
@@ -70,7 +71,7 @@ function unauditedSite(config) {
   };
 }
 
-async function collect(config, locale, { readText, readJson, audit, referrals, failOn }) {
+async function collect(config, locale, { readText, readJson, audit, referrals, failOn, minScore }) {
   if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error(t("설정은 JSON 객체여야 합니다.", "Config must be a JSON object."));
   const keys = new Set(CONFIG_KEYS);
   for (const key of Object.keys(config)) {
@@ -79,10 +80,12 @@ async function collect(config, locale, { readText, readJson, audit, referrals, f
   if (config.sample !== undefined && typeof config.sample !== "boolean") throw new Error(t("sample은 true 또는 false여야 합니다.", "sample must be true or false."));
   const configRules = config.failOn === undefined ? undefined : validateCiRules(config.failOn);
   const rules = failOn === undefined ? configRules : validateCiRules(failOn);
+  const configScore = config.minScore === undefined ? undefined : validateMinScore(config.minScore);
+  const threshold = minScore === undefined ? configScore : validateMinScore(minScore);
   const observations = typeof config.observations === "string" ? await readJson(config.observations) : config.observations;
   const ai = analyzeObservations({
     brand: config.brand, aliases: config.aliases, domains: config.domains,
-    ownedUrlPrefixes: config.ownedUrlPrefixes, competitors: config.competitors, observations,
+    ownedUrlPrefixes: config.ownedUrlPrefixes, competitors: config.competitors, observations, probeFacts: config.probeFacts,
   });
   // CSV 입력은 경로 문자열 또는 { file, ...조회 조건 } 객체로 받는다.
   async function csvInput(value, message) {
@@ -127,9 +130,18 @@ async function collect(config, locale, { readText, readJson, audit, referrals, f
     aiReferrals = parseAiReferrals(await readText(referralFile));
   }
   const site = audit ? await audit(config, locale) : unauditedSite(config);
+  if (site.pages.length || threshold !== undefined) site.score = scoreCiSite(site);
   const requested = audit && config.sitemap;
+  const { botLogs, geoAssets } = config;
+  if (botLogs !== undefined && (botLogs?.kind !== "crawler-logs" || botLogs.schemaVersion !== 1 ||
+      !botLogs.records || !Array.isArray(botLogs.byCrawler) || !Array.isArray(botLogs.topPaths))) {
+    throw new Error(t("유효한 크롤러 로그 결과가 필요합니다.", "Provide a valid crawler log analysis."));
+  }
+  if (geoAssets !== undefined && (!Array.isArray(geoAssets?.assets) || !Array.isArray(geoAssets.warnings))) {
+    throw new Error(t("유효한 생성 초안 결과가 필요합니다.", "Provide a valid generated drafts result."));
+  }
   if (!site.pages.length && !site.crawl && !requested && !ai.sampleSize && !ai.failures && !searchPerformance && !aiReferrals &&
-      !aiPerformance && !naver && !inspections?.length) {
+      !aiPerformance && !naver && !inspections?.length && !botLogs && !geoAssets) {
     if (!audit && (config.targets?.length || config.sitemap)) {
       throw new Error(t("targets·sitemap의 페이지는 이 화면에서 점검할 수 없습니다. 자료 파일을 추가하거나 CLI 또는 MCP에서 실행하세요.",
         "Pages in targets and sitemap cannot be audited here. Add a data file, or run this config in the CLI or MCP."));
@@ -137,10 +149,13 @@ async function collect(config, locale, { readText, readJson, audit, referrals, f
     throw new Error(t("targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor 또는 urlInspection 중 점검할 자료를 지정하세요.",
       "Specify at least one input: targets, sitemap, observations, searchConsole, aiReferrals, googleAiPerformance, bingAiPerformance, naverSearchAdvisor or urlInspection."));
   }
+  const probe = probeReportSection(ai);
   return {
     schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai,
-    ...(rules && { ciGate: evaluateSiteCiGate(rules, site) }),
+    ...((rules || threshold !== undefined) && { ciGate: evaluateSiteCiGate(rules ?? [], site, threshold) }),
     ...(aiReferrals && { aiReferrals }), ...(aiPerformance && { aiPerformance }), ...(naver && { naverSearchAdvisor: naver }),
     ...(inspections && { urlInspection: analyzeUrlInspections(inspections, site.pages) }),
+    ...(botLogs && { botLogs }), ...(geoAssets && { geoAssets }),
+    ...(probe && { probe }),
   };
 }

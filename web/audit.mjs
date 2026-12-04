@@ -1,5 +1,6 @@
 import { canonicalDeclarations, checkCanonical, parseHtml } from "../skills/seo-orchestrator/scripts/html.mjs";
-import { checkCiRules, evaluateCiGate, validateCiRules } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
+import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
+import { generateGeoAssets, pageEvidenceFromHtml } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
 import { analyzeHreflang, describeHreflang, keptDeclarations, pageDeclarations, sourceName, summarizeDeclarations } from "../skills/seo-orchestrator/scripts/hreflang.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "../skills/seo-orchestrator/scripts/index-status.mjs";
 import { comparableUrl, parseLinkHeader } from "../skills/seo-orchestrator/scripts/link-header.mjs";
@@ -8,6 +9,7 @@ import {
   blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor, ROBOTS_BYTES,
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
+import { renderingEvidence } from "../skills/seo-orchestrator/scripts/rendering-evidence.mjs";
 
 const MAX_REDIRECTS = 5;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
@@ -244,11 +246,17 @@ function parsePage(body, truncated) {
   };
 }
 
-export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", failOn, fetchImpl = fetch } = {}) {
+export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", failOn, minScore, severity, sarif, generation, fetchImpl = fetch } = {}) {
   const locale = lang === "en" ? "en" : "ko";
   const goal = intent === "exclude" ? "exclude" : "index";
   return withLocale(locale, async () => {
     const selectedRules = failOn === undefined ? [] : validateCiRules(failOn);
+    if (severity !== undefined) {
+      if (!CI_SEVERITIES.includes(severity)) throw new Error(t("잘못된 심각도입니다.", "Invalid CI severity."));
+      minScore ??= 80;
+    }
+    if (minScore !== undefined) validateMinScore(minScore);
+    if (sarif && !selectedRules.length && minScore === undefined) throw new Error(t("SARIF에는 CI 게이트가 필요합니다.", "SARIF requires a CI gate."));
     const startUrl = validatePublicUrl(inputUrl);
     const pageRes = await fetchSafe(startUrl.href, { maxBytes: MAX_HTML_BYTES, fetchImpl });
     const finalUrl = new URL(pageRes.url);
@@ -524,6 +532,14 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     const scoredTotal = counts.PASS + counts.WARN + counts.FAIL;
     const score = scoredTotal > 0 ? Math.round(((counts.PASS + counts.WARN * 0.5) / scoredTotal) * 100) : 100;
     const ciRules = checkCiRules({ indexing, canonical, crawlers: evaluated, bodyComplete: !truncated });
+    const ciPages = [{ target: finalUrl.href, ciRules }];
+    const ciScore = scoreCiPages(ciPages);
+    let ciGate = selectedRules.length || minScore !== undefined
+      ? evaluateCiGate(selectedRules, ciPages, { minScore, score: ciScore }) : undefined;
+    if (severity) ciGate = applyCiSeverity(ciGate, ciPageFindings({ finalUrl: finalUrl.href, items }), severity);
+    const drafts = generation && generateGeoAssets({ ...generation, robots, pages: pageRes.status >= 200 && pageRes.status < 300
+      ? [pageEvidenceFromHtml(pageRes.body, finalUrl.href, { robotsHeaders: xRobots, mergedHeaders: true, bodyComplete: !truncated, parsed: page })]
+      : [] });
 
     return {
       locale,
@@ -538,7 +554,13 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       score,
       items,
       ciRules,
-      ...(selectedRules.length && { ciGate: evaluateCiGate(selectedRules, [{ target: finalUrl.href, ciRules }]) }),
+      ciScore,
+      ...(pageRes.status >= 200 && pageRes.status < 300 ? {
+        renderingEvidence: renderingEvidence(htmlSource, { parsed: page, structuredData, bodyComplete: !truncated }),
+      } : {}),
+      ...(ciGate && { ciGate }),
+      ...(sarif && { sarif: ciGateSarif(ciGate) }),
+      ...(drafts && { generation: drafts }),
       indexing: { ...indexing, ...indexingText, evidence: [...indexing.blocks.map((block) => describeBlock(block, locale)), ...(indexing.omitted ? [`… +${indexing.omitted}`] : [])] },
       robots: { path: robotsPath, fetch: robots.fetch, sitemaps: robots.sitemaps, scopeNote: CRAWLER_SCOPE_NOTES[locale] },
       // allowed가 boolean인 봇만 담는다. 규칙을 읽지 못한 봇은 이전 클라이언트가 차단으로 읽지 않게 분리한다.

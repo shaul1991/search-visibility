@@ -63,15 +63,24 @@ export const CI_GATE_COPY = {
 };
 
 // The Worker embeds the function source, so all dependencies are arguments.
-export function renderCiGate(gate, rules, copy, open, escapeHtml) {
+export function renderCiGate(gate, rules, copy, open, escapeHtml, score, roadmap) {
   const labels = rules.map((rule) =>
     `<label class="ci-rule"><input type="checkbox" data-ci-rule="${escapeHtml(rule)}"${gate?.rules.includes(rule) ? " checked" : ""}> ${escapeHtml(copy.rules[rule])} <code>${escapeHtml(rule)}</code></label>`
   ).join("");
   const results = gate ? `<p><strong>${escapeHtml(copy.status[gate.status])}</strong></p><ul>${
     gate.checks.map(({ rule, status, values }) => `<li><code>${escapeHtml(rule)}</code> · ${escapeHtml(copy.status[status])}${values.length ? ` · ${escapeHtml(values.join(", "))}` : ""}</li>`).join("")
-  }</ul>${gate.checks.some(({ status }) => status === "unverified") ? `<p>${escapeHtml(copy.unverified)}</p>` : ""}` : "";
+  }${(gate.findings ?? []).slice(0, 20).map(({ item, detail }) => `<li>${escapeHtml(item)} · ${escapeHtml(detail)}</li>`).join("")}
+  </ul>${gate.status === "unverified" ? `<p>${escapeHtml(copy.unverified)}</p>` : ""}` : "";
+  const threshold = roadmap ? `<label class="ci-rule" for="ci-min-score">${escapeHtml(roadmap.minimum)}
+    <input id="ci-min-score" type="number" min="0" max="100" step="1" value="${escapeHtml(gate?.minScore ?? "")}"></label>
+    <label class="ci-rule" for="ci-severity">${escapeHtml(roadmap.severity)}
+      <select id="ci-severity">${["", "error", "warning"].map((value, index) =>
+        `<option value="${value}"${(gate?.severity ?? "") === value ? " selected" : ""}>${escapeHtml(roadmap.severityOptions[index])}</option>`).join("")}</select>
+    </label>
+    <p>${escapeHtml(roadmap.score)} · ${escapeHtml(score?.value == null ? copy.status.unverified : score.value + "/100")}</p>
+    ${gate ? `<button type="button" class="btn-outline" id="download-sarif">${escapeHtml(roadmap.sarif)}</button>` : ""}` : "";
   return `<details class="card" id="ci-gate"${open ? " open" : ""}>
     <summary>${escapeHtml(copy.title)}</summary>
-    <p>${escapeHtml(copy.help)}</p>${labels}<div aria-live="polite">${results}</div>
+    <p>${escapeHtml(copy.help)}</p>${labels}${threshold}<div aria-live="polite">${results}</div>
   </details>`;
 }
