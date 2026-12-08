@@ -183,6 +183,15 @@ function renderHtml(origin) {
       .check-row { grid-template-columns: 60px 1fr; }
       .check-detail { grid-column: 1 / -1; }
     }
+    .site-footer { border-top: 1px solid var(--line); margin-top: 28px; padding: 28px 0 40px; color: var(--muted); }
+    .footer-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .footer-title { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+    .footer-sub { margin: 0; font-size: 13px; color: var(--muted); }
+    .footer-channels { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0 0 18px; }
+    .channel-pill { display: inline-flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: none; transition: border-color .15s, color .15s, transform .15s; }
+    .channel-pill:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); text-decoration: none; }
+    .channel-pill svg { flex-shrink: 0; opacity: .82; }
+    .footer-meta { margin: 0; font-size: 12px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -251,6 +260,78 @@ function renderHtml(origin) {
       </div>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-head">
+        <p class="footer-title" id="footer-title">Official Channels &amp; Community</p>
+        <p class="footer-sub" id="footer-sub">Release notes, updates, and discussions across the channels we maintain.</p>
+      </div>
+      <ul class="footer-channels" aria-label="Official social and community channels">
+        <li>
+          <a class="channel-pill" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+            <span>GitHub</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://www.npmjs.com/package/search-visibility" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 0v16h16V0H0zm13 13h-2V5H8v8H3V3h10v10z"/></svg>
+            <span>npm</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://glama.ai/mcp/servers/shaul1991/search-visibility" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.5 8h5M8 5.5v5"/></svg>
+            <span>Glama MCP</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://x.com/shaul1991" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.6 1h2.3L9.8 6.8 15.8 15h-4.7L7.4 10.2 3.2 15H.9l5.4-6.2L.6 1h4.8l3.3 4.4L12.6 1zm-.8 12.6h1.3L4.6 2.3H3.2l8.6 11.3z"/></svg>
+            <span>X</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://www.threads.com/@shaul1991" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M11.6 7.9c-.1-2.5-1.5-3.9-3.7-3.9-2.1 0-3.4 1.3-3.4 3.5 0 2.3 1.4 3.7 3.7 3.7 1.7 0 3-.8 3.6-2.1"/><circle cx="8" cy="8" r="6.5"/></svg>
+            <span>Threads</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://www.linkedin.com/in/jihoon-kim-2a31b5449/" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5h13v13h-13v-13zm3.6 10.3V6.3H3.3v5.5h1.8zm-.9-6.3c.6 0 1-.4 1-1s-.4-1-1-1-1 .4-1 1 .4 1 1 1zm8.5 6.3V8.7c0-1.6-.9-2.5-2.2-2.5-1 0-1.5.5-1.8 1v-.9H6.9v5.5h1.8V9c0-.8.4-1.3 1.1-1.3.7 0 1 .5 1 1.3v2.8h1.9z"/></svg>
+            <span>LinkedIn</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://dev.to/shaul1991" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="3" width="14" height="10" rx="2"/><text x="8" y="10.5" font-size="6.2" font-weight="700" text-anchor="middle" fill="#fff">DEV</text></svg>
+            <span>Dev.to</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://www.reddit.com/user/shaul_1991/" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="9.2" r="4.5"/><circle cx="6.4" cy="8.8" r=".6" fill="currentColor"/><circle cx="9.6" cy="8.8" r=".6" fill="currentColor"/><path d="M8 4.7l1.2-2.4 2.4.6"/></svg>
+            <span>Reddit</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://news.hada.io/user/shaul1991" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"/><path d="M5 6h6M5 9h4"/></svg>
+            <span>GeekNews</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://disquiet.io/profiles/OgtQJ1" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 3h4.5a4.5 4.5 0 010 9H4V3z"/></svg>
+            <span>Disquiet</span>
+          </a>
+        </li>
+      </ul>
+      <p class="footer-meta">Search Visibility · MIT License · Zero runtime dependencies</p>
+    </div>
+  </footer>
 
   <script>
     // 확인 명령은 CLI·확장과 같은 함수의 소스를 그대로 쓴다.
@@ -344,6 +425,8 @@ function renderHtml(origin) {
         importTitle: "자료 가져오기 · 보고서 비교",
         importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 최대 열 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
+        footerTitle: "공식 채널 · 커뮤니티",
+        footerSub: "업데이트 소식, 릴리스 노트, 피드백을 나누는 공식 운영 채널입니다.",
         cats: {
           access: "1. 접근성 & 리다이렉트",
           indexing: "2. 검색엔진 색인 & 기본 메타",
@@ -416,6 +499,8 @@ function renderHtml(origin) {
         importTitle: "Import data & compare reports",
         importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.",
         importLink: "Open import & compare",
+        footerTitle: "Official Channels & Community",
+        footerSub: "Release notes, updates, and discussions across the channels we maintain.",
         cats: {
           access: "1. Access & Redirects",
           indexing: "2. Indexing & Core Metadata",
@@ -488,6 +573,8 @@ function renderHtml(origin) {
         importTitle: "データの取り込みとレポート比較",
         importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、最大10件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
+        footerTitle: "公式チャンネル・コミュニティ",
+        footerSub: "アップデート情報やリリースノート、フィードバックを共有する公式チャンネルです。",
         cats: {
           access: "1. アクセス性 & リダイレクト",
           indexing: "2. インデックス & 基本メタデータ",
@@ -560,6 +647,8 @@ function renderHtml(origin) {
         importTitle: "Importar datos y comparar informes",
         importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara hasta diez.",
         importLink: "Abrir importación y comparación",
+        footerTitle: "Canales oficiales y comunidad",
+        footerSub: "Novedades, notas de versión y debates en los canales oficiales que mantenemos.",
         cats: {
           access: "1. Acceso y redirecciones",
           indexing: "2. Indexación y metadatos",
@@ -632,6 +721,8 @@ function renderHtml(origin) {
         importTitle: "导入数据并对比报告",
         importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一份已保存的 report.json，或比较最多十份报告。",
         importLink: "打开导入与对比页面",
+        footerTitle: "官方频道与社区",
+        footerSub: "获取更新动态、版本发布说明并在我们维护的官方频道交流反馈。",
         cats: {
           access: "1. 可访问性与重定向",
           indexing: "2. 索引与基础元数据",
@@ -696,6 +787,8 @@ function renderHtml(origin) {
       document.getElementById("import-sub").textContent = c.importSub;
       document.getElementById("import-link").textContent = c.importLink;
       document.getElementById("import-link").href = "/import/?lang=" + lang;
+      document.getElementById("footer-title").textContent = c.footerTitle;
+      document.getElementById("footer-sub").textContent = c.footerSub;
       document.getElementById("guide-list").innerHTML = c.guides
         .map(([k, v]) => '<li class="check-row"><span class="badge badge-INFO">CHECK</span><span class="check-label">' + esc(k) + '</span><span class="check-detail">' + esc(v) + '</span></li>')
         .join("");

@@ -85,6 +85,25 @@ test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", a
   assert.match(homeHtml, /copy-prompt-btn/);
   assert.match(homeHtml, /data-bot-toggle/);
   assert.match(homeHtml, /getBotChanges/);
+  assert.match(homeHtml, /class="site-footer"/);
+  for (const url of [
+    "https://github.com/shaul1991/search-visibility",
+    "https://www.npmjs.com/package/search-visibility",
+    "https://glama.ai/mcp/servers/shaul1991/search-visibility",
+    "https://x.com/shaul1991",
+    "https://www.threads.com/@shaul1991",
+    "https://www.linkedin.com/in/jihoon-kim-2a31b5449/",
+    "https://dev.to/shaul1991",
+    "https://www.reddit.com/user/shaul_1991/",
+    "https://news.hada.io/user/shaul1991",
+    "https://disquiet.io/profiles/OgtQJ1",
+  ]) {
+    assert.ok(homeHtml.includes(url), `missing footer channel URL: ${url}`);
+  }
+  assert.match(homeHtml, /공식 채널 · 커뮤니티/);
+  assert.match(homeHtml, /公式チャンネル・コミュニティ/);
+  assert.match(homeHtml, /Canales oficiales y comunidad/);
+  assert.match(homeHtml, /官方频道与社区/);
 
   const llms = await worker.fetch(new Request("https://visibility.shaul.kr/llms.txt"), {}, {});
   assert.equal(llms.status, 200);
