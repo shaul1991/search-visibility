@@ -110,6 +110,10 @@ ego-lite 브라우저로 원문을 열어 확인했습니다. 로그인 후 화�
 | [네이버 수집 현황](https://searchadvisor.naver.com/guide/report-crawl-refine) · [사이트 진단](https://searchadvisor.naver.com/guide/report-diagnosis) · [노출·클릭](https://searchadvisor.naver.com/guide/report-expose-ctr) | verified(가이드) / 실제 화면 unverified | 오류 유형(로봇 비허용 등), 지표 색인·수집제한·색인제외·SEO, 웹 검색 영역만 집계(VIEW·블로그·광고 제외), 업데이트 기준일 |
 | [Search Console 차원·시간대](https://support.google.com/webmasters/answer/17011259) · [집계](https://support.google.com/webmasters/answer/7576553) | verified | 일별 데이터 PT, 속성/페이지 집계 차이 |
 | Bing·Daum·Apple·OpenAI·Perplexity·Anthropic의 robots.txt 조회 실패 처리 | 문서에서 찾지 못함 | 엔진별 처리를 적용하지 않음(Daum 웹마스터도구는 로그인 필요로 unverified) |
+| [LINE Linespider 도움말](https://lin.ee/4dwXkTH) | verified (2026-12-09) | `Mozilla/5.0 (compatible; Linespider/1.1; +https://lin.ee/4dwXkTH)`, `User-agent: Linespider`로 `robots.txt` 준수 |
+| [Yandex Webmaster 로봇 안내](https://yandex.com/support/webmaster/en/robot-workings/check-yandex-robots) | verified (2026-12-09) | `YandexBot/3.0`, `robots.txt` 준수, `yandex-verification` 소유 확인 메타 |
+| [Qwantbot 안내](https://help.qwant.com/bot/) | verified (2026-12-09) | `Qwantbot`, Robots Exclusion Protocol(`robots.txt`) 준수 |
+| Baidu(`Baiduspider`, `baidu-site-verification`) · 360(`360Spider`) · Shenma(`YisouSpider`) · Hatena(`HatenaBookmark`) · WhatsApp(`WhatsApp`) · Bluesky(`Bluesky Cardyb`) | secondary-verified (2026-12-09) | 공식 UA 토큰 및 `robots.txt` 차단 시 `WARN`으로 판정 (미문서화 크롤러인 WeChat은 판정 제외) |
 
 ## 참고한 GitHub 저장소
 

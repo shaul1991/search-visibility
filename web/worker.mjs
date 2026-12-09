@@ -46,13 +46,13 @@ function renderHtml(origin) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Search Visibility · Free Live SEO & AI Visibility Checklist</title>
+  <title>Search Visibility · Free Live SEO & AI Audit Checklist</title>
   <meta name="description" content="Audit any public URL in 10 seconds for technical SEO, robots.txt AI crawlers, llms.txt, social previews, JSON-LD, and get a ready-to-paste AI fix prompt." />
   <meta name="theme-color" content="#1b3a2d" />
   <meta name="apple-mobile-web-app-title" content="Search Visibility" />
   <link rel="canonical" href="${origin}/" />
-  <link rel="icon" type="image/png" href="/logo.png" />
-  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="icon" type="image/png" href="${origin}/logo.png" />
+  <link rel="apple-touch-icon" href="${origin}/logo.png" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Search Visibility" />
   <meta property="og:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
