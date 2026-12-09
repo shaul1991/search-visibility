@@ -76,6 +76,8 @@ jobs:
               --title "Search Visibility $GITHUB_REF_NAME" \
               --generate-notes
           fi
+          (cd extension && zip -r ../search-visibility-chrome-extension.zip . -x "*.DS_Store" "__MACOSX/*")
+          gh release upload "$GITHUB_REF_NAME" search-visibility-chrome-extension.zip --clobber
 
   publish-registry:
     needs: publish

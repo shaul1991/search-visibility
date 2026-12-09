@@ -260,6 +260,7 @@ function renderHtml(origin) {
       <div class="code-line" style="margin-top:8px">npx -y search-visibility mcp --lang en  # Claude Desktop / Cursor / Codex MCP</div>
       <div class="actions">
         <a class="btn-outline" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">View on GitHub</a>
+        <a class="btn-outline" id="ext-download-link" href="https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip" target="_blank" rel="noopener">Download Chrome Extension (.zip)</a>
       </div>
     </section>
   </main>
@@ -442,6 +443,7 @@ function renderHtml(origin) {
         importLink: "가져오기·비교 화면 열기",
         footerTitle: "공식 채널 · 커뮤니티",
         footerSub: "업데이트 소식, 릴리스 노트, 피드백을 나누는 공식 운영 채널입니다.",
+        extDownload: "Chrome 확장 다운로드 (.zip)",
         cats: {
           access: "1. 접근성 & 리다이렉트",
           indexing: "2. 검색엔진 색인 & 기본 메타",
@@ -516,6 +518,7 @@ function renderHtml(origin) {
         importLink: "Open import & compare",
         footerTitle: "Official Channels & Community",
         footerSub: "Release notes, updates, and discussions across the channels we maintain.",
+        extDownload: "Download Chrome Extension (.zip)",
         cats: {
           access: "1. Access & Redirects",
           indexing: "2. Indexing & Core Metadata",
@@ -590,6 +593,7 @@ function renderHtml(origin) {
         importLink: "取り込み・比較画面を開く",
         footerTitle: "公式チャンネル・コミュニティ",
         footerSub: "アップデート情報やリリースノート、フィードバックを共有する公式チャンネルです。",
+        extDownload: "Chrome 拡張をダウンロード (.zip)",
         cats: {
           access: "1. アクセス性 & リダイレクト",
           indexing: "2. インデックス & 基本メタデータ",
@@ -664,6 +668,7 @@ function renderHtml(origin) {
         importLink: "Abrir importación y comparación",
         footerTitle: "Canales oficiales y comunidad",
         footerSub: "Novedades, notas de versión y debates en los canales oficiales que mantenemos.",
+        extDownload: "Descargar extensión de Chrome (.zip)",
         cats: {
           access: "1. Acceso y redirecciones",
           indexing: "2. Indexación y metadatos",
@@ -738,6 +743,7 @@ function renderHtml(origin) {
         importLink: "打开导入与对比页面",
         footerTitle: "官方频道与社区",
         footerSub: "获取更新动态、版本发布说明并在我们维护的官方频道交流反馈。",
+        extDownload: "下载 Chrome 扩展 (.zip)",
         cats: {
           access: "1. 可访问性与重定向",
           indexing: "2. 索引与基础元数据",
@@ -804,6 +810,7 @@ function renderHtml(origin) {
       document.getElementById("import-link").href = "/import/?lang=" + lang;
       document.getElementById("footer-title").textContent = c.footerTitle;
       document.getElementById("footer-sub").textContent = c.footerSub;
+      document.getElementById("ext-download-link").textContent = c.extDownload;
       document.getElementById("guide-list").innerHTML = c.guides
         .map(([k, v]) => '<li class="check-row"><span class="badge badge-INFO">CHECK</span><span class="check-label">' + esc(k) + '</span><span class="check-detail">' + esc(v) + '</span></li>')
         .join("");
