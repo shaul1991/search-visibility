@@ -122,6 +122,8 @@ test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", a
   assert.match(homeHtml, /data-bot-toggle/);
   assert.match(homeHtml, /getBotChanges/);
   assert.match(homeHtml, /class="site-footer"/);
+  const pkg = JSON.parse((await import("node:fs")).readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.ok(homeHtml.includes(`v${pkg.version}`), `missing version badge v${pkg.version} in web UI`);
   for (const url of [
     "https://github.com/shaul1991/search-visibility",
     "https://github.com/shaul1991/search-visibility/discussions",

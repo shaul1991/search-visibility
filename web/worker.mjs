@@ -9,6 +9,7 @@ import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestr
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
+const APP_VERSION = "1.7.0";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -192,6 +193,7 @@ function renderHtml(origin) {
     .channel-pill:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-1px); text-decoration: none; }
     .channel-pill svg { flex-shrink: 0; opacity: .82; }
     .footer-meta { margin: 0; font-size: 12px; color: var(--muted); }
+    .ver-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.24); color: #e8f5ee; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
   </style>
 </head>
 <body>
@@ -201,6 +203,7 @@ function renderHtml(origin) {
         <a class="brand-link" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">
           <img src="/logo.png" alt="Search Visibility logo" width="24" height="24" />
           <span>Search Visibility · Open Source (MIT)</span>
+          <span class="ver-pill" title="Release version">v${APP_VERSION}</span>
         </a>
         <div class="top-actions">
           <a class="gh-pill" href="https://github.com/shaul1991/search-visibility" target="_blank" rel="noopener">
@@ -341,7 +344,7 @@ function renderHtml(origin) {
           </a>
         </li>
       </ul>
-      <p class="footer-meta">Search Visibility · MIT License · Zero runtime dependencies</p>
+      <p class="footer-meta">Search Visibility v${APP_VERSION} · MIT License · Zero runtime dependencies</p>
     </div>
   </footer>
 

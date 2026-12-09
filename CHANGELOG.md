@@ -1,5 +1,12 @@
 # 변경 이력
 
+## 1.7.0 (2026-12-09)
+
+- 네 채널(CLI·MCP·웹·Chrome 확장)과 5개 언어에 국가·지역별 검색엔진 5종(`Baiduspider`, `360Spider`, `YisouSpider`, `YandexBot`, `Qwantbot`)과 메신저·SNS 미리보기 4종(`Linespider`, `HatenaBookmark`, `WhatsApp`, `Bluesky Cardyb`)을 추가했습니다(차단 시 WARN).
+- `baidu-site-verification`과 `yandex-verification` 소유 확인 메타 태그 감지 및 5개 언어 도움말을 네 채널에 추가했습니다.
+- 웹 체크리스트(`search-visibility.js.org`) 상단·하단에 현재 릴리스 버전(`v1.7.0`) 표시와 공식 SNS·커뮤니티 채널(GitHub·Discussions·Discord·npm·Glama·X·Threads·LinkedIn·Dev.to·Reddit·GeekNews·Disquiet) footer를 추가했습니다.
+- 웹 체크리스트 자체의 `<title>` 반복과 상대 경로 파비콘 경고를 수정해 자체 `seo-check` 0 FAIL / 0 WARN을 달성했습니다.
+
 ## 1.6.0 (2026-12-04)
 
 - 웹과 Chrome 확장, HTML 보고서에 각 평가 항목을 누가 어디서 어떻게 사용하는지 보여주는 도움말과 공식 자료 링크를 추가합니다. 웹과 확장은 5개 언어를 지원하며, CLI·MCP·웹 API 결과는 항목 식별자와 구조화된 도움말을 함께 제공합니다.
