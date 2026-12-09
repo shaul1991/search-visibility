@@ -3,7 +3,7 @@
   "name": "Search Visibility — Live SEO & AI Checklist",
   "short_name": "Search Visibility",
   "version": "1.7.0",
-  "description": "1-click SEO, AI crawler (robots.txt), llms.txt, social preview, and JSON-LD audit for the current tab — including localhost — with tailored AI fix prompts.",
+  "description": "1-click SEO, AI crawler (robots.txt), llms.txt, social preview, and JSON-LD audit for any tab or localhost with AI fix prompts.",
   "permissions": ["activeTab", "scripting", "contextMenus"],
   "background": {
     "service_worker": "background.mjs",
