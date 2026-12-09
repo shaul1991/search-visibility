@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,8 +18,10 @@ const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility
 const execute = (...args) => promisify(execFile)(process.execPath, [cli, ...args]);
 const rpc = (method, params, id) => JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
 
-function client(t, lang, cwd) {
-  const child = spawn(process.execPath, [cli, "mcp", "--lang", lang], { cwd, stdio: ["pipe", "pipe", "pipe"] });
+function client(t, lang, cwd, { preload, env } = {}) {
+  const child = spawn(process.execPath, [...(preload ? ["--require", preload] : []), cli, "mcp", "--lang", lang], {
+    cwd, env, stdio: preload ? ["pipe", "pipe", "pipe", "ipc"] : ["pipe", "pipe", "pipe"],
+  });
   const closed = once(child, "close");
   t.after(() => { if (child.exitCode === null) child.kill(); });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -58,7 +60,7 @@ function client(t, lang, cwd) {
     assert.equal(stderr, "");
     assert.equal((await lines.next()).done, true);
   }
-  return { initialize, request, send, read, call, result, close };
+  return { child, initialize, request, send, read, call, result, close };
 }
 
 test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications and invalid inputs", { timeout: 15000 }, async t => {
@@ -83,6 +85,92 @@ test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications 
   assert.match(invalid.result.content[0].text, /잘못된 도구 인수/);
   assert.equal((await rpc.call("audit_site", { targets: ["./page.html"] })).result.isError, true);
   await rpc.close();
+});
+
+test("a cancelled stdio probe aborts its active fetch, skips queued work and sends no tool response", { timeout: 15000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "mcp-probe-cancel-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const preload = join(cwd, "provider.cjs");
+  await writeFile(preload, `
+    const { setTimeout: delay } = require("node:timers/promises");
+    globalThis.fetch = async (_url, { body, signal }) => {
+      const prompt = JSON.parse(body).input;
+      process.send(prompt);
+      if (prompt === "First" || prompt === "Disconnect") {
+        signal.addEventListener("abort", () => process.send("aborted"), { once: true });
+        await delay(3000, null, { signal });
+      }
+      return new Response(JSON.stringify({ output: [] }));
+    };
+  `);
+  const local = client(t, "en", cwd, { preload, env: {
+    ...process.env, OPENAI_API_KEY: "fixture", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", PERPLEXITY_API_KEY: "",
+  } });
+  const events = [];
+  const provider = new EventEmitter();
+  local.child.on("message", event => {
+    events.push(event);
+    provider.emit(event);
+  });
+  await local.initialize("2025-11-25");
+  const probe = prompts => ({ name: "probe_ai_answers", arguments: { execute: true, config: { brand: "Test", prompts } } });
+  const firstFetch = once(provider, "First");
+  local.send(rpc("tools/call", probe(["First", "Second", "Third"]), "active"));
+  await firstFetch;
+  local.send(rpc("tools/call", probe(["Queued"]), "queued"));
+  local.send(rpc("notifications/cancelled", { requestId: "unknown" }));
+  local.send(rpc("notifications/cancelled", { requestId: "queued" }));
+  assert.deepEqual((await local.request("ping")).result, {});
+  assert.deepEqual(events, ["First"]);
+  local.send(rpc("notifications/cancelled", { requestId: "active" }));
+  assert.deepEqual((await local.result("probe_ai_answers", probe(["Next"]).arguments)).execution.requests, 1);
+  const finalFetch = once(provider, "Disconnect");
+  local.send(rpc("tools/call", probe(["Disconnect", "After disconnect"]), "disconnect"));
+  await finalFetch;
+  await local.close();
+  assert.deepEqual(events, ["First", "aborted", "Next", "Disconnect", "aborted"]);
+});
+
+test("a probe cancelled behind a resource read never reaches the provider", { timeout: 8000 }, async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "mcp-queued-probe-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await mkdir(join(cwd, "visibility-reports"));
+  const preload = join(cwd, "provider.cjs");
+  await writeFile(preload, `
+    const fs = require("node:fs/promises");
+    const readdir = fs.readdir;
+    fs.readdir = async (path, options) => {
+      if (require("node:path").basename(path) === "visibility-reports") {
+        const release = require("node:events").once(process, "message");
+        process.send("reading");
+        await release;
+      }
+      return readdir(path, options);
+    };
+    require("node:module").syncBuiltinESMExports();
+    globalThis.fetch = async () => {
+      process.send("provider-called");
+      return new Response(JSON.stringify({ output: [] }));
+    };
+  `);
+  const local = client(t, "en", cwd, { preload, env: {
+    ...process.env, OPENAI_API_KEY: "fixture", ANTHROPIC_API_KEY: "", GEMINI_API_KEY: "", PERPLEXITY_API_KEY: "",
+  } });
+  const events = [];
+  local.child.on("message", event => events.push(event));
+  await local.initialize("2025-11-25");
+  const reading = once(local.child, "message");
+  local.send(rpc("resources/read", { uri: "visibility://reports/latest" }, "resource"));
+  assert.equal((await reading)[0], "reading");
+  local.send(rpc("tools/call", { name: "probe_ai_answers", arguments: {
+    execute: true, config: { brand: "Example", prompts: ["First"] },
+  } }, "probe"));
+  local.send(rpc("notifications/cancelled", { requestId: "probe" }));
+  assert.deepEqual((await local.request("ping")).result, {});
+  local.child.send("release");
+  await local.read("resource");
+  await local.close();
+  assert.deepEqual(events, ["reading"]);
 });
 
 test("the MCP control plane serves resources and prompts and keeps operated files inside its project", async t => {
@@ -183,7 +271,10 @@ test("OpenTelemetry Collector deployment runs the CLI and all four MCP tools ove
     assert.ok(audited.checkHelp["ci-score"].text);
     for (const { checkId } of audited.results) assert.ok(Object.hasOwn(audited.checkHelp, checkId), checkId);
   }
-  const crawled = await rpc.result("audit_site", { targets: [origin], crawl: true });
+  const crawled = await rpc.result("audit_site", { targets: [origin], crawl: true, expectIndexable: true, failOn: ["noindex"] });
+  assert.deepEqual(crawled.ciGate.checks.map(check => [check.target, check.status]),
+    [[origin + "/", "pass"], [origin + "/pipelines", "pass"]]);
+  assert.equal(crawled.score.observed, 6);
   assert.equal(crawled.crawl.checkHelp["crawl-readiness"].text.length > 0, true);
   const [before, after] = await Promise.all([beforePath, afterPath].map(async path =>
     JSON.parse(await readFile(join(path, "report.json"), "utf8"))));

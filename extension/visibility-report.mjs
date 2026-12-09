@@ -1,7 +1,7 @@
 import { referralMetric } from "./ai-referrals.mjs";
 import { crawlLines } from "./crawl-report.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
-import { html, number, rateText, sourceLink } from "./report-html.mjs";
+import { REPORT_PREAMBLE, html, number, rateText, sourceLink } from "./report-html.mjs";
 import { findingHelpKey, renderAuditHelp } from "./audit-help.mjs";
 import { aiPerformanceSection, inspectionSection, naverSection, scopeTable, sourceLinks } from "./report-sources.mjs";
 import { rowsOutsidePeriod } from "./scope.mjs";
@@ -734,7 +734,7 @@ function renderLocalizedReport(report) {
   ];
   if (score) summary.push(`${t("CI 규칙 점수", "CI rule score")} · ${scoreText}`);
   if (sample === true) summary.push(t("합성 예시 데이터", "Synthetic sample data"));
-  return `<!doctype html>
+  return `${REPORT_PREAMBLE}
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'">
 <title>${brandTitle} · Search Visibility</title><style>${styles}</style></head>

@@ -1,6 +1,32 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { t } from "./locale.mjs";
+import { REPORT_PREAMBLE } from "./report-html.mjs";
+
+// Older releases had no marker. Their offline CSP and stylesheet openings
+// identify the report, comparison/history and crawler log templates.
+const legacyCsp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';`;
+const legacyStyles = [
+  "</title><style>\n  :root { color-scheme: light; --ink: #192c29; --muted: #455d57;",
+  "</title><style>\nbody{font:1rem/1.5 system-ui,sans-serif;color:#14243a;background:#f4f7fa;",
+  "</title><style>body{font:1rem/1.55 system-ui,sans-serif;margin:1rem;color:#192c29;background:#f5f8f6;",
+];
+
+async function isReportHtml(file) {
+  let handle;
+  try {
+    handle = await open(file, "r");
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4096), 0, 4096, 0);
+    const head = buffer.toString("utf8", 0, bytesRead);
+    return head.startsWith(REPORT_PREAMBLE) ||
+      (head.startsWith("<!doctype html>") && head.includes(legacyCsp) && legacyStyles.some(css => head.includes(css)));
+  } catch {
+    // Preserve unreadable pages for the audit to report as collection errors.
+    return false;
+  } finally {
+    await handle?.close();
+  }
+}
 
 export async function localAuditTargets(directory, max = 101) {
   const root = resolve(directory);
@@ -15,7 +41,9 @@ export async function localAuditTargets(directory, max = 101) {
       if (entry.isDirectory()) {
         if (queue.length >= 10000) throw new Error(t("HTML 디렉터리 탐색 한도를 초과했습니다.", "The HTML directory discovery limit was exceeded."));
         queue.push(file);
-      } else if (entry.isFile() && /\.html?$/i.test(entry.name)) targets.push(relative(root, file));
+      } else if (entry.isFile() && /\.html?$/i.test(entry.name) && !await isReportHtml(file)) {
+        targets.push(relative(root, file));
+      }
       if (targets.length >= max) break;
     }
   }

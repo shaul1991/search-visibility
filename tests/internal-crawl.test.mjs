@@ -156,3 +156,81 @@ test("Crossplane live CLI writes Korean and English reports before and after dep
   assert.ok(crawl.checkHelp["crawl-discovery"].text);
   assert.ok(!requests.includes("/internal"));
 });
+
+test("crawl CI counts unique final URLs and applies child failures to score, rules and severity", async t => {
+  const { origin, tcp } = await startHttpFixture(t, url => {
+    if (url.pathname === "/start") return redirect("/");
+    if (url.pathname === "/alias") return redirect("/middle");
+    if (url.pathname === "/middle") return redirect("/product");
+    if (url.pathname === "/cover.png") return { headers: { "content-type": "image/png" }, body: "image" };
+    if (!["/", "/product"].includes(url.pathname)) return { status: 404 };
+    const child = url.pathname === "/product";
+    return { headers: { "content-type": "text/html" },
+      body: `<html lang="en"><head><title>Product catalogue</title><link rel="canonical" href="${url.href}">
+        <meta property="og:title" content="Catalogue"><meta property="og:type" content="website">
+        <meta property="og:url" content="${url.href}"><meta property="og:image" content="${url.origin}/cover.png">
+        ${child ? '<meta name="robots" content="noindex">' : ""}</head><body><h1>Products</h1>
+        ${child ? "" : '<a href="/product">Product</a><a href="/alias">Alternate</a>'}</body></html>` };
+  });
+  if (!tcp) return t.skip("CLI integration requires a loopback listener.");
+  const folder = await mkdtemp(join(tmpdir(), "visibility-crawl-ci-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const audit = async (out, target, ...args) => {
+    const result = await cli("visibility.mjs", target, "--crawl", "--lang", "en", "--out", join(folder, out), ...args)
+      .then(output => ({ ...output, code: 0 }), error => error);
+    return { code: result.code, report: JSON.parse(await readFile(join(folder, out, "report.json"), "utf8")), stdout: result.stdout };
+  };
+  const start = origin + "/start";
+  const explicit = await audit("rules", start, "--fail-on", "noindex", "--min-score", "90", "--format", "json");
+  assert.equal(explicit.code, 1);
+  assert.deepEqual(explicit.report.site.pages[0].results.filter(f => f.level === "FAIL"), []);
+  assert.deepEqual(explicit.report.ciGate.checks.map(check => [check.target, check.status]),
+    [[origin + "/", "pass"], [origin + "/product", "fail"]]);
+  assert.deepEqual(explicit.report.site.score, { ruleset: "ci-crawl-rules-v2", observed: 6, unavailable: 0, value: 83 });
+  assert.equal(explicit.report.ciGate.scoreStatus, "fail");
+
+  const seo = await cli("seo-check.mjs", start, "--expect-indexable", "--crawl", "--json").catch(error => error);
+  assert.equal(seo.code, 1);
+  assert.equal(JSON.parse(seo.stdout).crawl.readiness[1].checks.noindex.status, "fail");
+  const legacy = await audit("legacy", start, "--fail-on-findings");
+  assert.equal(legacy.code, 1);
+  const severity = await audit("severity", start, "--fail-on", "error", "--min-score", "0", "--format", "json");
+  assert.equal(severity.code, 1);
+  assert.ok(severity.report.ciGate.findings.some(f => f.target === origin + "/product" && f.level === "FAIL"));
+
+  const config = join(folder, "excluded.json");
+  await writeFile(config, JSON.stringify({ targets: [start], expectIndexable: true, intentionallyExcluded: [origin + "/alias"] }));
+  const excluded = await audit("excluded", config, "--fail-on", "noindex");
+  assert.equal(excluded.code, 0);
+  assert.deepEqual(excluded.report.ciGate.checks.map(check => check.status), ["pass", "skipped"]);
+  assert.equal(excluded.report.site.score.value, 100);
+  assert.ok(!excluded.report.site.warnings.some(line => line.includes("/alias")));
+
+  await writeFile(config, JSON.stringify({ targets: [start], expectIndexable: true,
+    intentionallyExcluded: [origin + "/middle", origin + "/unseen"] }));
+  const middle = await audit("excluded-middle", config, "--fail-on", "noindex");
+  assert.equal(middle.code, 0);
+  assert.deepEqual(middle.report.ciGate.checks.map(check => check.status), ["pass", "skipped"]);
+  assert.equal(middle.report.site.score.value, 100);
+  assert.deepEqual(middle.report.site.warnings.filter(line => line.includes("intentionallyExcluded")),
+    [`No audited page matches this intentionallyExcluded entry: ${origin}/unseen`]);
+
+  // The seed's full audit takes precedence over its crawl row in the gate.
+  await writeFile(config, JSON.stringify({ targets: [origin + "/alias"], expectIndexable: true,
+    intentionallyExcluded: [origin + "/middle"] }));
+  const seed = await audit("excluded-seed", config, "--fail-on", "noindex");
+  assert.equal(seed.code, 0);
+  assert.equal(seed.report.site.pages[0].indexing.intent, "exclude");
+  assert.deepEqual(seed.report.ciGate.checks.map(check => [check.target, check.status]), [[origin + "/product", "skipped"]]);
+  assert.ok(!seed.report.site.warnings.some(line => line.includes("/middle")));
+
+  await writeFile(config, JSON.stringify({ targets: [start] }));
+  const unknown = await audit("unknown", config, "--fail-on", "noindex");
+  assert.equal(unknown.code, 2);
+  assert.deepEqual(unknown.report.ciGate.checks.map(check => check.status), ["unverified", "unverified"]);
+  assert.equal(unknown.report.site.score.value, null);
+
+  const partial = await audit("truncated", start, "--fail-on", "noindex", "--max-pages", "1");
+  assert.equal(partial.code, 2);
+  assert.equal(partial.report.site.score.value, null);
+});

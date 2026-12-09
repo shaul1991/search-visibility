@@ -1,3 +1,5 @@
+import { REPORT_PREAMBLE } from "./report-html.mjs";
+import { CI_RULES, CRAWL_SCORE_RULESET, siteCiPages } from "./ci-gate.mjs";
 import { currentLocale, t } from "./locale.mjs";
 import { auditHelpMap, renderAuditHelp } from "./audit-help.mjs";
 import { html, renderCitationGaps, renderPercentBar } from "./visibility-report.mjs";
@@ -112,7 +114,16 @@ function snapshot(report, label) {
     const value = path.split(".").reduce((parent, key) => parent?.[key], report);
     return Array.isArray(value) ? value.length > 0 : Boolean(value);
   });
-  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition, inputs, score: scoreOf(report.site) };
+  // A crawl can discover a different set of pages behind the same seed URL.
+  let crawlScoreScope;
+  if (report.site.score?.ruleset === CRAWL_SCORE_RULESET) {
+    if (!Array.isArray(report.site.crawl?.readiness) ||
+        report.site.crawl.readiness.some(page => typeof page?.url !== "string" || !page.checks)) throw invalid();
+    crawlScoreScope = siteCiPages(report.site).map(({ target, ciRules }) =>
+      JSON.stringify([target, CI_RULES.filter(rule => ciRules?.[rule]?.status === "skipped")])
+    ).sort();
+  }
+  return { metadata, site, targets, ruleset, observed, search, engines, competition, records, failures, definition, inputs, crawlScoreScope, score: scoreOf(report.site) };
 }
 
 function change(before, after, comparable = true) {
@@ -304,7 +315,8 @@ function compareSnapshots(before, after) {
 function comparisonScore(before, after, comparable) {
   if (!before.score && !after.score) return null;
   const sameRules = Boolean(before.score && after.score && before.score.ruleset === after.score.ruleset);
-  return change(before.score?.value ?? null, after.score?.value ?? null, comparable && sameRules);
+  const sameScope = JSON.stringify(before.crawlScoreScope) === JSON.stringify(after.crawlScoreScope);
+  return change(before.score?.value ?? null, after.score?.value ?? null, comparable && sameRules && sameScope);
 }
 
 export function compareHistory(reports) {
@@ -366,7 +378,7 @@ export function renderHistory({ snapshots, steps }) {
 <thead><tr><th scope="col">${t("브랜드", "Brand")}</th><th scope="col">${t("답변 표본", "Answer sample")}</th><th scope="col">${t("인용률", "Citation rate")}</th></tr></thead>
 <tbody>${row.citations.map(({ brand, citationRate, sampleSize }) => `<tr><th scope="row">${html(brand)}</th><td>${html(sampleSize)}</td>
 <td>${Number.isFinite(citationRate) ? new Intl.NumberFormat(currentLocale(), { style: "percent", maximumFractionDigits: 1 }).format(citationRate) : "—"}${renderPercentBar(citationRate)}</td></tr>`).join("")}</tbody></table>` : "").join("");
-  return `<!doctype html><html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `${REPORT_PREAMBLE}<html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1>
 ${help("report-comparison")}${help("ci-score")}
@@ -378,7 +390,7 @@ ${scoreTrend(snapshots.map(row => row.score?.value), steps.map(step => step.scor
 <td>${measured(row.score?.value)}</td><td>${measured(row.fail)}</td><td>${measured(row.warn)}</td></tr>`).join("")}</tbody></table>
 ${steps.map((step, index) => step.reasons.length || step.score?.delta === null ? `<p>${index + 1} → ${index + 2} · ${step.reasons.length
   ? step.reasons.map(reason => html(describeReason(reason))).join(" · ")
-  : t("CI 점수의 근거 또는 규칙 버전이 다릅니다.", "CI scores are missing or use different scoring rules.")}</p>` : "").join("")}
+  : t("CI 점수를 비교하려면 점수 근거, 규칙 버전과 검사 범위가 일치해야 합니다.", "Score comparisons require recorded scores, matching rules and the same audit scope.")}</p>` : "").join("")}
 ${snapshots.some(row => row.notCompared?.length) ? `<section><h2>${t("추이에 포함하지 않은 자료", "Inputs excluded from the trend")}</h2>
 <ul>${snapshots.map((row, index) => row.notCompared?.length ? `<li>${index + 1} · ${row.notCompared.map(code =>
   html(Object.hasOwn(NOT_COMPARED, code) ? NOT_COMPARED[code]() : code)).join(", ")}</li>` : "").join("")}</ul></section>` : ""}
@@ -447,7 +459,7 @@ export function renderComparison({ before, after, site, searchPerformance: searc
     <h3>${t("인용 격차", "Citation Gap")}</h3>
     <h4>${beforeLabel}</h4>${renderCitationGaps(competition.before)}
     <h4>${afterLabel}</h4>${renderCitationGaps(competition.after)}</section>` : "";
-  return `<!doctype html>
+  return `${REPORT_PREAMBLE}
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${title}</title><style>${comparisonStyles}</style></head><body><main><h1>${title}</h1><ul>${source(beforeLabel, before)}${source(afterLabel, after)}</ul>

@@ -113,6 +113,8 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 `--ci --fail-on warning --ci-format github-annotations`는 심각도와 점수 기준을 함께 적용합니다. 배포 정책의 기본값은 80점과 오류 기준입니다. 출력 형식은 `text` 또는 `json`으로도 지정할 수 있습니다. `--init-ci`로 기존 파일을 덮어쓰지 않고 `.github/workflows/search-visibility.yml`을 생성합니다. 감사할 URL은 저장소 변수 `SEARCH_VISIBILITY_URL`에 지정합니다.
 
+`--crawl`을 사용하면 CI 규칙과 점수에 크롤링으로 확인한 HTML 페이지를 최종 URL별로 한 번씩 반영합니다. 로컬 디렉터리를 다시 검사할 때는 CLI가 앞서 생성한 HTML 보고서를 건너뜁니다.
+
 ## 보고서 내보내기와 추가 근거 수집
 
 ```bash
@@ -129,6 +131,8 @@ npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang ko
 - **크롤러 로그.** `nginx`, `clf`, `cloudflare-json`, `vercel` 형식을 지원합니다. 관측한 HTTP 403과 robots.txt 스냅샷을 비교하려면 `--robots-file robots.txt --robots-url https://example.org/robots.txt`를 함께 지정합니다. User-Agent 집계는 요청이 스스로 밝힌 봇 이름을 기준으로 합니다. 웹·확장 가져오기 화면에서도 파일을 브라우저에서 분석합니다.
 
 로컬 MCP 서버는 `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers`, `analyze_crawler_logs`를 제공합니다. 질의 수집은 로컬 프로세스에서 실행하며 MCP에서는 드라이런이 기본입니다.
+
+실행 중인 `probe_ai_answers` 요청을 취소하면 남은 질문과 재시도가 중단됩니다. 현재 요청은 이미 공급자에 도달했을 수 있습니다.
 
 `--html`은 `report.html` 또는 `comparison.html`을 생성합니다. 이름을 지정하려면 `--output`을 사용합니다. 대상 인수 없이 `--generate`를 사용하면 `--format llms|jsonld|all`을 선택할 수 있으며 기본 출력 폴더는 `./search-visibility-patches`입니다. 로컬 HTML과 마크다운에서 제목·설명·지원하는 구조화 데이터를 추출합니다. 크롤러 정책 변경은 `robots-ai-patch.txt`에 검토용 diff로 표시합니다. 생성이나 로그 분석에 `--out`을 지정하면 가져오기용 표준 보고서를 저장합니다.
 

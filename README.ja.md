@@ -84,6 +84,8 @@ Web チェックリストと Chrome 拡張機能の CI ゲートで同じルー�
 
 `--ci --fail-on warning --ci-format github-annotations` で重要度とスコアを組み合わせます。デプロイポリシーの既定値は80点とエラーです。出力は `text` または `json` も選べます。`--init-ci` で既存ファイルを保持したまま `.github/workflows/search-visibility.yml` を生成します。 対象 URL はリポジトリ変数 `SEARCH_VISIBILITY_URL` に設定します。
 
+`--crawl` を指定すると、CI ルールとスコアにはクロールで確認した HTML ページが最終 URL ごとに一度ずつ含まれます。ローカルディレクトリの再検査では、CLI が生成した HTML レポートをスキップします。
+
 ## レポートの書き出しと根拠の収集
 
 ```bash
@@ -100,6 +102,8 @@ npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
 - **クローラーログ。** `nginx`、`clf`、`cloudflare-json`、`vercel` に対応します。HTTP 403 を robots.txt のスナップショットと比較する場合は `--robots-file robots.txt --robots-url https://example.org/robots.txt` を同時に指定します。クローラーはログの User-Agent に基づく自己申告で分類します。Web と拡張機能の取り込み画面ではブラウザー内で分析します。
 
 ローカル MCP は `render_report`、`compare_report_history`、`generate_geo_assets`、`probe_ai_answers`、`analyze_crawler_logs` を提供します。MCP のクエリ収集は既定でドライランです。
+
+実行中の `probe_ai_answers` をキャンセルすると、残りの質問と再試行を停止します。処理中のリクエストはすでにプロバイダーに届いている場合があります。
 
 `--html` は `report.html` または `comparison.html` を生成します。ファイル名は `--output` で指定します。対象引数なしの `--generate` は `--format llms|jsonld|all` を受け付け、既定の保存先は `./search-visibility-patches` です。ローカル HTML・Markdown からタイトル、説明、対応する構造化データを取得できます。クローラー方針の変更は `robots-ai-patch.txt` に確認用の差分として出力します。生成・ログ解析の `--out` で取り込み用の標準レポートを保存します。
 

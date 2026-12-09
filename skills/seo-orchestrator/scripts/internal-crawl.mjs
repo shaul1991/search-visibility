@@ -3,7 +3,7 @@ import { canonicalDeclarations, parseHtml } from "./html.mjs";
 import { currentLocale, t } from "./locale.mjs";
 import { crawlHelp, crawlLines, crawlSummary } from "./crawl-report.mjs";
 import { CRAWLERS, evaluateRobots, robotsPathFor } from "./robots.mjs";
-import { checkCiRules } from "./ci-gate.mjs";
+import { checkCiRules, checkNoindex } from "./ci-gate.mjs";
 import { indexingRules, indexingStatus } from "./index-status.mjs";
 import { parseLinkHeader } from "./link-header.mjs";
 import { fetchRobots, UA } from "./seo-check.mjs";
@@ -78,6 +78,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
   const queue = [seed.href];
   const parents = new Map();
   const exclusions = new Set(intentionallyExcluded.map(value => httpUrl(value)?.href).filter(Boolean));
+  const exclusionDestinations = new Map();
   const sources = new Map();
   const responses = new Map();
   const terminal = new Map();
@@ -135,7 +136,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
         const { anchors, baseHref } = page;
         const indexing = indexingStatus({
           rules: indexingRules(page.metaTags, response.robotsHeaders),
-          intent: exclusions.has(entry) || exclusions.has(url.href) ? "exclude" : expectIndexable,
+          intent: expectIndexable,
           httpStatus: status,
         });
         const canonical = canonicalDeclarations(page, url.href, parseLinkHeader(response.linkHeaders, url.href));
@@ -172,11 +173,23 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
     }
     if (chain.length) report.visited.push(entry);
     const result = terminal.get(entry);
+    // Include intermediate hops even when another link already supplied the final HTML.
+    if (result && parsed.has(result.finalUrl)) {
+      for (const hop of chain) {
+        if (exclusions.has(hop.url)) exclusionDestinations.set(hop.url, result.finalUrl);
+      }
+    }
     report.topology.push({ url: entry, parent: null, ...parents.get(entry), status: result?.status ?? null, finalUrl: result?.finalUrl ?? null });
     const hops = chain.length - (terminal.has(entry) ? 1 : 0);
     if (hops >= 2 || issue === "loop" || issue === "limit") {
       report.redirectChains.push({ url: entry, chain, issue: issue ?? null, destination: url?.href ?? null });
     }
+  }
+  // An excluded alias may be encountered after its destination has already been parsed.
+  // Apply the intent once all observed redirect destinations are known.
+  const excludedFinals = new Set(exclusionDestinations.values());
+  for (const page of report.readiness) {
+    if (excludedFinals.has(page.url)) page.checks.noindex = checkNoindex({ intent: "exclude" });
   }
   report.truncated ||= queue.length > 0 || Date.now() >= deadline;
   report.blocked = [...blocked];
@@ -199,7 +212,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
       !report.truncated && !report.errors.length && !report.redirectChains.some(chain => chain.issue === "limit");
     if (report.orphanCheckComplete) report.orphanPages = urls.filter(url => !reachable.has(url) && allowRequest(new URL(url)));
   }
-  return { report, allowRequest, origin, seedPage, robots, hreflang: sitemapHreflang };
+  return { report, allowRequest, origin, seedPage, robots, hreflang: sitemapHreflang, exclusionDestinations };
 }
 
 export { crawlLines, crawlSummary };

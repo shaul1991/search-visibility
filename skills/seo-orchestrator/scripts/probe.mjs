@@ -171,7 +171,26 @@ function retryDelay(response, attempt) {
   return Math.max(500 * 2 ** attempt, requested || 0);
 }
 
-export async function collectProbe(config, { env = process.env, fetchImpl = fetch, dryRun = false, maxRequests, onPlan, sleep = wait } = {}) {
+// Keep the timeout and caller cancellation active until the body has been read.
+async function requestProvider(fetchImpl, endpoint, options, signal) {
+  signal?.throwIfAborted();
+  const controller = new AbortController();
+  const cancel = () => controller.abort(signal.reason);
+  signal?.addEventListener("abort", cancel, { once: true });
+  const timeout = setTimeout(() => controller.abort(new DOMException("Provider timeout", "TimeoutError")), 45_000);
+  try {
+    const response = await fetchImpl(endpoint, { ...options, signal: controller.signal });
+    if (response.ok) return { response, data: await readProviderJson(response) };
+    await response.body?.cancel().catch(() => {});
+    return { response };
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+export async function collectProbe(config, { env = process.env, fetchImpl = fetch, dryRun = false, maxRequests, onPlan, sleep = wait, signal } = {}) {
+  signal?.throwIfAborted();
   const { plan, reportInput, prompts, locale, region, repeats, maxOutputTokens } = planProbe(config, { env, maxRequests });
   onPlan?.(plan);
   if (dryRun) return { plan };
@@ -194,30 +213,28 @@ export async function collectProbe(config, { env = process.env, fetchImpl = fetc
           const body = JSON.stringify(provider.body(model, query, maxOutputTokens));
           const request = () => {
             execution.requests++;
-            return fetchImpl(endpoint, {
-              method: "POST", redirect: "error", signal: AbortSignal.timeout(45_000),
+            return requestProvider(fetchImpl, endpoint, {
+              method: "POST", redirect: "error",
               headers: { "content-type": "application/json", ...provider.headers(env[keyVariable].trim()) },
               body,
-            });
+            }, signal);
           };
-          let response = await request();
+          let { response, data } = await request();
           let attempt = 0;
           while (response.status === 429) {
             execution.rateLimited++;
             const delay = retryDelay(response, attempt);
             if (attempt >= MAX_RETRIES || execution.retries >= plan.retryBudget || delay > MAX_RETRY_DELAY) break;
-            await response.body?.cancel().catch(() => {});
-            await sleep(delay);
+            await sleep(delay, undefined, { signal });
             execution.retries++;
             attempt++;
-            response = await request();
+            ({ response, data } = await request());
           }
           if (!response.ok) {
-            await response.body?.cancel().catch(() => {});
             fail("failed", `HTTP ${response.status}`);
             continue;
           }
-          const data = provider.read(await readProviderJson(response));
+          data = provider.read(data);
           const answer = typeof data.answer === "string" ? data.answer.trim() : "";
           const sources = citedUrls(data.sources);
           if (Buffer.byteLength(answer) > MAX_ANSWER_BYTES || sources.length > 32 || sources.some(url => url.length > 1536)) {
@@ -229,6 +246,7 @@ export async function collectProbe(config, { env = process.env, fetchImpl = fetc
             mode: data.grounded ? "api-web-search" : "api-search-unobserved", answer, sources,
             probe: true });
         } catch (error) {
+          signal?.throwIfAborted();
           // Provider messages and request headers may contain credentials; preserve only stable reasons.
           fail("failed", ["AbortError", "TimeoutError"].includes(error.name) ? "timeout" : "provider-response-error");
         }

@@ -84,6 +84,8 @@ Usa `--min-score 80` para exigir al menos 80 de 100 puntos en las tres reglas co
 
 `--ci --fail-on warning --ci-format github-annotations` combina gravedad y puntuación. La política de despliegue usa por defecto 80 puntos y falla con errores. También puedes elegir `text` o `json`. `--init-ci` crea `.github/workflows/search-visibility.yml` y conserva cualquier archivo existente. Define la URL de auditoría en la variable del repositorio `SEARCH_VISIBILITY_URL`.
 
+Con `--crawl`, las reglas y la puntuación de CI cuentan una vez cada página HTML que se pudo inspeccionar, según su URL final. Al volver a auditar un directorio local, la CLI omite los informes HTML que generó anteriormente.
+
 ## Exporta informes y recopila más datos
 
 ```bash
@@ -100,6 +102,8 @@ npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
 - **Registros de rastreadores.** Admite `nginx`, `clf`, `cloudflare-json` y `vercel`. Para contrastar respuestas HTTP 403 con una copia de robots.txt, pasa `--robots-file robots.txt --robots-url https://example.org/robots.txt`. La clasificación se basa en el bot declarado por el User-Agent. La web y la extensión pueden analizar archivos locales en el navegador.
 
 El servidor MCP local ofrece `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers` y `analyze_crawler_logs`. Las consultas de IA en MCP se simulan por defecto.
+
+Al cancelar una solicitud de `probe_ai_answers` en curso, se detienen las consultas pendientes y los reintentos. Es posible que el proveedor ya haya recibido la solicitud actual.
 
 `--html` genera `report.html` o `comparison.html`. Usa `--output` para elegir el nombre. `--generate` sin argumento acepta `--format llms|jsonld|all` y escribe en `./search-visibility-patches` por defecto. El HTML y Markdown locales aportan títulos, descripciones y datos estructurados compatibles. `robots-ai-patch.txt` muestra los cambios en la política de rastreo para su revisión. Usa `--out` al generar borradores o analizar registros para guardar un informe estándar que puedas importar.
 
