@@ -15,7 +15,7 @@ import { compareHistory, compareReports, renderComparison, renderHistory } from 
 import { serveMcp } from "./mcp.mjs";
 import { sendNotifications } from "./notify.mjs";
 import { renderReport, renderSavedReport } from "./visibility-report.mjs";
-import { CI_RULES, CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, scoreCiPages, validateMinScore } from "./ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciSiteFindings, scoreCiPages, validateMinScore } from "./ci-gate.mjs";
 import { html } from "./report-html.mjs";
 import { collectProbe } from "./probe.mjs";
 import { parseGenerationTargets, generateGeoAssets } from "./generate-assets.mjs";
@@ -513,8 +513,9 @@ function printAuditSummary(report, files) {
   if (report.site.crawl) console.log(crawlLines(report.site.crawl).join("\n"));
 }
 
-function legacyAuditResult({ pages, crawl, discoveryErrors }, includeWarnings = false) {
-  const findings = pages.flatMap(ciPageFindings).filter(({ level }) => level === "FAIL" || (includeWarnings && level === "WARN"));
+function legacyAuditResult(site, includeWarnings = false) {
+  const { pages, crawl, discoveryErrors } = site;
+  const findings = ciSiteFindings(site).filter(({ level }) => level === "FAIL" || (includeWarnings && level === "WARN"));
   for (const { url, status } of crawl?.brokenLinks ?? []) {
     findings.push({ target: url, item: t("깨진 내부 링크", "Broken internal link"), detail: `HTTP ${status}`, level: "FAIL", checkId: "crawl-links" });
   }

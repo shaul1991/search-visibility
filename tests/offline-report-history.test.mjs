@@ -31,6 +31,29 @@ function report(index, value, target = "https://example.test/") {
   };
 }
 
+test("crawl score trends require the same measured URLs and rule scope", () => {
+  const target = "https://example.test/";
+  const saved = (value, entries) => {
+    const result = report(1, value, target);
+    result.site.score.ruleset = "ci-crawl-rules-v2";
+    result.site.crawl = { readiness: entries.map(([path, status]) => ({
+      url: new URL(path, target).href, checks: { noindex: { status } },
+    })) };
+    return result;
+  };
+  const first = saved(83, [["a", "fail"], ["b", "pass"]]);
+  const better = saved(100, [["b", "pass"], ["a", "pass"]]);
+  assert.equal(compareReports(first, better).site.score.delta, 17);
+  for (const other of [
+    saved(100, [["a", "pass"], ["c", "pass"]]),
+    saved(100, [["a", "skipped"], ["b", "pass"]]),
+    report(1, 100, target),
+  ]) {
+    assert.equal(compareReports(first, other).site.score.delta, null);
+    assert.equal(compareHistory([first, other]).steps[0].score.delta, null);
+  }
+});
+
 test("crawl discovery topology and readiness reuse observed HTML and robots rules", async t => {
   const { origin } = await startHttpFixture(t, url => {
     switch (url.pathname) {

@@ -7,7 +7,7 @@ import { buildReport } from "./report-input.mjs";
 import { run } from "./seo-check.mjs";
 import { auditSite, PAGE_BYTES, TIMEOUT_MS } from "./site-audit.mjs";
 import { compareHistory, compareReports } from "./visibility-comparison.mjs";
-import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, evaluateSiteCiGate, scoreCiPages, scoreCiSite, validateCiRules } from "./ci-gate.mjs";
+import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, ciSiteFindings, evaluateCiGate, evaluateSiteCiGate, scoreCiPages, scoreCiSite, validateCiRules } from "./ci-gate.mjs";
 import { renderSavedReport } from "./visibility-report.mjs";
 import { generateGeoAssets, GENERATION_HTML_BYTES, GENERATION_TARGETS, pageEvidenceFromHtml } from "./generate-assets.mjs";
 import { collectGenerationPages } from "./generate-command.mjs";
@@ -109,7 +109,7 @@ const tools = new Map([
       if (crawlScope) site.crawl = crawlScope.report;
       site.score = scoreCiSite(site);
       if (rules || minScore !== undefined) site.ciGate = evaluateSiteCiGate(rules ?? [], site, minScore);
-      if (args.severity) site.ciGate = applyCiSeverity(site.ciGate, site.pages.flatMap(ciPageFindings), args.severity, site.ciGate.reason === "audit-error");
+      if (args.severity) site.ciGate = applyCiSeverity(site.ciGate, ciSiteFindings(site), args.severity, site.ciGate.reason === "audit-error");
       if (args.sarif) site.sarif = ciGateSarif(site.ciGate);
       return site;
     }, true),
@@ -146,8 +146,8 @@ const tools = new Map([
       return result;
     }, true),
   tool("probe_ai_answers", "Plan or collect paid AI search API observations with local environment keys. Dry run by default; execute=true makes provider calls. Review the plan and request limit before executing.", ["config"],
-    { config: object, execute: boolean, maxRequests: { type: "integer", minimum: 1, maximum: 200 } }, async ({ config, execute, maxRequests }) => {
-      const result = await collectProbe(config, { dryRun: execute !== true, maxRequests });
+    { config: object, execute: boolean, maxRequests: { type: "integer", minimum: 1, maximum: 200 } }, async ({ config, execute, maxRequests }, signal) => {
+      const result = await collectProbe(config, { dryRun: execute !== true, maxRequests, signal });
       if (result.config) result.report = await buildReport(result.config, { lang: currentLocale() });
       return result;
     }, true, false),
@@ -243,7 +243,7 @@ export async function serveMcp() {
   let initialized = false;
   let negotiated;
 
-  async function handle(request) {
+  async function handle(request, signal) {
     const { method, params } = request;
     if (params !== undefined && !isObject(params)) return rpcError(-32602, "Invalid params");
     if (method === "ping") return { result: {} };
@@ -286,34 +286,67 @@ export async function serveMcp() {
     try {
       const args = params.arguments ?? {};
       validateArgs(args, entry.definition.inputSchema);
-      const result = await entry.runTool(args);
+      const result = await entry.runTool(args, signal);
       return { result: { content: [{ type: "text", text: JSON.stringify(result) }] } };
     } catch (error) {
       return { result: { isError: true, content: [{ type: "text", text: error.message }] } };
     }
   }
 
-  async function respond(line) {
-    let request;
-    try { request = JSON.parse(line); }
-    catch { return { id: null, ...rpcError(-32700, "Parse error") }; }
-    const validId = ["string", "number"].includes(typeof request?.id);
-    if (!isObject(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string" ||
-        (Object.hasOwn(request, "id") && !validId)) {
-      return { id: validId ? request.id : null, ...rpcError(-32600, "Invalid request") };
-    }
-    if (!validId) {
-      if (request.method === "notifications/initialized" && negotiated) initialized = true;
-      return;
-    }
-    return { id: request.id, ...await handle(request) };
-  }
-
-  for await (const line of lines) {
-    const response = await respond(line);
-    if (response && !process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...response }) + "\n")) {
+  async function reply(id, response) {
+    if (!process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...response }) + "\n")) {
       await once(process.stdout, "drain");
     }
+  }
+
+  // Execute tools in arrival order, but keep reading control messages while
+  // a paid probe is running or queued. Register its ID before it can start.
+  const probes = new Map();
+  let pending = Promise.resolve();
+  try {
+    for await (const line of lines) {
+      let request;
+      try { request = JSON.parse(line); }
+      catch { await reply(null, rpcError(-32700, "Parse error")); continue; }
+      const validId = ["string", "number"].includes(typeof request?.id);
+      if (!isObject(request) || request.jsonrpc !== "2.0" || typeof request.method !== "string" ||
+          (Object.hasOwn(request, "id") && !validId)) {
+        await reply(null, rpcError(-32600, "Invalid request"));
+        continue;
+      }
+      if (!validId) {
+        if (request.method === "notifications/initialized" && negotiated) initialized = true;
+        if (request.method === "notifications/cancelled") probes.get(request.params?.requestId)?.abort();
+        continue;
+      }
+      if (probes.has(request.id)) {
+        await reply(request.id, rpcError(-32600, "Request ID already in use"));
+        continue;
+      }
+      if (request.method === "ping") {
+        await reply(request.id, await handle(request));
+        continue;
+      }
+      const paidProbe = request.method === "tools/call" && request.params?.name === "probe_ai_answers" &&
+        request.params.arguments?.execute === true;
+      const controller = paidProbe ? new AbortController() : undefined;
+      if (controller) probes.set(request.id, controller);
+      pending = pending.then(async () => {
+        try {
+          if (controller?.signal.aborted) return;
+          const response = await handle(request, controller?.signal);
+          if (!controller?.signal.aborted) await reply(request.id, response);
+        } finally {
+          if (controller) probes.delete(request.id);
+        }
+      });
+      // Finish the handshake before reading the initialized notification. Tool
+      // execution stays serial while later cancellation messages can still arrive.
+      if (request.method === "initialize") await pending;
+    }
+  } finally {
+    for (const controller of probes.values()) controller.abort();
+    await pending;
   }
   return 0;
 }

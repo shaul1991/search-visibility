@@ -188,7 +188,8 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
   // targets와 같은 방식으로 해석해 경로·쿼리가 같은 페이지에만 적용한다.
   const sourceOf = target => (/^[a-z][a-z\d+.-]*:/i.test(target) && !/^[a-z]:[\\/]/i.test(target) ? webUrl(target).href : resolve(baseDir, target));
   const excluded = new Map(intentionallyExcluded.map(value => [sourceOf(value.trim()), value.trim()]));
-  const matchedExclusions = new Set();
+  const matchedExclusions = new Set(crawlScope?.exclusionDestinations?.keys());
+  const excludedFinals = new Set(crawlScope?.exclusionDestinations?.values());
   const root = !crawlScope && sitemap !== undefined ? webUrl(sitemap) : null;
   const selected = new Map();
   const report = { ruleset: RULESET, pages: [], limit, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
@@ -227,8 +228,8 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
         if (!file.isFile() || file.size > PAGE_BYTES) throw new Error((currentLocale() === "en" ? `Local HTML must be a regular file of at most ${PAGE_BYTES} bytes.` : `로컬 HTML은 ${PAGE_BYTES}바이트 이하의 일반 파일이어야 합니다.`));
       }
       const network = { allowedOrigin: crawlScope?.origin ?? allowedOrigin, allowRequest: crawlScope?.allowRequest, maxBytes: PAGE_BYTES, signal: AbortSignal.timeout(TIMEOUT_MS) };
-      const expectExcluded = excluded.has(source);
-      if (expectExcluded) matchedExclusions.add(source);
+      const expectExcluded = excluded.has(source) || excludedFinals.has(crawlScope?.seedPage?.finalUrl);
+      if (excluded.has(source)) matchedExclusions.add(source);
       const page = await run(source, { expectIndexable: expectIndexable && !expectExcluded, expectExcluded, network, llmsByOrigin, fetchedPage: crawlScope?.seedPage, deferHreflang: true });
       return { ...page, target };
     } catch (error) {

@@ -113,6 +113,8 @@ Set `--min-score 80` to require at least 80/100 on the three shared CI rules. Mi
 
 Use `--ci --fail-on warning --ci-format github-annotations` to apply severity and score together. The deployment policy defaults to a score of 80 and failure on errors. Select `text` or `json` for other output. Run `--init-ci` to create `.github/workflows/search-visibility.yml` without replacing an existing file. Set the repository variable `SEARCH_VISIBILITY_URL` to the URL the runner should audit.
 
+With `--crawl`, the CI rules and score include each successfully inspected HTML page once, using its final URL. When auditing a local directory, the CLI skips its own generated HTML reports on subsequent runs.
+
 ## Export reports and collect additional evidence
 
 ```bash
@@ -129,6 +131,8 @@ npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
 - **Crawler logs.** Analyze `nginx`, `clf`, `cloudflare-json` or `vercel` format. To compare observed 403 responses with a robots.txt snapshot, pass `--robots-file robots.txt --robots-url https://example.org/robots.txt` together. User-agent strings indicate claimed bot identities. The web and extension import pages analyze local files in the browser.
 
 The local MCP server offers `render_report`, `compare_report_history`, `generate_geo_assets`, `probe_ai_answers` and `analyze_crawler_logs`. Probe collection uses the local process and defaults to a dry run in MCP.
+
+Cancelling a live `probe_ai_answers` request stops the remaining prompts and retries. The provider may already have received the current request.
 
 The `--html` shortcut writes `report.html` or `comparison.html`. Choose `--output` to name the file. A zero-argument `--generate` accepts `--format llms|jsonld|all` and defaults to `./search-visibility-patches`. Local HTML and Markdown can supply titles, descriptions and supported structured data. Confirmed crawler policy changes produce a review diff in `robots-ai-patch.txt`. Use `--out` with generation or log analysis to save a standard report for the import page.
 

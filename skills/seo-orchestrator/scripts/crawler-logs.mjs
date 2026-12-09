@@ -1,7 +1,7 @@
 import { CRAWLERS, evaluateRobots, readRobots } from "./robots.mjs";
 import { renderAuditHelp } from "./audit-help.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
-import { html, number } from "./report-html.mjs";
+import { REPORT_PREAMBLE, html, number } from "./report-html.mjs";
 
 export const LOG_FORMATS = ["nginx", "clf", "cloudflare-json", "vercel"];
 export const MAX_LOG_FILES = 1000;
@@ -472,7 +472,7 @@ ${bottlenecks.exact ? "" : `<p>${t("경로별 건수는 하한입니다.", "Coun
 
 function renderLogHtml(report) {
   const title = t("크롤러 액세스 로그", "Crawler access logs");
-  return `<!doctype html>
+  return `${REPORT_PREAMBLE}
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>${title}</title><style>body{font:1rem/1.55 system-ui,sans-serif;margin:1rem;color:#192c29;background:#f5f8f6;overflow-wrap:anywhere}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { t, currentLocale, withLocale } from "./locale.mjs";
-import { CI_RULES, checkCiRules, scoreCiPages } from "./ci-gate.mjs";
+import { CI_RULES, checkCiRules, ciSiteFindings, scoreCiPages } from "./ci-gate.mjs";
 import { auditHelpMap, findingHelpKey } from "./audit-help.mjs";
 // seo-check: 단일 페이지의 검색·공유 마크업 점검 (Google, 네이버, Open Graph, X, JSON-LD).
 // 의존성 없음. Node 18+.
@@ -493,7 +493,9 @@ async function main() {
       const { crawlLimit, crawlSite, crawlLines } = await import("./internal-crawl.mjs");
       const maxPages = crawlLimit(values.crawl, values["max-pages"]);
       const target = positionals[0];
-      const scope = maxPages === undefined ? null : await crawlSite(target, maxPages);
+      const scope = maxPages === undefined ? null : await crawlSite(target, maxPages, {
+        expectIndexable: Boolean(values["expect-indexable"]), intentionallyExcluded: values["expect-excluded"] ? [target] : [],
+      });
       const report = scope && !scope.seedPage
         ? { target, checkedAt: new Date().toISOString(), results: [] }
         : await run(target, {
@@ -506,7 +508,8 @@ async function main() {
         ...(scope ? crawlLines(scope.report, { help: true }) : []),
       ].join("\n");
       console.log(values.json ? JSON.stringify(report, null, 2) : markdown());
-      if ((scope?.report.startStatus ?? 0) >= 400 || scope?.report.brokenLinks.length || report.results.some(finding => finding.level === "FAIL")) return 1;
+      const findings = ciSiteFindings({ pages: [report], crawl: scope?.report });
+      if ((scope?.report.startStatus ?? 0) >= 400 || scope?.report.brokenLinks.length || findings.some(finding => finding.level === "FAIL")) return 1;
       return scope && !scope.seedPage ? 2 : 0;
     } catch (error) {
       throw new Error(t("오류: ", "Error: ") + error.message, { cause: error });

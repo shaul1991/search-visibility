@@ -4,6 +4,7 @@ import { t } from "./locale.mjs";
 import { pageAccessIssue } from "./page-access.mjs";
 
 export const CI_RULES = ["noindex", "missing-canonical", "blocked-ai-bots"];
+export const CRAWL_SCORE_RULESET = "ci-crawl-rules-v2";
 export const CI_SEVERITIES = ["error", "warning"];
 const searchBots = new Set(CRAWLERS.filter(({ role }) => role === "ai-search").map(({ agent }) => agent));
 
@@ -41,7 +42,7 @@ export function scoreCiPages(pages, { incomplete = false } = {}) {
 
 const check = (status, reason, values = []) => ({ status, reason, values });
 
-function checkNoindex(indexing) {
+export function checkNoindex(indexing) {
   if (!indexing) return check("unverified", "indexing-evidence-missing");
   if (indexing.intent === "exclude") return check("skipped", "intentionally-excluded");
   if (indexing.intent !== "index") return check("unverified", "indexing-intent-unspecified");
@@ -114,14 +115,32 @@ function siteCoverage(site) {
   };
 }
 
+// Full audits retain their evidence when a redirect or the crawl visits the same final URL.
+export function siteCiPages(site) {
+  const audited = site.pages.map(page => ({ ...page, target: page.finalUrl ?? page.target }));
+  if (!site.crawl) return audited;
+  const byTarget = new Map(audited.map(page => [page.target, page]));
+  for (const { url, checks } of site.crawl.readiness ?? []) {
+    if (!byTarget.has(url)) byTarget.set(url, { target: url, ciRules: checks, ciScope: "crawl-readiness" });
+  }
+  return [...byTarget.values()];
+}
+
+function siteScore(site, pages, { incomplete, auditError }) {
+  const score = scoreCiPages(pages, { incomplete: incomplete || auditError });
+  if (site.crawl) score.ruleset = CRAWL_SCORE_RULESET;
+  return score;
+}
+
 export function scoreCiSite(site) {
-  const { incomplete, auditError } = siteCoverage(site);
-  return scoreCiPages(site.pages, { incomplete: incomplete || auditError });
+  return siteScore(site, siteCiPages(site), siteCoverage(site));
 }
 
 export function evaluateSiteCiGate(rules, site, minScore) {
-  return evaluateCiGate(rules, site.pages.map(page => ({ ...page, target: page.finalUrl ?? page.target })), {
-    ...siteCoverage(site), minScore, score: minScore === undefined ? undefined : scoreCiSite(site),
+  const pages = siteCiPages(site);
+  const coverage = siteCoverage(site);
+  return evaluateCiGate(rules, pages, {
+    ...coverage, minScore, score: minScore === undefined ? undefined : siteScore(site, pages, coverage),
   });
 }
 
@@ -137,6 +156,20 @@ export function ciPageFindings(page) {
   return (page.results ?? page.items ?? []).map(({ level, item, label, detail, checkId }) => ({
     target, level, item: item ?? label, detail, ...(checkId && { checkId }),
   }));
+}
+
+// A rule gate fails any selected violation. Severity gates keep the checklist levels:
+// missing canonical and AI crawler blocks can be warnings even when the selected rule fails.
+export function ciSiteFindings(site) {
+  return siteCiPages(site).flatMap(page => {
+    if (page.ciScope !== "crawl-readiness") return ciPageFindings(page);
+    return CI_RULES.filter(rule => page.ciRules[rule]?.status === "fail").map(rule => {
+      const { reason, values } = page.ciRules[rule];
+      const fail = rule === "noindex" || (rule === "blocked-ai-bots" &&
+        CRAWLERS.some(bot => bot.level === "FAIL" && values.includes(bot.agent)));
+      return { target: page.target, item: rule, checkId: rule, detail: [reason, ...values].join(" · "), level: fail ? "FAIL" : "WARN" };
+    });
+  });
 }
 
 export function ciGateSarif(gate) {

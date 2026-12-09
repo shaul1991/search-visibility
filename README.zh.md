@@ -84,6 +84,8 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 `--ci --fail-on warning --ci-format github-annotations` 同时检查严重级别和分数。部署策略默认阈值为 80，遇到错误即失败。也可选择 `text` 或 `json` 输出。`--init-ci` 创建 `.github/workflows/search-visibility.yml`，保留已有文件。在仓库变量 `SEARCH_VISIBILITY_URL` 中设置要审核的 URL。
 
+使用 `--crawl` 时，CI 规则和评分按最终 URL 统计，每个成功检查的 HTML 页面只计入一次。再次检查本地目录时，CLI 会跳过先前生成的 HTML 报告。
+
 ## 导出报告与采集更多数据
 
 ```bash
@@ -100,6 +102,8 @@ npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --lang en
 - **爬虫日志。** 支持 `nginx`、`clf`、`cloudflare-json` 和 `vercel` 格式。用 `--robots-file robots.txt --robots-url https://example.org/robots.txt` 将 HTTP 403 与 robots.txt 快照对照。分类依据请求 User-Agent 自报的机器人身份。网页和扩展也可在浏览器中处理本地日志。
 
 本地 MCP 服务器提供 `render_report`、`compare_report_history`、`generate_geo_assets`、`probe_ai_answers` 和 `analyze_crawler_logs`。MCP 的 AI 提问采集默认为试运行。
+
+取消正在执行的 `probe_ai_answers` 请求后，工具会停止后续提问和重试。当前请求可能已经送达服务提供方。
 
 `--html` 生成 `report.html` 或 `comparison.html`，也可用 `--output` 指定文件名。不带目标参数的 `--generate` 接受 `--format llms|jsonld|all`，默认写入 `./search-visibility-patches`。本地 HTML 和 Markdown 可以提供标题、描述及受支持的结构化数据。`robots-ai-patch.txt` 显示待审核的爬虫策略差异。生成文件或分析日志时可用 `--out` 保存可导入的标准报告。
 

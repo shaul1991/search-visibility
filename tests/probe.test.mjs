@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 import { planImport, readFileEntry, runImport } from "../extension/import-app.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { collectProbe } from "../skills/seo-orchestrator/scripts/probe.mjs";
@@ -275,4 +276,26 @@ test("loopback HTTP fixtures parse four provider schemas and retry one rate-limi
   assert.deepEqual(delays, [500]);
   assert.deepEqual(result.execution, { requests: 5, retries: 1, rateLimited: 1 });
   assert.equal(result.config.observations.filter(entry => entry.answer?.length).length, 4);
+});
+
+test("cancelling rate-limit backoff prevents retries and subsequent prompts", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  let enteredBackoff;
+  const waiting = new Promise(resolve => { enteredBackoff = resolve; });
+  const result = collectProbe({ ...config, prompts: ["First", "Second"], repeats: 1 }, {
+    env: { OPENAI_API_KEY: env.OPENAI_API_KEY }, signal: controller.signal,
+    fetchImpl: async () => {
+      calls++;
+      return new Response(null, { status: 429 });
+    },
+    sleep: async (delay, value, options) => {
+      enteredBackoff();
+      await wait(delay, value, options);
+    },
+  });
+  await waiting;
+  controller.abort();
+  await assert.rejects(result, { name: "AbortError" });
+  assert.equal(calls, 1);
 });
