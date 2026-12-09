@@ -74,6 +74,8 @@ export function findingHelpKey(finding) {
     if (finding.channel === "Google") return "google-site-verification";
     if (finding.channel === "Naver" || finding.channel === "네이버") return "naver-site-verification";
     if (finding.channel === "Bing") return "msvalidate.01";
+    if (finding.channel === "Baidu") return "baidu-site-verification";
+    if (finding.channel === "Yandex") return "yandex-verification";
   }
   if (Object.hasOwn(FINDING_HELP_ALIASES, label)) return FINDING_HELP_ALIASES[label];
   if (Object.hasOwn(AUDIT_CHECK_HELP, label)) return label;

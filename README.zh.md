@@ -44,8 +44,8 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | `llms.txt` 检测 | 检查两个可选文件，即 Markdown 索引 `/llms.txt` 和完整文档合集 `/llms-full.txt`（含 `s`）。直接返回 HTTP 404 或 410 时标记为 INFO，HTTP 200 返回 HTML 时标记为 FAIL，HTTP 403 表示文件是否存在尚未确认。Google 搜索及其 AI 功能均不使用这些文件。 [索引提案](https://llmstxt.org/) · [文档合集约定](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn#mythbusting) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
 | CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则 |
-| AI 爬虫 robots.txt 检查 | 适用于 `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User` 和 `KimiBot` 等的规则 |
-| 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn 爬虫规则及 HTTPS `og:image` 校验 |
+| 搜索与 AI 爬虫 robots.txt 检查 | 涵盖主流及区域搜索引擎（`Googlebot`、`Bingbot`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`Yeti`）与 AI 爬虫（`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Kimi-SearchBot`、`GPTBot`）规则，及 `baidu-site-verification`、`yandex-verification` 等站长验证标签 |
+| 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、Hatena (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |

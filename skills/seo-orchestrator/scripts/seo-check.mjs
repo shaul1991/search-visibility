@@ -155,6 +155,8 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = []
   else if (p.meta["naver-site-verification"]) add("INFO", t("네이버", "Naver"), t("소유 확인", "Ownership verification"), t("meta 있음", "Verification meta tag found"), "naver-search");
   if (p.meta["google-site-verification"]) add("INFO", "Google", t("소유 확인", "Ownership verification"), t("google-site-verification meta 있음", "google-site-verification meta found"), "google-search");
   if (p.meta["msvalidate.01"]) add("INFO", "Bing", t("소유 확인", "Ownership verification"), t("msvalidate.01 meta 있음", "msvalidate.01 meta found"), "other-search-engines");
+  if (p.meta["baidu-site-verification"]) add("INFO", "Baidu", t("소유 확인", "Ownership verification"), t("baidu-site-verification meta 있음", "baidu-site-verification meta found"), "other-search-engines");
+  if (p.meta["yandex-verification"]) add("INFO", "Yandex", t("소유 확인", "Ownership verification"), t("yandex-verification meta 있음", "yandex-verification meta found"), "other-search-engines");
   if (p.meta["theme-color"]) add("INFO", t("브라우저", "Browser"), "theme-color", p.meta["theme-color"], "browser-compat");
   if (p.meta["apple-mobile-web-app-title"]) add("INFO", "Apple", "apple-mobile-web-app-title", p.meta["apple-mobile-web-app-title"], "browser-compat");
   // 본문·링크

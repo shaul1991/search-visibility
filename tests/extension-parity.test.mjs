@@ -519,7 +519,7 @@ test("the popup lists every crawler toggle in a scrolling list and keeps the pos
   assert.equal(page.grid.scrollTop, 180);
   assert.equal(page.focused, page.inputs.at(-1));
   assert.equal(page.inputs.at(-1).checked, false);
-  assert.match(app.innerHTML, /User-agent: LinkedInBot\nDisallow: \//);
+  assert.match(app.innerHTML, new RegExp(`User-agent: ${CRAWLERS.at(-1).agent}\\nDisallow: /`));
 });
 
 test("the popup banner uses the shared index titles", async () => {

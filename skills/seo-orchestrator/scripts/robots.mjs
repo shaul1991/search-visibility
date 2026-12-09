@@ -6,12 +6,22 @@ import { pageAccessIssue } from "./page-access.mjs";
 // 모든 채널이 점검하는 크롤러. level은 차단했을 때의 지적 수준이며 INFO는 문제로 세지 않는다.
 const crawler = (agent, role, level, skill, ko, en, note = "", labels) => ({ agent, role, level, skill, ko, en, note, ...(labels && { labels }) });
 export const CRAWLERS = [
-  crawler("Googlebot", "search", "FAIL", "google-search", "Google 검색", "Google Search", "Brave Search·Applebot도 Googlebot 규칙에 영향받음"),
+  crawler("Googlebot", "search", "FAIL", "google-search", "Google 검색", "Google Search", "Brave Search·Applebot·Yahoo! JAPAN 웹 검색도 Googlebot 규칙에 영향받음"),
   crawler("Yeti", "search", "FAIL", "naver-search", "네이버 검색", "Naver Search"),
   crawler("Daum", "search", "FAIL", "daum-search", "다음 검색", "Daum Search"),
   crawler("Bingbot", "search", "FAIL", "other-search-engines", "Bing 검색", "Bing Search", "DuckDuckGo 일반 결과도 대부분 Bing 기반"),
   crawler("Applebot", "search", "WARN", "other-search-engines", "Apple 검색", "Apple Search", "Safari·Spotlight·Siri"),
   crawler("DuckDuckBot", "search", "WARN", "other-search-engines", "DuckDuckGo 검색", "DuckDuckGo Search"),
+  crawler("Baiduspider", "search", "WARN", "other-search-engines", "바이두 검색", "Baidu Search", "중국 바이두 검색(Baiduspider)",
+    { ja: "Baidu 検索", es: "Búsqueda de Baidu", zh: "百度搜索" }),
+  crawler("360Spider", "search", "WARN", "other-search-engines", "360 검색", "360 Search", "중국 360 검색(360Spider)",
+    { ja: "360 検索", es: "Búsqueda 360", zh: "360 搜索" }),
+  crawler("YisouSpider", "search", "WARN", "other-search-engines", "선마 검색", "Shenma Search", "중국 선마 모바일 검색(YisouSpider)",
+    { ja: "Shenma 検索", es: "Búsqueda de Shenma", zh: "神马搜索" }),
+  crawler("YandexBot", "search", "WARN", "other-search-engines", "Yandex 검색", "Yandex Search", "Yandex 검색(동유럽·CIS)",
+    { ja: "Yandex 検索", es: "Búsqueda de Yandex", zh: "Yandex 搜索" }),
+  crawler("Qwantbot", "search", "WARN", "other-search-engines", "Qwant 검색", "Qwant Search", "유럽 Qwant 프라이버시 검색",
+    { ja: "Qwant 検索", es: "Búsqueda de Qwant", zh: "Qwant 搜索" }),
   crawler("OAI-SearchBot", "ai-search", "WARN", "ai-crawlers", "ChatGPT 검색", "ChatGPT Search", "ChatGPT 검색 답변에서 빠짐"),
   crawler("ChatGPT-User", "ai-user", "WARN", "ai-crawlers", "ChatGPT 사용자 요청", "ChatGPT User Requests", "ChatGPT 사용자 요청 열람 불가"),
   crawler("Claude-SearchBot", "ai-search", "WARN", "ai-crawlers", "Claude 검색", "Claude Search", "Claude 검색 품질용 색인에서 빠짐"),
@@ -36,10 +46,18 @@ export const CRAWLERS = [
   crawler("__usage_ai-training", "ai-training", "INFO", "ai-crawlers", "Microsoft AI 학습", "Microsoft AI Training", "Microsoft AI 학습 제외(2027-02-01부터 반영)"),
   crawler("TelegramBot", "social", "WARN", "social-preview", "텔레그램 미리보기", "Telegram Preview", "Telegram 링크 미리보기"),
   crawler("Discordbot", "social", "WARN", "social-preview", "디스코드 임베드", "Discord Embed", "Discord 임베드 미리보기"),
-  crawler("facebookexternalhit", "social", "FAIL", "social-preview", "Threads · Meta 공유", "Threads / Meta Share", "Meta 링크 미리보기"),
+  crawler("facebookexternalhit", "social", "FAIL", "social-preview", "Threads · Meta 공유", "Threads / Meta Share", "Meta 링크 미리보기(카카오톡 kakaotalk-scrap도 facebookexternalhit/1.1 기반)"),
   crawler("Twitterbot", "social", "FAIL", "social-preview", "X (Twitter) 카드", "X / Twitter Card", "X 카드"),
   crawler("Slackbot-LinkExpanding", "social", "WARN", "social-preview", "Slack 링크 미리보기", "Slack Unfurl", "Slack 링크 미리보기"),
   crawler("LinkedInBot", "social", "WARN", "social-preview", "LinkedIn 공유", "LinkedIn Share", "LinkedIn 공유 미리보기"),
+  crawler("Linespider", "social", "WARN", "social-preview", "LINE 미리보기", "LINE Preview", "LINE 링크 미리보기·검색(일본·대만·태국)",
+    { ja: "LINE プレビュー", es: "Vista previa de LINE", zh: "LINE 链接预览" }),
+  crawler("HatenaBookmark", "social", "WARN", "social-preview", "Hatena Bookmark", "Hatena Bookmark", "일본 Hatena Bookmark·블로그 카드 미리보기",
+    { ja: "はてなブックマーク", es: "Hatena Bookmark", zh: "Hatena 书签" }),
+  crawler("WhatsApp", "social", "WARN", "social-preview", "WhatsApp 미리보기", "WhatsApp Preview", "WhatsApp 링크 미리보기",
+    { ja: "WhatsApp プレビュー", es: "Vista previa de WhatsApp", zh: "WhatsApp 链接预览" }),
+  crawler("Bluesky Cardyb", "social", "WARN", "social-preview", "Bluesky 카드", "Bluesky Card", "Bluesky 링크 카드 미리보기",
+    { ja: "Bluesky カード", es: "Tarjeta de Bluesky", zh: "Bluesky 链接卡片" }),
 ];
 
 export const CRAWLER_SCOPE_NOTES = {

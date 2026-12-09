@@ -265,6 +265,8 @@ function inspectPageMetadata(snapshot, isLocal, locale, push) {
     snapshot.meta?.["google-site-verification"] ? "Google" : null,
     snapshot.meta?.["naver-site-verification"] ? "Naver" : null,
     snapshot.meta?.["msvalidate.01"] ? "Bing" : null,
+    snapshot.meta?.["baidu-site-verification"] ? "Baidu" : null,
+    snapshot.meta?.["yandex-verification"] ? "Yandex" : null,
   ].filter(Boolean);
   push(
     "platform",

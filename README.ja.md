@@ -44,8 +44,8 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | `llms.txt` 監査 | 任意の Markdown インデックス `/llms.txt` と、ドキュメントをまとめた任意の `/llms-full.txt`（`s` を含む）を確認します。直接の HTTP 404・410 は INFO、HTTP 200 で HTML を返す場合は FAIL、HTTP 403 ではファイルの有無は未確認です。Google 検索は AI 機能を含め、これらのファイルを使用しません。 [インデックスの提案](https://llmstxt.org/) · [ドキュメントの一括公開](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja#mythbusting) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
 | CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認 |
-| AIクローラーのrobots.txtチェック | `OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot`、`Kimi-User`、`KimiBot` などに適用される規則 |
-| SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedInのクローラー許可とHTTPS `og:image`検証 |
+| 検索・AIクローラーのrobots.txtチェック | `Googlebot`（Yahoo! JAPAN含む）、`Bingbot`、`Yeti`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot` などの規則と `baidu-site-verification`・`yandex-verification` を含む所有確認メタ |
+| SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、はてなブックマーク (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) のクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |

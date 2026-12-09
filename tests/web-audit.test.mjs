@@ -74,6 +74,42 @@ test("runWebAudit scores HTML, robots.txt AI crawlers, llms.txt, social tags, an
   assert.equal(platformItems.find((i) => i.label === "viewport")?.level, "PASS");
   assert.equal(platformItems.find((i) => i.label === "apple-touch-icon")?.level, "PASS");
   assert.match(platformItems.find((i) => i.detail.includes("Google"))?.detail || "", /Google/);
+
+  // Verify regional search & messenger crawlers are evaluated in the matrix
+  for (const agent of ["Baiduspider", "360Spider", "YisouSpider", "YandexBot", "Qwantbot", "Linespider", "HatenaBookmark", "WhatsApp", "Bluesky Cardyb"]) {
+    const bot = report.crawlerMatrix.find((b) => b.agent === agent);
+    assert.ok(bot, `missing regional crawler in matrix: ${agent}`);
+    assert.equal(bot.allowed, true);
+  }
+});
+
+test("regional crawlers and Baidu/Yandex verification tags match across web and extension", async () => {
+  const html = `<!doctype html><html><head>
+    <meta name="baidu-site-verification" content="code-baidu">
+    <meta name="yandex-verification" content="code-yandex">
+    <title>Regional Test</title>
+  </head><body><p>Hello</p></body></html>`;
+  const robots = [
+    "User-agent: Baiduspider", "Disallow: /",
+    "User-agent: Linespider", "Disallow: /",
+    "User-agent: Bluesky Cardyb", "Disallow: /",
+    "User-agent: *", "Allow: /",
+  ].join("\n");
+  const { evaluatePageSnapshot } = await import("../extension/evaluator.mjs");
+  const ext = evaluatePageSnapshot({
+    url: "https://example.org/",
+    meta: { "baidu-site-verification": "code-baidu", "yandex-verification": "code-yandex" },
+    title: "Regional Test",
+    robots: { status: 200, body: robots, contentType: "text/plain" },
+  }, "en");
+  const verItem = ext.items.find((i) => i.label === "Site Verification Meta");
+  assert.match(verItem?.detail || "", /Baidu/);
+  assert.match(verItem?.detail || "", /Yandex/);
+  assert.equal(ext.crawlerMatrix.find((b) => b.agent === "Baiduspider")?.allowed, false);
+  assert.equal(ext.crawlerMatrix.find((b) => b.agent === "Linespider")?.allowed, false);
+  assert.equal(ext.crawlerMatrix.find((b) => b.agent === "Bluesky Cardyb")?.allowed, false);
+  assert.equal(ext.crawlerMatrix.find((b) => b.agent === "WhatsApp")?.allowed, true);
+  assert.equal(ext.crawlerMatrix.find((b) => b.agent === "YandexBot")?.allowed, true);
 });
 
 test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", async () => {

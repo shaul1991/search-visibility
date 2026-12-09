@@ -568,6 +568,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       page.meta["google-site-verification"] ? "Google" : null,
       page.meta["naver-site-verification"] ? "Naver" : null,
       page.meta["msvalidate.01"] ? "Bing" : null,
+      page.meta["baidu-site-verification"] ? "Baidu" : null,
+      page.meta["yandex-verification"] ? "Yandex" : null,
     ].filter(Boolean);
     pushTag(
       "platform",
