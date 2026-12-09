@@ -194,9 +194,13 @@ function renderHtml(origin) {
     .channel-pill svg { flex-shrink: 0; opacity: .82; }
     .footer-meta { margin: 0; font-size: 12px; color: var(--muted); }
     .ver-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.24); color: #e8f5ee; font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    .skip-link { position: absolute; left: -9999px; top: 0; z-index: 1000; background: #fff; color: #0f3d28; padding: 10px 14px; font-weight: 700; border-radius: 0 0 8px 0; text-decoration: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
+    .skip-link:focus { left: 12px; top: 8px; outline: 3px solid #16a34a; outline-offset: 2px; }
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <header>
     <div class="wrap">
       <div class="top-bar">
@@ -222,7 +226,8 @@ function renderHtml(origin) {
       <h1 id="hero-title">Search & AI Visibility Live Checklist</h1>
       <p class="subtitle" id="hero-sub">Enter any public URL to audit Google, ChatGPT, and Perplexity readiness in 10 seconds.</p>
       <form class="search-form" id="audit-form">
-        <input id="url-input" type="text" placeholder="https://example.com" autocomplete="url" required />
+        <label class="sr-only" for="url-input">Website URL to audit</label>
+        <input id="url-input" type="text" placeholder="https://example.com" autocomplete="url" aria-label="Website URL to audit" required />
         <button type="submit" id="submit-btn">Run Audit</button>
       </form>
       <label class="intent"><input type="checkbox" id="exclude-intent" /> <span id="exclude-label">This page should stay out of search results</span></label>
@@ -235,7 +240,7 @@ function renderHtml(origin) {
     </div>
   </header>
 
-  <main class="wrap">
+  <main id="main-content" class="wrap">
     <div id="error-box" class="error-box hidden"></div>
     <div id="loading-box" class="card loading-box hidden"></div>
     <div id="results" class="hidden"></div>
