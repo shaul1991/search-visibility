@@ -308,6 +308,12 @@ function renderHtml(origin) {
           </a>
         </li>
         <li>
+          <a class="channel-pill" href="https://shaul1991.github.io/a11y-advisor/" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M5.3 8.2l1.8 1.9 3.6-4.1"/></svg>
+            <span>a11y-advisor (A11y OSS)</span>
+          </a>
+        </li>
+        <li>
           <a class="channel-pill" href="https://x.com/shaul1991" target="_blank" rel="noopener noreferrer">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M12.6 1h2.3L9.8 6.8 15.8 15h-4.7L7.4 10.2 3.2 15H.9l5.4-6.2L.6 1h4.8l3.3 4.4L12.6 1zm-.8 12.6h1.3L4.6 2.3H3.2l8.6 11.3z"/></svg>
             <span>X</span>
