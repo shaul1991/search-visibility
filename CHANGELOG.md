@@ -1,5 +1,12 @@
 # 변경 이력
 
+## 1.7.1 (2026-12-09)
+
+- 크롤링 CI가 하위 HTML 페이지의 색인 차단, canonical 누락, AI 크롤러 차단을 규칙 판정과 점수에 반영합니다. 같은 최종 URL은 한 번만 집계하고, 리디렉션 중간 주소에 지정한 색인 예외도 적용합니다.
+- 로컬 디렉터리를 반복 점검할 때 이전에 생성한 HTML 보고서를 건너뜁니다. 같은 디렉터리의 원본 HTML은 계속 점검합니다.
+- MCP에서 유료 AI 요청을 취소하면 실행 중인 공급자 호출과 재시도 대기를 중단하고, 대기 중인 요청과 남은 질문의 호출을 막습니다.
+- GitHub Release에 Chrome 확장 ZIP을 첨부합니다. 웹 체크리스트의 다운로드 링크에서 받을 수 있습니다.
+
 ## 1.7.0 (2026-12-09)
 
 - 네 채널(CLI·MCP·웹·Chrome 확장)과 5개 언어에 국가·지역별 검색엔진 5종(`Baiduspider`, `360Spider`, `YisouSpider`, `YandexBot`, `Qwantbot`)과 메신저·SNS 미리보기 4종(`Linespider`, `HatenaBookmark`, `WhatsApp`, `Bluesky Cardyb`)을 추가했습니다(차단 시 WARN).
