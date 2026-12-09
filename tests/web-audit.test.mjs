@@ -88,6 +88,8 @@ test("worker serves UI, robots.txt, llms.txt, and rejects SSRF on /api/audit", a
   assert.match(homeHtml, /class="site-footer"/);
   for (const url of [
     "https://github.com/shaul1991/search-visibility",
+    "https://github.com/shaul1991/search-visibility/discussions",
+    "https://discord.gg/kqWReH2dcR",
     "https://www.npmjs.com/package/search-visibility",
     "https://glama.ai/mcp/servers/shaul1991/search-visibility",
     "https://x.com/shaul1991",

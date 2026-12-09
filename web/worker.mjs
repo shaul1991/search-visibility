@@ -275,6 +275,18 @@ function renderHtml(origin) {
           </a>
         </li>
         <li>
+          <a class="channel-pill" href="https://github.com/shaul1991/search-visibility/discussions" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2.5 3.5h8.5a1.5 1.5 0 011.5 1.5v5a1.5 1.5 0 01-1.5 1.5H6l-3 2v-2h-.5A1.5 1.5 0 011 10V5a1.5 1.5 0 011.5-1.5z"/><path d="M12.5 6.5h1A1.5 1.5 0 0115 8v4a1.5 1.5 0 01-1.5 1.5H13v1.5l-2-1.5H8.5"/></svg>
+            <span>Discussions</span>
+          </a>
+        </li>
+        <li>
+          <a class="channel-pill" href="https://discord.gg/kqWReH2dcR" target="_blank" rel="noopener noreferrer">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M13.5 3.2A13 13 0 0010.3 2.2c-.1.2-.3.6-.4.8a12 12 0 00-3.8 0c-.1-.2-.3-.6-.4-.8A13 13 0 002.5 3.2C.5 6.2 0 9.1.2 12c1.3 1 2.6 1.6 3.9 2 .3-.4.6-.9.8-1.4-.4-.2-.9-.4-1.3-.6.1-.1.2-.2.3-.2 2.5 1.2 5.3 1.2 7.8 0 .1.1.2.2.3.2-.4.2-.9.4-1.3.6.2.5.5 1 .8 1.4 1.3-.4 2.6-1 3.9-2 .3-3.3-.5-6.2-2.2-8.8zM5.4 10.2c-.8 0-1.4-.7-1.4-1.6S4.6 7 5.4 7s1.4.7 1.4 1.6-.6 1.6-1.4 1.6zm5.2 0c-.8 0-1.4-.7-1.4-1.6S9.8 7 10.6 7s1.4.7 1.4 1.6-.6 1.6-1.4 1.6z"/></svg>
+            <span>Discord</span>
+          </a>
+        </li>
+        <li>
           <a class="channel-pill" href="https://www.npmjs.com/package/search-visibility" target="_blank" rel="noopener noreferrer">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 0v16h16V0H0zm13 13h-2V5H8v8H3V3h10v10z"/></svg>
             <span>npm</span>
