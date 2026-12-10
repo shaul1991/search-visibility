@@ -1,0 +1,408 @@
+export const EXPORT_COPY = {
+  en: {
+    copyMd: "Copy Markdown",
+    copiedMd: "Markdown copied!",
+    downloadHtml: "Export HTML",
+    saveSnapshot: "Save Snapshot",
+    savedSnapshot: "Snapshot saved",
+    clearSnapshot: "Clear baseline",
+    diffTitle: "Changes since last saved audit",
+    scoreDelta: "Score",
+    resolved: "Resolved",
+    regressed: "New issues",
+    unchanged: "Still open",
+    noChanges: "No score or issue changes since the saved baseline.",
+    baselineAt: "Baseline",
+    reportTitle: "Search Visibility Audit Report",
+    url: "URL",
+    score: "Score",
+    framework: "Framework",
+    summary: "Summary",
+    checklist: "Checklist",
+    crawlers: "Crawlers (robots.txt)",
+    level: "Level",
+    item: "Item",
+    detail: "Detail",
+    status: "Status",
+    allowed: "Allowed",
+    blocked: "Blocked",
+    unverified: "Unverified",
+    generatedAt: "Generated at",
+  },
+  ko: {
+    copyMd: "Markdown 복사",
+    copiedMd: "Markdown 복사됨!",
+    downloadHtml: "HTML 내보내기",
+    saveSnapshot: "스냅샷 저장",
+    savedSnapshot: "스냅샷 저장됨",
+    clearSnapshot: "기준 초기화",
+    diffTitle: "이전 저장 점검 대비 변화",
+    scoreDelta: "점수",
+    resolved: "해결됨",
+    regressed: "신규 문제",
+    unchanged: "미해결 유지",
+    noChanges: "저장된 기준점 대비 점수나 문제 변화가 없습니다.",
+    baselineAt: "기준 시각",
+    reportTitle: "Search Visibility 점검 리포트",
+    url: "URL",
+    score: "점수",
+    framework: "프레임워크",
+    summary: "요약",
+    checklist: "체크리스트",
+    crawlers: "크롤러 (robots.txt)",
+    level: "수준",
+    item: "항목",
+    detail: "상세",
+    status: "상태",
+    allowed: "허용",
+    blocked: "차단",
+    unverified: "미확인",
+    generatedAt: "생성 시각",
+  },
+  ja: {
+    copyMd: "Markdownをコピー",
+    copiedMd: "コピー完了!",
+    downloadHtml: "HTMLを出力",
+    saveSnapshot: "スナップショット保存",
+    savedSnapshot: "保存しました",
+    clearSnapshot: "基準をクリア",
+    diffTitle: "前回の保存診断からの変化",
+    scoreDelta: "スコア",
+    resolved: "解決",
+    regressed: "新規問題",
+    unchanged: "継続中",
+    noChanges: "保存済みの基準からスコア・問題の変化はありません。",
+    baselineAt: "基準日時",
+    reportTitle: "Search Visibility 診断レポート",
+    url: "URL",
+    score: "スコア",
+    framework: "フレームワーク",
+    summary: "サマリー",
+    checklist: "チェックリスト",
+    crawlers: "クローラー (robots.txt)",
+    level: "レベル",
+    item: "項目",
+    detail: "詳細",
+    status: "状態",
+    allowed: "許可",
+    blocked: "ブロック",
+    unverified: "未確認",
+    generatedAt: "生成日時",
+  },
+  es: {
+    copyMd: "Copiar Markdown",
+    copiedMd: "¡Markdown copiado!",
+    downloadHtml: "Exportar HTML",
+    saveSnapshot: "Guardar instantánea",
+    savedSnapshot: "Instantánea guardada",
+    clearSnapshot: "Borrar referencia",
+    diffTitle: "Cambios desde la última auditoría guardada",
+    scoreDelta: "Puntuación",
+    resolved: "Resueltos",
+    regressed: "Nuevos problemas",
+    unchanged: "Pendientes",
+    noChanges: "Sin cambios de puntuación ni de incidencias respecto a la referencia.",
+    baselineAt: "Referencia",
+    reportTitle: "Informe de auditoría de Search Visibility",
+    url: "URL",
+    score: "Puntuación",
+    framework: "Framework",
+    summary: "Resumen",
+    checklist: "Lista de verificación",
+    crawlers: "Rastreadores (robots.txt)",
+    level: "Nivel",
+    item: "Elemento",
+    detail: "Detalle",
+    status: "Estado",
+    allowed: "Permitido",
+    blocked: "Bloqueado",
+    unverified: "Sin verificar",
+    generatedAt: "Generado",
+  },
+  zh: {
+    copyMd: "复制 Markdown",
+    copiedMd: "已复制 Markdown!",
+    downloadHtml: "导出 HTML",
+    saveSnapshot: "保存快照",
+    savedSnapshot: "快照已保存",
+    clearSnapshot: "清除基准",
+    diffTitle: "相比上次保存检测的变化",
+    scoreDelta: "评分",
+    resolved: "已解决",
+    regressed: "新增问题",
+    unchanged: "仍待处理",
+    noChanges: "相比已保存的基准，评分和问题项无变化。",
+    baselineAt: "基准时间",
+    reportTitle: "Search Visibility 审计报告",
+    url: "URL",
+    score: "评分",
+    framework: "框架",
+    summary: "摘要",
+    checklist: "检查项",
+    crawlers: "爬虫 (robots.txt)",
+    level: "级别",
+    item: "项目",
+    detail: "详情",
+    status: "状态",
+    allowed: "允许",
+    blocked: "禁止",
+    unverified: "未确认",
+    generatedAt: "生成时间",
+  },
+};
+
+export function normalizeSnapshotKey(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    return `${u.origin}${u.pathname}${u.search}`;
+  } catch {
+    return String(rawUrl || "");
+  }
+}
+
+export function createSnapshotRecord(report, now = Date.now()) {
+  const url = report?.finalUrl || report?.url || "";
+  const blocks = Array.isArray(report?.indexing?.blocks) ? report.indexing.blocks : [];
+  let blockCursor = 0;
+  const blockedSearch = (report?.crawlerMatrix || [])
+    .filter((b) => b.allowed === false && ["search", "ai-search", "ai-user", "ai-grounding"].includes(b.role))
+    .map((b) => b.agent).sort().join(",");
+  const blockedSocial = (report?.crawlerMatrix || [])
+    .filter((b) => b.allowed === false && b.role === "social")
+    .map((b) => b.agent).sort().join(",");
+  const llmsByPath = new Map((Array.isArray(report?.llms) ? report.llms : []).map((l) => [l.path, l]));
+
+  return {
+    url,
+    key: normalizeSnapshotKey(url),
+    lang: report?.locale || report?.lang || null,
+    checkedAt: now,
+    score: typeof report?.score === "number" ? report.score : null,
+    counts: {
+      PASS: report?.counts?.PASS ?? 0,
+      WARN: report?.counts?.WARN ?? 0,
+      FAIL: report?.counts?.FAIL ?? 0,
+      INFO: report?.counts?.INFO ?? 0,
+    },
+    items: (report?.items || []).map((i) => {
+      let sig = "";
+      if ((i.label === "meta robots" || i.label === "X-Robots-Tag") && blockCursor < blocks.length) {
+        const b = blocks[blockCursor++];
+        sig = `${b.source || ""}:${b.scope || ""}:${b.directive || ""}`;
+      } else if (i.category === "crawlers" && i.checkId === "search-crawlers" && blockedSearch) {
+        sig = blockedSearch;
+      } else if (i.category === "social" && i.checkId === "social-crawlers" && blockedSocial) {
+        sig = blockedSocial;
+      } else if (i.category === "llms" && llmsByPath.has(i.label)) {
+        const l = llmsByPath.get(i.label);
+        sig = `${l.path}:${l.status || ""}:${l.reason || (l.present ? "present" : "")}`;
+      } else {
+        const urls = String(i.detail || "").match(/https?:\/\/[^\s,)"'<>]+/gi);
+        if (urls?.length) sig = urls.join("|");
+      }
+      return {
+        category: i.category || "",
+        level: i.level || "INFO",
+        label: i.label || "",
+        detail: i.detail || "",
+        ...(i.checkId && { checkId: i.checkId }),
+        ...(sig && { sig }),
+      };
+    }),
+  };
+}
+
+export function diffSnapshots(previous, current) {
+  if (!previous || !current) return null;
+  const crossLang = Boolean(previous.lang && current.lang && previous.lang !== current.lang);
+  const stableId = (i) => (i.checkId && i.checkId !== "general" && !/^JSON-LD #\d+$/.test(i.label || "") ? i.checkId : i.label || "");
+  const issueKey = (i) => (crossLang
+    ? `${i.category || ""}::${stableId(i)}::${i.level || ""}${i.sig ? `::${i.sig}` : ""}`
+    : `${i.category || ""}::${stableId(i)}::${i.level || ""}::${i.detail || ""}`);
+  const isIssue = (level) => level === "FAIL" || level === "WARN";
+
+  const prevBuckets = new Map();
+  for (const item of previous.items || []) {
+    if (!isIssue(item.level)) continue;
+    const k = issueKey(item);
+    if (!prevBuckets.has(k)) prevBuckets.set(k, []);
+    prevBuckets.get(k).push(item);
+  }
+  const currBuckets = new Map();
+  for (const item of current.items || []) {
+    if (!isIssue(item.level)) continue;
+    const k = issueKey(item);
+    if (!currBuckets.has(k)) currBuckets.set(k, []);
+    currBuckets.get(k).push(item);
+  }
+
+  const resolved = [];
+  const regressed = [];
+  const unchanged = [];
+
+  for (const [k, prevList] of prevBuckets) {
+    const currList = currBuckets.get(k) || [];
+    const matched = Math.min(prevList.length, currList.length);
+    for (let idx = 0; idx < matched; idx++) unchanged.push(currList[idx]);
+    for (let idx = matched; idx < prevList.length; idx++) resolved.push(prevList[idx]);
+  }
+  for (const [k, currList] of currBuckets) {
+    const prevList = prevBuckets.get(k) || [];
+    for (let idx = prevList.length; idx < currList.length; idx++) regressed.push(currList[idx]);
+  }
+
+  const scoreDelta = typeof previous.score === "number" && typeof current.score === "number"
+    ? current.score - previous.score
+    : null;
+
+  return {
+    previousCheckedAt: previous.checkedAt || null,
+    previousScore: previous.score ?? null,
+    currentScore: current.score ?? null,
+    scoreDelta,
+    resolved,
+    regressed,
+    unchangedCount: unchanged.length,
+    changed: Boolean((scoreDelta !== null && scoreDelta !== 0) || resolved.length || regressed.length),
+  };
+}
+
+export function renderSnapshotDiff(diff, lang, esc) {
+  if (!diff) return "";
+  const copy = EXPORT_COPY[lang] || EXPORT_COPY.en;
+  const deltaText = diff.scoreDelta === null
+    ? "—"
+    : diff.scoreDelta > 0
+      ? `+${diff.scoreDelta}`
+      : String(diff.scoreDelta);
+  const deltaTone = diff.scoreDelta > 0 ? "PASS" : diff.scoreDelta < 0 ? "FAIL" : "INFO";
+  const timeStr = diff.previousCheckedAt ? new Date(diff.previousCheckedAt).toLocaleString() : "";
+
+  const listItems = (items, prefix) => items.slice(0, 8).map((i) =>
+    `<li><span class="badge badge-${esc(i.level)}">${esc(prefix)} ${esc(i.level)}</span> <strong>${esc(i.label)}</strong></li>`).join("");
+
+  const details = diff.changed
+    ? `<ul class="diff-list">${listItems(diff.resolved, "✓")}${listItems(diff.regressed, "!")}</ul>`
+    : `<div class="scope-note">${esc(copy.noChanges)}</div>`;
+
+  return `<section class="card diff-card" id="snapshot-diff-section">
+    <div class="section-head">
+      <span>${esc(copy.diffTitle)}</span>
+      <button type="button" class="btn-outline" id="clear-snapshot-btn" style="padding:2px 8px;font-size:11px">${esc(copy.clearSnapshot)}</button>
+    </div>
+    ${timeStr ? `<div class="scope-note">${esc(copy.baselineAt)}: ${esc(timeStr)}</div>` : ""}
+    <div class="badges">
+      <span class="badge badge-${deltaTone}">${esc(copy.scoreDelta)} ${esc(deltaText)}</span>
+      <span class="badge badge-PASS">${esc(copy.resolved)} ${esc(diff.resolved.length)}</span>
+      <span class="badge badge-${diff.regressed.length ? "FAIL" : "INFO"}">${esc(copy.regressed)} ${esc(diff.regressed.length)}</span>
+      <span class="badge badge-INFO">${esc(copy.unchanged)} ${esc(diff.unchangedCount)}</span>
+    </div>
+    ${details}
+  </section>`;
+}
+
+export function buildMarkdownReport(report, lang = "en", now = new Date()) {
+  const copy = EXPORT_COPY[lang] || EXPORT_COPY.en;
+  const url = report.finalUrl || report.url || "";
+  const scoreText = report.score == null ? "—" : `${report.score}/100`;
+  const mdCell = (v) => String(v ?? "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  const lines = [
+    `# ${copy.reportTitle}`,
+    "",
+    `- **${copy.url}**: ${url}`,
+    `- **${copy.score}**: ${scoreText} (PASS ${report.counts?.PASS ?? 0} · WARN ${report.counts?.WARN ?? 0} · FAIL ${report.counts?.FAIL ?? 0} · INFO ${report.counts?.INFO ?? 0})`,
+  ];
+  if (report.framework?.name) {
+    lines.push(`- **${copy.framework}**: ${report.framework.name}`);
+  }
+  lines.push(`- **${copy.generatedAt}**: ${now.toISOString()}`, "", `## ${copy.checklist}`, "", `| ${copy.level} | ${copy.item} | ${copy.detail} |`, "| --- | --- | --- |");
+
+  const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
+  const sorted = [...(report.items || [])].sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+  for (const item of sorted) {
+    lines.push(`| ${mdCell(item.level)} | ${mdCell(item.label)} | ${mdCell(item.detail)} |`);
+  }
+
+  const bots = [...(report.crawlerMatrix || []), ...(report.crawlerUnverified || [])];
+  if (bots.length) {
+    lines.push("", `## ${copy.crawlers}`, "", `| Bot | ${copy.status} |`, "| --- | --- |");
+    for (const b of bots) {
+      const status = typeof b.allowed !== "boolean" ? copy.unverified : (b.allowed ? copy.allowed : copy.blocked);
+      lines.push(`| ${mdCell(b.agent)} | ${mdCell(status)} |`);
+    }
+  }
+  return lines.join("\n");
+}
+
+export function buildStandaloneHtmlReport(report, lang = "en", now = new Date()) {
+  const copy = EXPORT_COPY[lang] || EXPORT_COPY.en;
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const url = report.finalUrl || report.url || "";
+  const scoreText = report.score == null ? "—" : `${report.score} / 100`;
+  const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
+  const sorted = [...(report.items || [])].sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+
+  const rows = sorted.map((i) =>
+    `<tr><td><span class="b b-${esc(i.level)}">${esc(i.level)}</span></td><td><strong>${esc(i.label)}</strong></td><td>${esc(i.detail)}</td></tr>`).join("");
+  const bots = [...(report.crawlerMatrix || []), ...(report.crawlerUnverified || [])];
+  const botRows = bots.map((b) => {
+    const status = typeof b.allowed !== "boolean" ? copy.unverified : (b.allowed ? copy.allowed : copy.blocked);
+    const tone = typeof b.allowed !== "boolean" ? "INFO" : (b.allowed ? "PASS" : "WARN");
+    return `<tr><td>${esc(b.agent)}</td><td><span class="b b-${tone}">${esc(status)}</span></td></tr>`;
+  }).join("");
+
+  return `<!doctype html>
+<html lang="${esc(lang)}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${esc(copy.reportTitle)} — ${esc(url)}</title>
+  <style>
+    body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Segoe UI",sans-serif;background:#f6f6f2;color:#17231e;margin:0;padding:24px;line-height:1.5}
+    .wrap{max-width:920px;margin:0 auto}
+    .card{background:#fff;border:1px solid #e2e5df;border-radius:12px;padding:18px;margin-bottom:16px}
+    h1{margin:0 0 8px;font-size:22px;color:#1b3a2d}
+    h2{margin:0 0 12px;font-size:16px;color:#1b3a2d}
+    .meta{font-size:13px;color:#56635c;word-break:break-all}
+    .score{font-size:32px;font-weight:800;margin:8px 0}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    th,td{text-align:left;padding:8px 10px;border-top:1px solid #e2e5df;vertical-align:top;word-break:break-word}
+    th{background:#f6f6f2;font-weight:700}
+    .b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+    .b-PASS{background:#e7f5ee;color:#14532d}.b-WARN{background:#fef3c7;color:#92400e}.b-FAIL{background:#fee2e2;color:#991b1b}.b-INFO{background:#e5eef5;color:#1e3a5f}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="card">
+      <h1>${esc(copy.reportTitle)}</h1>
+      <div class="meta">${esc(copy.url)}: ${esc(url)}</div>
+      ${report.framework?.name ? `<div class="meta">${esc(copy.framework)}: ${esc(report.framework.name)}</div>` : ""}
+      <div class="meta">${esc(copy.generatedAt)}: ${esc(now.toISOString())}</div>
+      <div class="score">${esc(scoreText)}</div>
+      <div>
+        <span class="b b-PASS">PASS ${esc(report.counts?.PASS ?? 0)}</span>
+        <span class="b b-WARN">WARN ${esc(report.counts?.WARN ?? 0)}</span>
+        <span class="b b-FAIL">FAIL ${esc(report.counts?.FAIL ?? 0)}</span>
+        <span class="b b-INFO">INFO ${esc(report.counts?.INFO ?? 0)}</span>
+      </div>
+    </section>
+    <section class="card">
+      <h2>${esc(copy.checklist)}</h2>
+      <table><thead><tr><th>${esc(copy.level)}</th><th>${esc(copy.item)}</th><th>${esc(copy.detail)}</th></tr></thead><tbody>${rows}</tbody></table>
+    </section>
+    ${botRows ? `<section class="card"><h2>${esc(copy.crawlers)}</h2><table><thead><tr><th>Bot</th><th>${esc(copy.status)}</th></tr></thead><tbody>${botRows}</tbody></table></section>` : ""}
+  </div>
+</body>
+</html>`;
+}
+
+export function downloadTextFile(content, filename, mimeType, doc = document) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = doc.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

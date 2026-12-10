@@ -4,7 +4,7 @@
   "short_name": "Search Visibility",
   "version": "1.7.1",
   "description": "1-click SEO, AI crawler (robots.txt), llms.txt, social preview, and JSON-LD audit for any tab or localhost with AI fix prompts.",
-  "permissions": ["activeTab", "scripting", "contextMenus"],
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage"],
   "background": {
     "service_worker": "background.mjs",
     "type": "module"

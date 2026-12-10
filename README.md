@@ -77,7 +77,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
 | Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
-| Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with crawler On/Off toggles & AI fix prompt |
+| Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with visual social card previews (X, LinkedIn, Slack, Discord, KakaoTalk), 1-click Markdown/HTML export & snapshot diff, local/pinned domain badge alerts, crawler On/Off toggles, and framework-aware AI fix prompts |
 | Import reports in the browser and MCP | Create reports from measured data with `build_report` or in the browser. Open one saved report or compare up to ten on the [web import page](https://search-visibility.js.org/import/) and in the extension. Browser files stay local |
 
 ### Send audit alerts to Discord, Telegram, or Slack

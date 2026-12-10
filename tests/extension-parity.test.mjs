@@ -10,6 +10,8 @@ import { CI_GATE_COPY, renderCiGate } from "../extension/ci-gate-copy.mjs";
 import { LLMS_STATUS_COPY, localizeLlmsItems } from "../extension/llms-status.mjs";
 import { describePageAccess, PAGE_ACCESS_COPY } from "../extension/page-access.mjs";
 import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
+import { renderSocialPreview } from "../extension/social-preview.mjs";
+import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "../extension/popup-export.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { auditLlms } from "../skills/seo-orchestrator/scripts/llms-audit.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
@@ -420,6 +422,7 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
     findingHelpKey, renderAuditHelp,
     localizeLlmsItems, PAGE_ACCESS_COPY, describePageAccess,
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
+    renderSocialPreview, EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff,
     URL, AbortSignal, setTimeout,
     navigator: { languages },
     localStorage: { getItem: () => null, setItem() {} },

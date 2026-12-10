@@ -13,6 +13,8 @@ import { isCliEntry } from "./cli-entry.mjs";
 
 import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./html.mjs";
 import { renderingEvidence } from "./rendering-evidence.mjs";
+import { extractSocialPreview } from "./social-preview.mjs";
+import { detectFramework } from "./framework-detect.mjs";
 import { auditLlms } from "./llms-audit.mjs";
 import { fetchPage, fetchResource } from "./fetch-page.mjs";
 import { describePageAccess, pageAccessIssue } from "./page-access.mjs";
@@ -405,12 +407,21 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   const declarations = pageDeclarations({ html: parsed.alternates, linkHeader, page: pageUrl ?? target });
   const canonical = canonicalDeclarations(parsed, baseUrl, linkHeader);
   const ciRules = checkCiRules({ indexing, canonical, crawlers: robots?.crawlers, pageAccess });
+  const preview = pageAccess ? undefined : extractSocialPreview({
+    url: baseUrl || target,
+    title: parsed.title || "",
+    meta: parsed.meta,
+    favicon: parsed.icons?.[0] || "",
+  });
+  const framework = pageAccess ? null : detectFramework({ html, meta: parsed.meta });
   const result = {
     target, finalUrl: baseUrl, checkedAt: new Date().toISOString(), results, status,
     hreflang: { url: pageUrl, alternates: hreflangSummary(declarations), declarations },
     robots, llms, structuredData,
     indexing,
     canonical,
+    ...(preview && { preview }),
+    ...(framework && { framework }),
     ...(pageAccess ? { pageAccess } : { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) }),
     ciRules,
     ciScore: scoreCiPages([{ ciRules }]),
