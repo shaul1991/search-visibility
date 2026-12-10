@@ -7,13 +7,14 @@ import { LLMS_STATUS_COPY, llmsContentFinding, llmsHttpFinding, llmsPromptLines,
 import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { SOCIAL_PREVIEW_COPY, SOCIAL_PREVIEW_PLATFORMS, renderSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
-import { EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
+import { EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff, sanitizeBranding } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
 import { FRAMEWORK_SPECS, frameworkPromptLine } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
 import { BADGE_COPY, buildBadgeMarkdown, renderVisibilityBadgeSvg } from "../skills/seo-orchestrator/scripts/badge-svg.mjs";
+import { MONITOR_COPY, buildMonitorWorkflow } from "../skills/seo-orchestrator/scripts/monitor-template.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
-const APP_VERSION = "1.9.0";
+const APP_VERSION = "1.10.0";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -431,12 +432,15 @@ function renderHtml(origin) {
     const diffSnapshots = ${diffSnapshots.toString()};
     const renderSnapshotDiff = ${renderSnapshotDiff.toString()};
     const buildMarkdownReport = ${buildMarkdownReport.toString()};
+    const sanitizeBranding = ${sanitizeBranding.toString()};
     const buildStandaloneHtmlReport = ${buildStandaloneHtmlReport.toString()};
     const downloadTextFile = ${downloadTextFile.toString()};
     const FRAMEWORK_SPECS = ${JSON.stringify(FRAMEWORK_SPECS)};
     const frameworkPromptLine = ${frameworkPromptLine.toString()};
     const BADGE_COPY = ${JSON.stringify(BADGE_COPY)};
     const buildBadgeMarkdown = ${buildBadgeMarkdown.toString()};
+    const MONITOR_COPY = ${JSON.stringify(MONITOR_COPY)};
+    const buildMonitorWorkflow = ${buildMonitorWorkflow.toString()};
     let previewPlatform = "x";
     const WEB_SNAPSHOTS_KEY = "sv_web_snapshots_v1";
     function loadWebSnapshots() {
@@ -1143,6 +1147,7 @@ function renderHtml(origin) {
       const unread = (data.crawlerUnverified || []).length > 0;
       const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
       const badgeCopy = BADGE_COPY[lang] || BADGE_COPY.en;
+      const monitorCopy = MONITOR_COPY[lang] || MONITOR_COPY.en;
       const snapKey = normalizeSnapshotKey(data.finalUrl);
       const webSnapshots = loadWebSnapshots();
       const diff = !data.pageAccess && webSnapshots[snapKey] ? diffSnapshots(webSnapshots[snapKey], createSnapshotRecord(data)) : null;
@@ -1167,6 +1172,7 @@ function renderHtml(origin) {
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
               '<button type="button" class="btn-outline" id="copy-badge-btn">' + esc(badgeCopy.copyBadge) + '</button>' +
+              '<button type="button" class="btn-outline" id="copy-monitor-btn">' + esc(monitorCopy.copyMonitor) + '</button>' +
               '<button type="button" class="btn-outline" id="copy-md-btn">' + esc(exp.copyMd) + '</button>' +
               '<button type="button" class="btn-outline" id="download-html-btn">' + esc(exp.downloadHtml) + '</button>' +
               '<button type="button" class="btn-outline" id="download-json-btn">' + esc(c.downloadJson) + '</button>' +
@@ -1291,6 +1297,12 @@ function renderHtml(origin) {
         await navigator.clipboard.writeText(buildBadgeMarkdown(data.finalUrl, { lang })).catch(() => {});
         e.target.textContent = badgeCopy.copiedBadge;
         setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1600);
+      });
+
+      document.getElementById("copy-monitor-btn")?.addEventListener("click", async (e) => {
+        await navigator.clipboard.writeText(buildMonitorWorkflow({ url: data.finalUrl, lang })).catch(() => {});
+        e.target.textContent = monitorCopy.copiedMonitor;
+        setTimeout(() => { e.target.textContent = monitorCopy.copyMonitor; }, 1600);
       });
 
       document.getElementById("download-html-btn")?.addEventListener("click", () => {

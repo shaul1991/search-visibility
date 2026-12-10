@@ -2,6 +2,7 @@ import { mkdir, open, readdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { t } from "./locale.mjs";
 import { REPORT_PREAMBLE } from "./report-html.mjs";
+import { buildMonitorWorkflow } from "./monitor-template.mjs";
 
 // Older releases had no marker. Their offline CSP and stylesheet openings
 // identify the report, comparison/history and crawler log templates.
@@ -81,6 +82,19 @@ jobs:
     await writeFile(file, contents, { flag: "wx" });
   } catch (error) {
     if (error.code === "EEXIST") throw new Error(t("기존 CI 워크플로를 유지했습니다.", "The CI workflow already exists."));
+    throw error;
+  }
+  return file;
+}
+
+export async function writeMonitorWorkflow(path = ".github/workflows/search-visibility-monitor.yml", options = {}) {
+  const file = resolve(path);
+  await mkdir(resolve(file, ".."), { recursive: true });
+  const contents = buildMonitorWorkflow(options);
+  try {
+    await writeFile(file, contents, { flag: "wx" });
+  } catch (error) {
+    if (error.code === "EEXIST") throw new Error(t("기존 모니터링 워크플로를 유지했습니다.", "The monitor workflow already exists."));
     throw error;
   }
   return file;

@@ -29,6 +29,9 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Bot View (SSR vs rendered DOM gap) | Static vs rendered capture via `--merge-signals` | `merge_external_signals` | Raw SSR HTML & HTTP headers via `/api/audit` | 1-click live SSR vs DOM comparison in popup (calls `/api/audit` for public URLs) + AI fix prompt |
 | AI Citation Clipper (`observations.json`) | Analyzes exported `observations.json` | `build_report` / `compare_report_history` | Import exported clips on `/import/` | 1-click local clip on ChatGPT, Perplexity, Gemini, Claude, Copilot, Google AI, Naver AI tabs |
 | Live SVG status badge (`/api/badge.svg`) | — | — | `GET /api/badge.svg?url=...` + 1-click Badge Markdown copy | 1-click Badge Markdown copy for public URLs |
+| Scheduled monitoring & trend dashboard (`--init-monitor`) | `--init-monitor` writes `.github/workflows/search-visibility-monitor.yml` (cron, history, trend dashboard, alerts, optional BYOK probe) | Uses the same workflow & CLI | 1-click Monitor YAML copy | 1-click Monitor YAML copy |
+| White-label PDF/HTML reports & multi-site portfolio | `--brand-name`, `--brand-logo`, `--accent-color` + `@media print` A4 PDF layout | `render_report` preserves `branding` | White-label & A4 print-optimized standalone HTML export | White-label & A4 print-optimized standalone HTML export |
+| AI Prompt Playlist (zero-API tracking) | Analyzes clipped `observations.json` | `build_report` / `compare_report_history` | Import clips on `/import/` | Local prompt playlist with 1-click engine launch links (Perplexity, ChatGPT, Google AI, Naver) |
 
 All four channels use the same Kimi crawler rules. A block for `Kimi-SearchBot` or `Kimi-User` produces a WARN. A block for the training crawler `KimiBot` is informational. DeepSeek access cannot be assessed from robots.txt because its search documentation does not identify a crawler or describe its robots.txt handling. [Crawler judgement rules](page-signals.en.md)
 

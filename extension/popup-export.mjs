@@ -334,9 +334,63 @@ export function buildMarkdownReport(report, lang = "en", now = new Date()) {
   return lines.join("\n");
 }
 
-export function buildStandaloneHtmlReport(report, lang = "en", now = new Date()) {
+export function sanitizeBranding({ brandName = "", brandLogo = "", accentColor = "" } = {}) {
+  const cleanName = String(brandName || "").trim().replace(/\s+/gu, " ").slice(0, 80);
+  let cleanLogo = null;
+  const rawLogo = String(brandLogo || "").trim();
+  if (/^https:\/\//i.test(rawLogo)) {
+    try {
+      const u = new URL(rawLogo);
+      if (u.protocol === "https:" && !u.username && !u.password) cleanLogo = u.href;
+    } catch {}
+  }
+  const rawAccent = String(accentColor || "").trim();
+  const cleanAccent = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(rawAccent) ? rawAccent : "#1b3a2d";
+  return { brandName: cleanName, brandLogo: cleanLogo, accentColor: cleanAccent };
+}
+
+export const PORTFOLIO_COPY = {
+  en: { title: "Multi-Site Portfolio Overview", site: "Site / Brand", pages: "Pages", fail: "FAIL", warn: "WARN", ai: "AI Citations", checked: "Generated" },
+  ko: { title: "다중 사이트 포트폴리오 요약", site: "사이트 / 브랜드", pages: "페이지", fail: "FAIL", warn: "WARN", ai: "AI 인용", checked: "생성 시각" },
+  ja: { title: "マルチサイト・ポートフォリオ概要", site: "サイト / ブランド", pages: "ページ", fail: "FAIL", warn: "WARN", ai: "AI引用", checked: "生成日時" },
+  es: { title: "Resumen de cartera multisitio", site: "Sitio / Marca", pages: "Páginas", fail: "FAIL", warn: "WARN", ai: "Citas IA", checked: "Generado" },
+  zh: { title: "多站点组合概览", site: "站点 / 品牌", pages: "页面", fail: "FAIL", warn: "WARN", ai: "AI 引用", checked: "生成时间" },
+};
+
+export function buildPortfolioSummary(reports = []) {
+  return (Array.isArray(reports) ? reports : []).filter(Boolean).map((r) => {
+    const pages = Array.isArray(r.site?.pages) ? r.site.pages : [];
+    const results = pages.flatMap((p) => p.results || []);
+    const fail = results.filter((x) => x.level === "FAIL").length;
+    const warn = results.filter((x) => x.level === "WARN").length;
+    const firstUrl = pages[0]?.finalUrl || pages[0]?.target || "";
+    const label = r.brand || firstUrl || "Untitled";
+    const sampleSize = r.ai?.sampleSize ?? 0;
+    const citations = r.ai?.citations ?? 0;
+    return {
+      label,
+      pageCount: pages.length,
+      fail,
+      warn,
+      aiText: sampleSize > 0 ? `${citations}/${sampleSize}` : "—",
+      generatedAt: r.generatedAt || "",
+    };
+  });
+}
+
+export function renderPortfolioTable(rows, lang, esc) {
+  if (!Array.isArray(rows) || rows.length < 2) return "";
+  const copy = PORTFOLIO_COPY[lang] || PORTFOLIO_COPY.en;
+  const body = rows.map((row) =>
+    `<tr><td><strong>${esc(row.label)}</strong></td><td>${esc(row.pageCount)}</td><td><span class="tag${row.fail ? " fail" : ""}">${esc(row.fail)}</span></td><td><span class="tag${row.warn ? " warn" : ""}">${esc(row.warn)}</span></td><td>${esc(row.aiText)}</td><td>${esc(row.generatedAt ? row.generatedAt.slice(0, 10) : "—")}</td></tr>`).join("");
+  return `<section class="card" id="portfolio-overview"><h2>${esc(copy.title)}</h2><div class="scroll"><table><thead><tr><th>${esc(copy.site)}</th><th>${esc(copy.pages)}</th><th>${esc(copy.fail)}</th><th>${esc(copy.warn)}</th><th>${esc(copy.ai)}</th><th>${esc(copy.checked)}</th></tr></thead><tbody>${body}</tbody></table></div></section>`;
+}
+
+export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(), branding = null) {
   const copy = EXPORT_COPY[lang] || EXPORT_COPY.en;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const brand = sanitizeBranding(branding || report?.branding || {});
+  const heading = brand.brandName ? `${brand.brandName} — ${copy.reportTitle}` : copy.reportTitle;
   const url = report.finalUrl || report.url || "";
   const scoreText = report.score == null ? "—" : `${report.score} / 100`;
   const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
@@ -356,13 +410,16 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date())
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${esc(copy.reportTitle)} — ${esc(url)}</title>
+  <title>${esc(heading)} — ${esc(url)}</title>
   <style>
-    body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Segoe UI",sans-serif;background:#f6f6f2;color:#17231e;margin:0;padding:24px;line-height:1.5}
+    @page{size:A4;margin:14mm}
+    body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Segoe UI",sans-serif;background:#f6f6f2;color:#17231e;margin:0;padding:24px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .wrap{max-width:920px;margin:0 auto}
-    .card{background:#fff;border:1px solid #e2e5df;border-radius:12px;padding:18px;margin-bottom:16px}
-    h1{margin:0 0 8px;font-size:22px;color:#1b3a2d}
-    h2{margin:0 0 12px;font-size:16px;color:#1b3a2d}
+    .card{background:#fff;border:1px solid #e2e5df;border-radius:12px;padding:18px;margin-bottom:16px;break-inside:avoid}
+    .brand-bar{display:flex;align-items:center;gap:10px;border-top:4px solid ${esc(brand.accentColor)};padding-top:12px}
+    .brand-logo{height:28px;max-width:160px;object-fit:contain}
+    h1{margin:0 0 8px;font-size:22px;color:${esc(brand.accentColor)}}
+    h2{margin:0 0 12px;font-size:16px;color:${esc(brand.accentColor)};break-after:avoid}
     .meta{font-size:13px;color:#56635c;word-break:break-all}
     .score{font-size:32px;font-weight:800;margin:8px 0}
     table{width:100%;border-collapse:collapse;font-size:13px}
@@ -370,21 +427,25 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date())
     th{background:#f6f6f2;font-weight:700}
     .b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
     .b-PASS{background:#e7f5ee;color:#14532d}.b-WARN{background:#fef3c7;color:#92400e}.b-FAIL{background:#fee2e2;color:#991b1b}.b-INFO{background:#e5eef5;color:#1e3a5f}
+    @media print{body{background:#fff;padding:0}.card{border:1px solid #d5dad2;box-shadow:none}}
   </style>
 </head>
 <body>
   <div class="wrap">
-    <section class="card">
-      <h1>${esc(copy.reportTitle)}</h1>
-      <div class="meta">${esc(copy.url)}: ${esc(url)}</div>
-      ${report.framework?.name ? `<div class="meta">${esc(copy.framework)}: ${esc(report.framework.name)}</div>` : ""}
-      <div class="meta">${esc(copy.generatedAt)}: ${esc(now.toISOString())}</div>
-      <div class="score">${esc(scoreText)}</div>
+    <section class="card brand-bar">
+      ${brand.brandLogo ? `<img class="brand-logo" src="${esc(brand.brandLogo)}" alt="${esc(brand.brandName || "Brand")}" referrerpolicy="no-referrer" />` : ""}
       <div>
-        <span class="b b-PASS">PASS ${esc(report.counts?.PASS ?? 0)}</span>
-        <span class="b b-WARN">WARN ${esc(report.counts?.WARN ?? 0)}</span>
-        <span class="b b-FAIL">FAIL ${esc(report.counts?.FAIL ?? 0)}</span>
-        <span class="b b-INFO">INFO ${esc(report.counts?.INFO ?? 0)}</span>
+        <h1>${esc(heading)}</h1>
+        <div class="meta">${esc(copy.url)}: ${esc(url)}</div>
+        ${report.framework?.name ? `<div class="meta">${esc(copy.framework)}: ${esc(report.framework.name)}</div>` : ""}
+        <div class="meta">${esc(copy.generatedAt)}: ${esc(now.toISOString())}</div>
+        <div class="score">${esc(scoreText)}</div>
+        <div>
+          <span class="b b-PASS">PASS ${esc(report.counts?.PASS ?? 0)}</span>
+          <span class="b b-WARN">WARN ${esc(report.counts?.WARN ?? 0)}</span>
+          <span class="b b-FAIL">FAIL ${esc(report.counts?.FAIL ?? 0)}</span>
+          <span class="b b-INFO">INFO ${esc(report.counts?.INFO ?? 0)}</span>
+        </div>
       </div>
     </section>
     <section class="card">

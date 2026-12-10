@@ -1,5 +1,11 @@
 # 변경 이력
 
+## 1.10.0 (2026-12-11)
+
+- **자동 주간 모니터링 및 추이 대시보드(`--init-monitor`)**: 기존 파일을 덮어쓰지 않고 `.github/workflows/search-visibility-monitor.yml`을 생성합니다. 매주 크롤링 점검·히스토리 누적·최근 10회 추이 대시보드 빌드·Slack/Discord 알림·선택적 BYOK `--probe`를 운영자 서버 비용 $0으로 자동 실행합니다. 웹 체크리스트와 Chrome 확장 팝업에서도 5개 언어로 모니터링 YAML을 1클릭 복사할 수 있습니다.
+- **화이트라벨 클라이언트 리포트(PDF/HTML) 및 다중 사이트 포트폴리오**: CLI(`--brand-name`, `--brand-logo`, `--accent-color`)와 오프라인 HTML 리포트에 화이트라벨 브랜딩(HTTPS 로고·hex 액센트 검증)과 A4 Print-to-PDF(`@media print`) 최적화를 추가하고, 다중 사이트 포트폴리오 요약 모듈(`buildPortfolioSummary`·`renderPortfolioTable`)을 5개 언어로 제공합니다.
+- **Chrome 확장 AI 프롬프트 플레이리스트(API 키 0원 추적)**: 추적할 질문을 로컬에 저장하고 Perplexity·ChatGPT·Google AI·Naver 검색 탭을 1클릭으로 열어 AI 인용 클리퍼와 연계 수집할 수 있습니다.
+
 ## 1.9.0 (2026-12-10)
 
 - Chrome 확장 팝업에 **봇 뷰(원본 SSR vs 브라우저 DOM) 실시간 대조**를 추가했습니다. 공개 URL에서 Worker `/api/audit` 원본 응답과 현재 탭 DOM을 비교해 CSR 전용 `<title>`·`meta description`·`JSON-LD`·본문 누락 및 DOM에서 미관측되는 HTTP `X-Robots-Tag` 헤더 차단을 표시하고 AI 수정 프롬프트에 반영합니다.

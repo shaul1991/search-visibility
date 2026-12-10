@@ -8,8 +8,9 @@ import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 import { renderSocialPreview } from "./social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "./popup-export.mjs";
 import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "./bot-view-gap.mjs";
-import { buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper } from "./citation-clipper.mjs";
+import { buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper, renderPromptPlaylist } from "./citation-clipper.mjs";
 import { BADGE_COPY, buildBadgeMarkdown } from "./badge-svg.mjs";
+import { buildMonitorWorkflow, MONITOR_COPY } from "./monitor-template.mjs";
 
 import { CRAWLERS, CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
@@ -21,8 +22,10 @@ const SNAPSHOTS_KEY = "sv_snapshots_v1";
 const PINNED_HOSTS_KEY = "sv_pinned_hosts";
 const HOST_BADGES_KEY = "sv_host_badges";
 const AI_CLIPS_KEY = "sv_ai_clips_v1";
+const PLAYLIST_KEY = "sv_prompt_playlist_v1";
 const MAX_SNAPSHOTS = 50;
 const MAX_AI_CLIPS = 100;
+const MAX_PLAYLIST = 30;
 
 const UPDATE_LABELS = {
   en: "Update",
@@ -344,6 +347,7 @@ let previewPlatform = "x";
 let savedSnapshots = {};
 let pinnedHosts = [];
 let aiClips = [];
+let promptPlaylist = [];
 let botViewGap = null;
 const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
 
@@ -371,10 +375,11 @@ async function storageSet(values) {
 }
 
 async function loadLocalState() {
-  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY, AI_CLIPS_KEY]);
+  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY, AI_CLIPS_KEY, PLAYLIST_KEY]);
   savedSnapshots = data[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object" ? data[SNAPSHOTS_KEY] : {};
   pinnedHosts = Array.isArray(data[PINNED_HOSTS_KEY]) ? data[PINNED_HOSTS_KEY] : [];
   aiClips = Array.isArray(data[AI_CLIPS_KEY]) ? data[AI_CLIPS_KEY] : [];
+  promptPlaylist = Array.isArray(data[PLAYLIST_KEY]) ? data[PLAYLIST_KEY] : [];
 }
 
 async function updateTabBadgeForReport(report) {
@@ -500,6 +505,7 @@ function render() {
   const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
   const botCopy = BOT_VIEW_COPY[lang] || BOT_VIEW_COPY.en;
   const badgeCopy = BADGE_COPY[lang] || BADGE_COPY.en;
+  const monitorCopy = MONITOR_COPY[lang] || MONITOR_COPY.en;
   const clipCopy = CLIPPER_COPY[lang] || CLIPPER_COPY.en;
   const aiEngine = mode === "tab" ? detectAiEngine(report.url) : null;
   const clipCandidate = aiEngine && rawSnapshot?.aiClip
@@ -552,6 +558,7 @@ function render() {
         <button type="button" class="btn-outline" id="copy-md-btn">${esc(exp.copyMd)}</button>
         <button type="button" class="btn-outline" id="download-html-btn">${esc(exp.downloadHtml)}</button>
         ${report.isPublic ? `<button type="button" class="btn-outline" id="copy-badge-btn">${esc(badgeCopy.copyBadge)}</button>` : ""}
+        ${report.isPublic ? `<button type="button" class="btn-outline" id="copy-monitor-btn">${esc(monitorCopy.copyMonitor)}</button>` : ""}
         ${report.pageAccess ? "" : `<button type="button" class="btn-outline" id="save-snapshot-btn">${esc(exp.saveSnapshot)}</button>`}
         ${webLink}
       </div>
@@ -560,6 +567,7 @@ function render() {
 
     ${mode === "tab" ? renderBotViewGap(botViewGap, lang, esc) : ""}
     ${renderCitationClipper({ engine: aiEngine, candidate: clipCandidate, savedCount: aiClips.length, lang, esc })}
+    ${renderPromptPlaylist({ prompts: promptPlaylist, lang, esc })}
     ${renderSnapshotDiff(diff, lang, esc)}
     ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
 
@@ -628,6 +636,31 @@ function render() {
     await navigator.clipboard.writeText(buildBadgeMarkdown(report.url, { apiBase: API_BASE, lang })).catch(() => {});
     e.target.textContent = badgeCopy.copiedBadge;
     setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1400);
+  });
+
+  document.getElementById("copy-monitor-btn")?.addEventListener("click", async (e) => {
+    await navigator.clipboard.writeText(buildMonitorWorkflow({ url: report.url, lang })).catch(() => {});
+    e.target.textContent = monitorCopy.copiedMonitor;
+    setTimeout(() => { e.target.textContent = monitorCopy.copyMonitor; }, 1400);
+  });
+
+  document.getElementById("playlist-add-btn")?.addEventListener("click", async () => {
+    const input = document.getElementById("playlist-input");
+    const q = String(input?.value || "").trim().slice(0, 300);
+    if (!q || promptPlaylist.includes(q)) return;
+    promptPlaylist = [...promptPlaylist, q].slice(-MAX_PLAYLIST);
+    await storageSet({ [PLAYLIST_KEY]: promptPlaylist });
+    render();
+  });
+
+  document.querySelectorAll("[data-remove-prompt]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.getAttribute("data-remove-prompt"));
+      if (!Number.isInteger(idx) || idx < 0 || idx >= promptPlaylist.length) return;
+      promptPlaylist = promptPlaylist.filter((_, i) => i !== idx);
+      await storageSet({ [PLAYLIST_KEY]: promptPlaylist });
+      render();
+    });
   });
 
   document.getElementById("compare-bot-view-btn")?.addEventListener("click", async (e) => {

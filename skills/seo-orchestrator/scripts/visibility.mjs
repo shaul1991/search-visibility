@@ -22,7 +22,7 @@ import { parseGenerationTargets, generateGeoAssets } from "./generate-assets.mjs
 import { collectGenerationPages, writeGeneratedAssets } from "./generate-command.mjs";
 import { analyzeCrawlerLogFiles } from "./crawler-logs-cli.mjs";
 import { renderCrawlerLogReport } from "./crawler-logs.mjs";
-import { githubAnnotations, localAuditTargets, writeCiWorkflow } from "./ci-workflow.mjs";
+import { githubAnnotations, localAuditTargets, writeCiWorkflow, writeMonitorWorkflow } from "./ci-workflow.mjs";
 import { rememberReport } from "./mcp-local.mjs";
 import { mergeReportInputs } from "./merge-input.mjs";
 
@@ -45,6 +45,7 @@ Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json
 --min-score <0–100> gates the score from the common CI rules.
 --fail-on error|warning and --ci-format text|json|github-annotations use the deployment policy (default score 80, severity error).
 --init-ci creates .github/workflows/search-visibility.yml without replacing an existing file.
+--init-monitor creates .github/workflows/search-visibility-monitor.yml (scheduled audit, trend dashboard, optional alerts & probes) without replacing an existing file.
 --probe --prompts <file> is equivalent to --probe <file>. --parse-logs and --generate accept --out to save an importable report.
 --format <json|markdown|sarif> outputs a CI summary and still writes report files.
 --output <new file.html> exports standalone HTML for an audit, a saved report or a comparison. Compare 3 or more reports for a history.
@@ -70,6 +71,7 @@ HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. i
 --min-score <0–100>은 공통 CI 규칙 점수에 임계값을 적용합니다.
 --fail-on error|warning과 --ci-format text|json|github-annotations는 배포 정책을 적용합니다. 기본 점수는 80, 심각도는 error입니다.
 --init-ci는 기존 파일을 덮어쓰지 않고 .github/workflows/search-visibility.yml을 생성합니다.
+--init-monitor는 기존 파일을 덮어쓰지 않고 주간 모니터링·추이 대시보드 워크플로(.github/workflows/search-visibility-monitor.yml)를 생성합니다.
 --probe --prompts <파일>은 --probe <파일>과 같습니다. --parse-logs와 --generate에 --out을 지정하면 가져오기용 보고서를 저장합니다.
 --format <json|markdown|sarif>는 CI 요약을 출력하고 보고서 파일도 생성합니다.
 --output <새 파일.html>은 점검·저장 보고서·비교를 단일 HTML로 내보냅니다. 보고서 3개 이상 비교 시 추이를 표시합니다.
@@ -184,8 +186,11 @@ async function writeStandalone(path, contents) {
 }
 
 async function reportFiles(report, values, render = renderReport) {
-  if (values.output !== undefined) return `HTML ${await writeStandalone(values.output, render(report))}`;
-  const target = await publishReport(report, values.out, render);
+  const branded = (values["brand-name"] || values["brand-logo"] || values["accent-color"])
+    ? { ...report, branding: { brandName: values["brand-name"] || "", brandLogo: values["brand-logo"] || "", accentColor: values["accent-color"] || "" } }
+    : report;
+  if (values.output !== undefined) return `HTML ${await writeStandalone(values.output, render(branded))}`;
+  const target = await publishReport(branded, values.out, render);
   return `HTML ${join(target, "index.html")}\nJSON ${join(target, "report.json")}`;
 }
 
@@ -306,7 +311,8 @@ async function main() {
     generate:{type:"string"}, "out-dir":{type:"string"}, "site-url":{type:"string"}, "robots-policy":{type:"string"}, force:{type:"boolean"},
     probe:{type:"string"}, "dry-run":{type:"boolean"}, "max-requests":{type:"string"},
     prompts:{type:"string"}, facts:{type:"string"}, html:{type:"boolean"}, compare:{type:"boolean"},
-    "init-ci":{type:"boolean"}, "ci-format":{type:"string"}, severity:{type:"string"},
+    "init-ci":{type:"boolean"}, "init-monitor":{type:"boolean"}, "ci-format":{type:"string"}, severity:{type:"string"},
+    "brand-name":{type:"string"}, "brand-logo":{type:"string"}, "accent-color":{type:"string"},
     "parse-logs":{type:"string"}, "robots-file":{type:"string"}, "robots-url":{type:"string"},
     "merge-signals":{type:"string"}, gsc:{type:"string"}, ga4:{type:"string"}, "ga4-origin":{type:"string"},
     "rendered-html":{type:"string"}, "rendered-url":{type:"string"}, "static-html":{type:"string"},
@@ -323,9 +329,16 @@ async function main() {
       console.log(await writeCiWorkflow());
       return 0;
     }
+    if (values["init-monitor"]) {
+      requireMode(tokens, ["init-monitor"]);
+      if (positionals.length) throw new Error(help());
+      console.log(await writeMonitorWorkflow(undefined, { lang: values.lang ?? "en" }));
+      return 0;
+    }
     if (values.prompts !== undefined && values.probe === undefined) values.probe = "";
     for (const name of ["ci", "fail-on", "min-score", "format", "output", "generate", "probe", "parse-logs", "out-dir",
-      "site-url", "robots-policy", "force", "prompts", "facts", "dry-run", "max-requests", "robots-file", "robots-url", "init-ci", "ci-format", "html", "compare",
+      "site-url", "robots-policy", "force", "prompts", "facts", "dry-run", "max-requests", "robots-file", "robots-url", "init-ci", "init-monitor", "ci-format", "html", "compare",
+      "brand-name", "brand-logo", "accent-color",
       "merge-signals", "gsc", "ga4", "ga4-origin", "rendered-html", "rendered-url", "static-html", "severity"]) {
       if (tokens.filter(token => token.kind === "option" && token.name === name).length > 1) {
         throw new Error(t(`--${name}은 한 번만 지정하세요.`, `Specify --${name} only once.`));

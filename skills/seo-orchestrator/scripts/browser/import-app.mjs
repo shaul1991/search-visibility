@@ -7,7 +7,8 @@ import { t, withLocale } from "./locale.mjs";
 import { CONFIG_KEYS, buildReport, configFileReferences } from "./report-input.mjs";
 import { parseSearchPerformance } from "./search-performance.mjs";
 import { compareHistory, compareReports, MAX_HISTORY_REPORTS, renderComparison, renderHistory } from "./visibility-comparison.mjs";
-import { renderReport, renderSavedReport } from "./visibility-report.mjs";
+import { html as escHtml, renderReport, renderSavedReport } from "./visibility-report.mjs";
+import { buildPortfolioSummary, PORTFOLIO_COPY, renderPortfolioTable } from "./popup-export.mjs";
 
 // CLI와 같은 파일당 상한.
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -667,17 +668,19 @@ export function runView(plan, { lang, uiLang = lang ?? "en" } = {}) {
 }
 
 /** CLI의 compare와 같은 비교 결과와 HTML을 만든다. */
-export function runComparison(plan, { lang = "ko" } = {}) {
+export function runComparison(plan, { lang = "ko", uiLang = lang } = {}) {
   requireReady(plan, lang, "compare");
   return withLocale(lang, () => {
     const reports = plan.reports.map((entry) => parseJson(entry.text, entry.name));
+    const portfolio = buildPortfolioSummary(reports);
+    const portfolioHtml = renderPortfolioTable(portfolio, uiLang, escHtml);
     if (reports.length > 2) {
       const history = compareHistory(reports);
-      return { kind: "history", report: history, html: renderHistory(history) };
+      return { kind: "history", report: history, html: renderHistory(history), portfolio, portfolioHtml };
     }
     const [before, after] = reports;
     const report = compareReports(before, after);
-    return { kind: "comparison", report, html: renderComparison(report) };
+    return { kind: "comparison", report, html: renderComparison(report), portfolio, portfolioHtml };
   });
 }
 
@@ -950,7 +953,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     return queue;
   }
 
-  function showResult({ kind, report, json, html }) {
+  function showResult({ kind, report, json, html, portfolio }) {
     const base = kind === "comparison" || kind === "history" ? kind : "report";
     state.downloads = [
       [`${base}.json`, json ?? `${JSON.stringify(report, null, 2)}\n`, "application/json"],
@@ -961,6 +964,29 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
       return { file, link: text(make("a", { class: "button", href: url, download: file }), fill(copy().download, { file })) };
     });
     downloads.replaceChildren(...state.downloads.map(({ link }) => link));
+    const existingPortfolio = downloads.parentNode?.querySelector?.("#portfolio-host");
+    if (existingPortfolio) existingPortfolio.remove();
+    if (Array.isArray(portfolio) && portfolio.length >= 2 && downloads.parentNode?.insertBefore) {
+      const pc = PORTFOLIO_COPY[lang] || PORTFOLIO_COPY.en;
+      const host = make("section", { id: "portfolio-host", class: "card" });
+      host.append(text(make("h3"), pc.title));
+      const tbl = make("table");
+      const thead = make("thead");
+      const htr = make("tr");
+      for (const h of [pc.site, pc.pages, pc.fail, pc.warn, pc.ai, pc.checked]) htr.append(text(make("th"), h));
+      thead.append(htr);
+      const tbody = make("tbody");
+      for (const row of portfolio) {
+        const tr = make("tr");
+        for (const val of [row.label, row.pageCount, row.fail, row.warn, row.aiText, row.generatedAt ? row.generatedAt.slice(0, 10) : "—"]) {
+          tr.append(text(make("td"), String(val)));
+        }
+        tbody.append(tr);
+      }
+      tbl.append(thead, tbody);
+      host.append(tbl);
+      downloads.parentNode.insertBefore(host, preview);
+    }
     // 빈 sandbox: 스크립트·동일 출처·팝업을 모두 막는다. 문서를 넣기 전에 지정한다.
     const frame = make("iframe", { sandbox: "", title: copy().preview });
     frame.setAttribute("srcdoc", previewHtml(html));

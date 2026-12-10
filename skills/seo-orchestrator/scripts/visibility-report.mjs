@@ -11,6 +11,7 @@ import { CRAWLERS, describeRobotsDecision, describeRobotsFetch, evaluateRobots, 
 import { CI_GATE_COPY } from "./ci-gate-copy.mjs";
 import { CI_RULES } from "./ci-gate.mjs";
 import { renderCrawlerLogSections } from "./crawler-logs.mjs";
+import { sanitizeBranding } from "./popup-export.mjs";
 
 export { html };
 
@@ -77,7 +78,8 @@ const styles = `
   .scroll a, .scroll code { overflow-wrap: anywhere; }
   @media print { .scroll { overflow: visible; } .scroll th, .scroll td { overflow-wrap: anywhere; } }
   @media (max-width: 35rem) { th, td { padding: .4rem .2rem; font-size: .88rem; } details { padding: .65rem; } }
-  @media print { body { background: white; font-size: 10pt; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
+  @page { size: A4; margin: 14mm; }
+  @media print { body { background: white; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
   td small { display: block; }
   .sample-confidence { display: inline-block; padding: .1rem .4rem; border: 1px solid currentColor; border-radius: .4rem; }
   .rate-bar { display: block; width: 100%; height: .45rem; margin: .25rem 0; }
@@ -734,11 +736,16 @@ function renderLocalizedReport(report) {
   ];
   if (score) summary.push(`${t("CI 규칙 점수", "CI rule score")} · ${scoreText}`);
   if (sample === true) summary.push(t("합성 예시 데이터", "Synthetic sample data"));
+  const branding = report.branding ? sanitizeBranding(report.branding) : null;
+  const productLabel = branding?.brandName ? html(branding.brandName) : "Search Visibility";
+  const headerStyle = branding?.accentColor ? ` style="border-top-color:${html(branding.accentColor)};background:${html(branding.accentColor)}"` : "";
+  const logoHtml = branding?.brandLogo ? `<img src="${html(branding.brandLogo)}" alt="${productLabel}" referrerpolicy="no-referrer" style="height:28px;max-width:160px;object-fit:contain;margin-bottom:.4rem;display:block">` : "";
+  const imgCsp = branding?.brandLogo ? " img-src https:;" : "";
   return `${REPORT_PREAMBLE}
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'">
-<title>${brandTitle} · Search Visibility</title><style>${styles}</style></head>
-<body><header><div class="sheet"><div class="product" lang="en">Search Visibility</div><h1>${brandTitle}</h1>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';${imgCsp} style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'">
+<title>${brandTitle} · ${productLabel}</title><style>${styles}</style></head>
+<body><header${headerStyle}><div class="sheet">${logoHtml}<div class="product" lang="en">${productLabel}</div><h1>${brandTitle}</h1>
 ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데이터로 생성했습니다.", "This report uses synthetic sample data.")}</p>` : ""}
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
 <main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}${report.externalSignals ? `<a href="#external-signals">${t("외부 신호", "External signals")}</a>` : ""}${report.geoAssets ? `<a href="#geo-assets">${t("파일 초안", "File drafts")}</a>` : ""}${report.botLogs ? `<a href="#bot-logs">${t("크롤러 로그", "Crawler logs")}</a>` : ""}</nav>
