@@ -1,5 +1,12 @@
 # 변경 이력
 
+## 1.8.0 (2026-12-10)
+
+- 웹 체크리스트와 Chrome 확장에 5개 플랫폼(X·LinkedIn·Slack·Discord·카카오톡) 소셜 카드 비주얼 미리보기를 추가했습니다. `http:`/`https:` 외 이미지 스킴과 비정상 `theme-color`를 차단하고 모든 텍스트를 이스케이프합니다.
+- 웹 체크리스트와 Chrome 확장 팝업에서 1클릭 Markdown 요약 복사, 단일 오프라인 HTML 리포트 내보내기, 로컬 스냅샷 저장 및 이전 점검 대비 Diff 비교를 지원합니다. URL 쿼리 스트링을 구분하고 5개 국어 전환 시에도 실제 대상 변경만 정확히 감지합니다.
+- Next.js, Nuxt, Astro, SvelteKit, Remix, Gatsby, Vite, WordPress, Shopify, Webflow 프레임워크 감지를 네 채널(CLI·MCP·웹·Chrome 확장)에 추가하고, 웹과 확장의 5개 언어 AI 수정 프롬프트에 프레임워크별 수정 가이드를 반영했습니다.
+- Chrome 확장에 `storage` 최소 권한을 추가해 `localhost`/로컬 개발 URL 자동 배지 알림과 공개 도메인 배지 고정 토글을 지원합니다.
+
 ## 1.7.1 (2026-12-09)
 
 - 크롤링 CI가 하위 HTML 페이지의 색인 차단, canonical 누락, AI 크롤러 차단을 규칙 판정과 점수에 반영합니다. 같은 최종 URL은 한 번만 집계하고, 리디렉션 중간 주소에 지정한 색인 예외도 적용합니다.

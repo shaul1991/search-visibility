@@ -12,7 +12,7 @@ import { FRAMEWORK_SPECS, frameworkPromptLine } from "../skills/seo-orchestrator
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
-const APP_VERSION = "1.7.1";
+const APP_VERSION = "1.8.0";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
