@@ -13,6 +13,8 @@ import {
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
 import { renderingEvidence } from "../skills/seo-orchestrator/scripts/rendering-evidence.mjs";
+import { extractSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
+import { detectFramework } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
 
 const MAX_REDIRECTS = 5;
 const MAX_HTML_BYTES = 2 * 1024 * 1024;
@@ -343,7 +345,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       pushItem("access", "WARN", t("리다이렉트", "Redirects"), t(`${hops}홉 리다이렉트 체인 감지 → ${finalUrl.href}`, `${hops}-hop redirect chain → ${finalUrl.href}`));
     }
 
-    function finishAudit({ indexing, canonical, hreflang, structuredData, preview, rendering, draftPage }) {
+    function finishAudit({ indexing, canonical, hreflang, structuredData, preview, framework, rendering, draftPage }) {
       const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
       for (const item of items) counts[item.level]++;
       // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
@@ -390,6 +392,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
         structuredData,
         llms,
         preview,
+        ...(framework && { framework }),
       };
     }
 
@@ -588,12 +591,13 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
         sourcesRead: ["html", "http-header"], sitemapRead: false,
       },
       structuredData,
-      preview: {
-        title: ogTitle || page.title || finalUrl.host,
-        description: ogDesc || desc || "",
-        image: ogImage || null,
+      preview: extractSocialPreview({
         url: finalUrl.href,
-      },
+        title: page.title || "",
+        meta: page.meta,
+        favicon: page.icons?.[0] || "",
+      }),
+      framework: detectFramework({ html: htmlSource, meta: page.meta }),
       rendering: renderingEvidence(htmlSource, { parsed: page, structuredData, bodyComplete: !truncated }),
       draftPage: generation ? pageEvidenceFromHtml(pageRes.body, finalUrl.href, {
         robotsHeaders: xRobots, mergedHeaders: true, bodyComplete: !truncated, parsed: page,

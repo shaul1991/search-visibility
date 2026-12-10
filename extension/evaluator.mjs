@@ -12,6 +12,8 @@ import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, ind
 import { describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
+import { extractSocialPreview } from "./social-preview.mjs";
+import { detectFramework, frameworkPromptLine } from "./framework-detect.mjs";
 
 export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
 
@@ -297,10 +299,13 @@ export function evaluateSelectedAudit(response, targetUrl, lang = "en") {
   const data = normalizePageAccessReport(response, lang);
   const status = data.status ?? data.indexing?.httpStatus;
   return {
+    locale: lang,
     url: data.finalUrl || targetUrl, status, host: data.host, isPublic: true, score: data.score, counts: data.counts, items: data.items,
     ciRules: data.ciRules, ciScore: data.ciScore, generation: data.generation, renderingEvidence: data.renderingEvidence,
     crawlerMatrix: data.crawlerMatrix, crawlerUnverified: data.crawlerUnverified, llms: data.llms, indexing: data.indexing,
     robots: data.robots, canonical: data.canonical, hreflang: data.hreflang, structuredData: data.structuredData,
+    ...(data.preview && { preview: data.preview }),
+    ...(data.framework && { framework: data.framework }),
     truncated: data.truncated, ...(data.pageAccess && { pageAccess: data.pageAccess }),
   };
 }
@@ -419,7 +424,20 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     ? [pageEvidenceFromHtml(snapshot.draftHtml, snapshot.url, { headersObserved: false, bodyComplete: !snapshot.draftTruncated })]
     : [] });
 
+  const preview = pageAccess ? undefined : extractSocialPreview({
+    url: snapshot.url,
+    title: snapshot.title,
+    meta: snapshot.meta,
+    favicon: snapshot.favicon,
+  });
+  const framework = pageAccess ? null : detectFramework({
+    html: snapshot.draftHtml || "",
+    meta: snapshot.meta,
+    domHints: snapshot.domHints || null,
+  });
+
   return {
+    locale: lang,
     url: snapshot.url,
     host: urlObj.host,
     isPublic: !isLocal,
@@ -432,6 +450,8 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     ...(ciGate && { ciGate }),
     ...(sarif && { sarif: ciGateSarif(ciGate) }),
     ...(drafts && { generation: drafts }),
+    ...(preview && { preview }),
+    ...(framework && { framework }),
     ...(!pageAccess && Number.isSafeInteger(snapshot.visibleBodyChars) && { renderedEvidence: {
       title: snapshot.title?.trim().replace(/\s+/gu, " ").slice(0, 240) || null,
       description: snapshot.meta?.description?.trim().replace(/\s+/gu, " ").slice(0, 400) || null,
@@ -552,6 +572,8 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
 
   const t = P[lang] || P.en;
   const lines = [t.intro, "", CRAWLER_SCOPE_NOTES[lang] || CRAWLER_SCOPE_NOTES.en];
+  const fwLine = frameworkPromptLine(report.framework, lang);
+  if (fwLine) lines.push(fwLine);
   const indexing = report.indexing;
   if (indexing?.blocks?.length) {
     for (const block of indexing.blocks) lines.push(`${t.evidence}${block.source} · ${block.scope}: ${block.directive} (${block.raw})${block.ambiguous ? ` ${t.ambiguous}` : ""}`);

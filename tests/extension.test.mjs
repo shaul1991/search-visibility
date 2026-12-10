@@ -14,7 +14,7 @@ import { CRAWLERS } from "../extension/robots.mjs";
 test("extension manifest.json is valid Manifest V3 with minimal permissions", () => {
   const manifest = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "contextMenus"]);
+  assert.deepEqual(manifest.permissions, ["activeTab", "scripting", "contextMenus", "storage"]);
   assert.equal(manifest.background.service_worker, "background.mjs");
   assert.equal(manifest.action.default_popup, "popup.html");
 });

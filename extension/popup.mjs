@@ -5,6 +5,8 @@ import { CI_GATE_COPY, renderCiGate } from "./ci-gate-copy.mjs";
 import { localizeLlmsItems } from "./llms-status.mjs";
 import { describePageAccess, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
+import { renderSocialPreview } from "./social-preview.mjs";
+import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "./popup-export.mjs";
 
 import { CRAWLERS, CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
@@ -12,6 +14,10 @@ const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 const RELEASE_API = "https://api.github.com/repos/shaul1991/search-visibility/releases/latest";
 const UPDATE_CACHE_KEY = "sv_ext_latest_release";
 const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const SNAPSHOTS_KEY = "sv_snapshots_v1";
+const PINNED_HOSTS_KEY = "sv_pinned_hosts";
+const HOST_BADGES_KEY = "sv_host_badges";
+const MAX_SNAPSHOTS = 50;
 
 const UPDATE_LABELS = {
   en: "Update",
@@ -51,6 +57,10 @@ const UI = {
     checksTitle: "Checklist Details",
     scoreLabel: "Checklist score",
     importLink: "Import data & compare reports ↗",
+    pinDomain: "Pin domain badge",
+    unpinDomain: "Unpin domain badge",
+    localBadgeActive: "Local dev badge active",
+    pinnedBadgeActive: "Badge pinned for this host",
   },
   ko: {
     truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
@@ -81,6 +91,10 @@ const UI = {
     checksTitle: "상세 체크리스트",
     scoreLabel: "체크리스트 점수",
     importLink: "자료 가져오기·보고서 비교 ↗",
+    pinDomain: "이 도메인 배지 고정",
+    unpinDomain: "도메인 배지 해제",
+    localBadgeActive: "로컬 개발 배지 자동 활성",
+    pinnedBadgeActive: "고정 도메인 배지 활성",
   },
   ja: {
     truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
@@ -111,6 +125,10 @@ const UI = {
     checksTitle: "詳細チェックリスト",
     scoreLabel: "チェックリストのスコア",
     importLink: "データ取り込み・レポート比較 ↗",
+    pinDomain: "このドメインをバッジ固定",
+    unpinDomain: "バッジ固定を解除",
+    localBadgeActive: "ローカル開発バッジ有効",
+    pinnedBadgeActive: "固定ドメインバッジ有効",
   },
   es: {
     truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
@@ -141,6 +159,10 @@ const UI = {
     checksTitle: "Lista de verificación",
     scoreLabel: "Puntuación de la lista de verificación",
     importLink: "Importar datos y comparar informes ↗",
+    pinDomain: "Fijar insignia del dominio",
+    unpinDomain: "Quitar insignia del dominio",
+    localBadgeActive: "Insignia local activa",
+    pinnedBadgeActive: "Insignia fijada para este host",
   },
   zh: {
     truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
@@ -171,6 +193,10 @@ const UI = {
     checksTitle: "详细检查项",
     scoreLabel: "检查表评分",
     importLink: "导入数据与对比报告 ↗",
+    pinDomain: "固定此域名角标",
+    unpinDomain: "取消域名角标",
+    localBadgeActive: "本地开发角标已启用",
+    pinnedBadgeActive: "已固定此域名角标",
   },
 };
 
@@ -223,6 +249,19 @@ async function collectInPage(draftsOnly = false) {
   const manifest = document.querySelector('link[rel="manifest"]')?.getAttribute("href") || "";
   const h1s = [...document.querySelectorAll("h1")];
   const jsonLd = [...document.querySelectorAll("script[type]")].filter((s) => s.getAttribute("type").trim().toLowerCase() === "application/ld+json" && !s.closest("svg, math")).map((s) => s.textContent?.trim() || "");
+  const domHints = {
+    generator: meta.generator || "",
+    hasNextData: Boolean(document.querySelector('#__NEXT_DATA__, script[src*="/_next/static/"], next-route-announcer')),
+    hasNuxt: Boolean(document.querySelector('#__nuxt, script[src*="/_nuxt/"]')),
+    hasAstro: Boolean(document.querySelector("astro-island")),
+    hasSvelteKit: Boolean(document.querySelector('[data-sveltekit-preload-data], script[src*="/_app/immutable/"]')),
+    hasRemix: Boolean(typeof window !== "undefined" && typeof window.__remixContext !== "undefined"),
+    hasGatsby: Boolean(document.querySelector("#___gatsby")),
+    hasShopify: Boolean(document.querySelector('script[src*="cdn.shopify.com"], link[href*="cdn.shopify.com"]')),
+    hasWebflow: Boolean(document.documentElement?.getAttribute?.("data-wf-site") !== null && document.documentElement?.getAttribute?.("data-wf-site") !== undefined),
+    hasWordPress: Boolean(document.querySelector('link[href*="/wp-content/"], script[src*="/wp-includes/"]')),
+    hasVite: Boolean(document.querySelector('script[src*="/@vite/client"], script[type="module"][src*="/src/main."]')),
+  };
 
   // <base href>가 다른 출처를 가리켜도 항상 페이지 출처의 파일을 읽는다.
   async function safeText(path, { limit = 200000, skipErrorBody = false } = {}) {
@@ -267,6 +306,7 @@ async function collectInPage(draftsOnly = false) {
     h1Count: h1s.length,
     firstH1: h1s[0]?.textContent?.trim().slice(0, 80) || "",
     jsonLd,
+    domHints,
     visibleBodyChars: (document.querySelector("main, article, [role=main]") ?? document.body)?.innerText?.trim().replace(/\s+/gu, " ").length ?? 0,
     robots,
     llmsTxt,
@@ -283,7 +323,65 @@ let overrides = {};
 let excludeIntent = false;
 const ciSelection = new Set();
 let minimum, severity, activeTabId;
+let previewPlatform = "x";
+let savedSnapshots = {};
+let pinnedHosts = [];
 const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
+
+async function storageGet(keys) {
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    try { return await chrome.storage.local.get(keys); } catch {}
+  }
+  const out = {};
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) out[key] = JSON.parse(raw);
+    } catch {}
+  }
+  return out;
+}
+
+async function storageSet(values) {
+  if (typeof chrome !== "undefined" && chrome.storage?.local) {
+    try { await chrome.storage.local.set(values); return; } catch {}
+  }
+  for (const [key, val] of Object.entries(values)) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+}
+
+async function loadLocalState() {
+  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY]);
+  savedSnapshots = data[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object" ? data[SNAPSHOTS_KEY] : {};
+  pinnedHosts = Array.isArray(data[PINNED_HOSTS_KEY]) ? data[PINNED_HOSTS_KEY] : [];
+}
+
+async function updateTabBadgeForReport(report) {
+  if (!activeTabId || mode !== "tab" || !report || report.pageAccess) return;
+  const monitored = !report.isPublic || pinnedHosts.includes(report.host);
+  const counts = monitored ? report.counts : null;
+  if (typeof chrome !== "undefined" && chrome.action?.setBadgeText) {
+    try {
+      if (!counts) {
+        await chrome.action.setBadgeText({ tabId: activeTabId, text: "" });
+      } else {
+        const text = counts.FAIL > 0 ? String(counts.FAIL > 99 ? "99+" : counts.FAIL)
+          : counts.WARN > 0 ? String(counts.WARN > 99 ? "99+" : counts.WARN) : "✓";
+        const color = counts.FAIL > 0 ? "#dc2626" : counts.WARN > 0 ? "#d97706" : "#16a34a";
+        await chrome.action.setBadgeText({ tabId: activeTabId, text });
+        await chrome.action.setBadgeBackgroundColor?.({ tabId: activeTabId, color });
+      }
+    } catch {}
+  }
+  if (monitored) {
+    const data = await storageGet([HOST_BADGES_KEY]);
+    const badges = data[HOST_BADGES_KEY] && typeof data[HOST_BADGES_KEY] === "object" ? data[HOST_BADGES_KEY] : {};
+    badges[normalizeSnapshotKey(report.url)] = { counts: report.counts, checkedAt: Date.now() };
+    const entries = Object.entries(badges).sort((a, b) => (b[1]?.checkedAt || 0) - (a[1]?.checkedAt || 0)).slice(0, MAX_SNAPSHOTS);
+    await storageSet({ [HOST_BADGES_KEY]: Object.fromEntries(entries) });
+  }
+}
 
 async function fetchRemoteAudit(targetUrl, drafts = false) {
   const apiLang = lang === "ko" ? "ko" : "en";
@@ -379,6 +477,17 @@ function render() {
   const webLink = report.isPublic
     ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}${selectedRules.length ? "&failOn=" + encodeURIComponent(selectedRules.join(",")) : ""}${minimum === undefined ? "" : "&minScore=" + minimum}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
+  const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
+  const snapKey = normalizeSnapshotKey(report.url);
+  const currentSnap = createSnapshotRecord(report);
+  const diff = !report.pageAccess && savedSnapshots[snapKey] ? diffSnapshots(savedSnapshots[snapKey], currentSnap) : null;
+  const isPinned = pinnedHosts.includes(report.host);
+  const pinRow = mode === "tab" && !report.pageAccess
+    ? (!report.isPublic
+      ? `<div class="pin-row"><span>${esc(t.localBadgeActive)}</span></div>`
+      : `<div class="pin-row"><span>${esc(isPinned ? t.pinnedBadgeActive : report.host)}</span><button type="button" class="btn-outline" id="toggle-pin-btn" style="padding:2px 8px;font-size:11px">${esc(isPinned ? t.unpinDomain : t.pinDomain)}</button></div>`)
+    : "";
+  updateTabBadgeForReport(report);
 
   const modeBanner = selectedUrl
     ? `<div class="card" style="background:#f3faf6;border-color:#b7d8c7;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px">
@@ -400,6 +509,7 @@ function render() {
         <div>
           ${report.score == null ? `<div class="score">${esc(accessCopy.scoreUnavailable)}</div>` : `<div class="score">${esc(report.score)}<span style="font-size:13px;color:var(--muted)"> / 100</span></div>`}
           <div class="url-line">${esc(report.url)}</div>
+          ${report.framework?.name ? `<div class="fw-pill">${esc(report.framework.name)}</div>` : ""}
           ${renderAuditHelp("checklist-score", lang, esc, t.scoreLabel)}
         </div>
       </div>
@@ -408,12 +518,19 @@ function render() {
       </div>
       <label class="intent"><input type="checkbox" id="exclude-intent"${excludeIntent ? " checked" : ""} /> ${esc(t.excludeIntent)}</label>
       ${mode === "tab" ? `<div class="scope-note">${esc(t.tabScope)}</div>` : ""}
+      ${pinRow}
       <div class="actions">
         <button type="button" class="btn-primary" id="copy-prompt">${esc(t.copyPrompt)}</button>
+        <button type="button" class="btn-outline" id="copy-md-btn">${esc(exp.copyMd)}</button>
+        <button type="button" class="btn-outline" id="download-html-btn">${esc(exp.downloadHtml)}</button>
+        ${report.pageAccess ? "" : `<button type="button" class="btn-outline" id="save-snapshot-btn">${esc(exp.saveSnapshot)}</button>`}
         ${webLink}
       </div>
       <pre class="prompt-box">${esc(prompt)}</pre>
     </section>
+
+    ${renderSnapshotDiff(diff, lang, esc)}
+    ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
 
     ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey)}
     ${report.pageAccess ? "" : renderDrafts(report.generation, roadmap, esc)}
@@ -468,6 +585,49 @@ function render() {
     await navigator.clipboard.writeText(prompt).catch(() => {});
     e.target.textContent = t.copied;
     setTimeout(() => { e.target.textContent = t.copyPrompt; }, 1400);
+  });
+
+  document.getElementById("copy-md-btn")?.addEventListener("click", async (e) => {
+    await navigator.clipboard.writeText(buildMarkdownReport(report, lang)).catch(() => {});
+    e.target.textContent = exp.copiedMd;
+    setTimeout(() => { e.target.textContent = exp.copyMd; }, 1400);
+  });
+
+  document.getElementById("download-html-btn")?.addEventListener("click", () => {
+    const safeHost = (report.host || "report").replace(/[^a-z0-9.-]/gi, "_");
+    downloadTextFile(buildStandaloneHtmlReport(report, lang), `search-visibility-${safeHost}.html`, "text/html;charset=utf-8", document);
+  });
+
+  document.getElementById("save-snapshot-btn")?.addEventListener("click", async (e) => {
+    savedSnapshots[snapKey] = createSnapshotRecord(report);
+    const entries = Object.entries(savedSnapshots).sort((a, b) => (b[1]?.checkedAt || 0) - (a[1]?.checkedAt || 0)).slice(0, MAX_SNAPSHOTS);
+    savedSnapshots = Object.fromEntries(entries);
+    await storageSet({ [SNAPSHOTS_KEY]: savedSnapshots });
+    e.target.textContent = exp.savedSnapshot;
+    setTimeout(() => { render(); }, 400);
+  });
+
+  document.getElementById("clear-snapshot-btn")?.addEventListener("click", async () => {
+    delete savedSnapshots[snapKey];
+    await storageSet({ [SNAPSHOTS_KEY]: savedSnapshots });
+    render();
+  });
+
+  document.getElementById("toggle-pin-btn")?.addEventListener("click", async () => {
+    if (pinnedHosts.includes(report.host)) {
+      pinnedHosts = pinnedHosts.filter((h) => h !== report.host);
+    } else {
+      pinnedHosts = [...pinnedHosts, report.host].slice(-MAX_SNAPSHOTS);
+    }
+    await storageSet({ [PINNED_HOSTS_KEY]: pinnedHosts });
+    render();
+  });
+
+  document.querySelectorAll("[data-preview-platform]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      previewPlatform = btn.getAttribute("data-preview-platform") || "x";
+      render();
+    });
   });
 
   const grid = document.querySelector(".bot-grid");
@@ -599,6 +759,7 @@ async function init() {
   renderUpdateBadge();
   renderImportLink();
   checkLatestRelease();
+  await loadLocalState();
   const t = UI[lang] || UI.en;
   document.getElementById("lang-select").value = lang;
   document.getElementById("status-msg").textContent = t.loading;

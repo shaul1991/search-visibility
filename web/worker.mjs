@@ -6,10 +6,13 @@ import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orch
 import { LLMS_STATUS_COPY, llmsContentFinding, llmsHttpFinding, llmsPromptLines, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
 import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
+import { SOCIAL_PREVIEW_COPY, SOCIAL_PREVIEW_PLATFORMS, renderSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
+import { EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
+import { FRAMEWORK_SPECS, frameworkPromptLine } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
-const APP_VERSION = "1.7.1";
+const APP_VERSION = "1.8.0";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -197,6 +200,37 @@ function renderHtml(origin) {
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     .skip-link { position: absolute; left: -9999px; top: 0; z-index: 1000; background: #fff; color: #0f3d28; padding: 10px 14px; font-weight: 700; border-radius: 0 0 8px 0; text-decoration: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
     .skip-link:focus { left: 12px; top: 8px; outline: 3px solid #16a34a; outline-offset: 2px; }
+    .fw-pill { display: inline-flex; align-items: center; margin-top: 6px; padding: 2px 9px; border-radius: 999px; background: #eef6f1; color: var(--brand); font-size: 12px; font-weight: 700; }
+    .section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 700; font-size: 16px; }
+    .scope-note { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+    .diff-list { margin: 10px 0 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+    .sp-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
+    .sp-tab { background: #f2f4f0; color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .sp-tab.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+    .sp-stage { max-width: 520px; }
+    .sp-card { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+    .sp-media-wide { width: 100%; aspect-ratio: 1.91 / 1; background: #ecefe9; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .sp-media-wide img, .sp-media-square img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sp-x-compact { display: flex; align-items: stretch; }
+    .sp-media-square { width: 120px; min-height: 120px; flex-shrink: 0; background: #ecefe9; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .sp-empty, .sp-empty-inline { color: var(--muted); font-size: 12px; text-align: center; padding: 10px; }
+    .sp-empty-inline { text-align: left; padding: 6px 0 0; }
+    .sp-body { padding: 11px 14px; min-width: 0; }
+    .sp-title { font-weight: 700; font-size: 14px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .sp-desc { font-size: 12px; color: var(--muted); margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .sp-domain { font-size: 11px; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sp-linkedin .sp-body { background: #f3f6f8; }
+    .sp-slack { display: flex; border: 0; border-radius: 0; background: transparent; }
+    .sp-slack-bar { width: 4px; border-radius: 2px; background: #d1d5db; flex-shrink: 0; }
+    .sp-slack .sp-title { color: #1264a3; }
+    .sp-media-slack img { margin-top: 8px; max-width: 100%; max-height: 180px; border-radius: 6px; object-fit: cover; display: block; }
+    .sp-discord { background: #2b2d31; color: #f2f3f5; border: 0; border-left: 4px solid #1b3a2d; border-radius: 6px; }
+    .sp-discord .sp-domain { color: #b5bac1; }
+    .sp-discord .sp-title { color: #00a8fc; }
+    .sp-discord .sp-desc { color: #dbdee1; }
+    .sp-media-discord img { margin-top: 8px; max-width: 100%; max-height: 180px; border-radius: 4px; object-fit: cover; display: block; }
+    .sp-kakao { border-color: #e5e0c8; background: #fffef7; }
+    .sp-kakao .sp-domain { border-top: 1px solid #f0ebd6; padding-top: 6px; margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -387,6 +421,30 @@ function renderHtml(origin) {
     const describePageAccess = ${describePageAccess.toString()};
     const pageAccessPrompt = ${pageAccessPrompt.toString()};
     const ROADMAP_COPY = ${JSON.stringify(ROADMAP_COPY)};
+    const SOCIAL_PREVIEW_PLATFORMS = ${JSON.stringify(SOCIAL_PREVIEW_PLATFORMS)};
+    const SOCIAL_PREVIEW_COPY = ${JSON.stringify(SOCIAL_PREVIEW_COPY)};
+    const renderSocialPreview = ${renderSocialPreview.toString()};
+    const EXPORT_COPY = ${JSON.stringify(EXPORT_COPY)};
+    const normalizeSnapshotKey = ${normalizeSnapshotKey.toString()};
+    const createSnapshotRecord = ${createSnapshotRecord.toString()};
+    const diffSnapshots = ${diffSnapshots.toString()};
+    const renderSnapshotDiff = ${renderSnapshotDiff.toString()};
+    const buildMarkdownReport = ${buildMarkdownReport.toString()};
+    const buildStandaloneHtmlReport = ${buildStandaloneHtmlReport.toString()};
+    const downloadTextFile = ${downloadTextFile.toString()};
+    const FRAMEWORK_SPECS = ${JSON.stringify(FRAMEWORK_SPECS)};
+    const frameworkPromptLine = ${frameworkPromptLine.toString()};
+    let previewPlatform = "x";
+    const WEB_SNAPSHOTS_KEY = "sv_web_snapshots_v1";
+    function loadWebSnapshots() {
+      try { const raw = localStorage.getItem(WEB_SNAPSHOTS_KEY); return raw ? JSON.parse(raw) : {}; } catch { return {}; }
+    }
+    function saveWebSnapshots(map) {
+      try {
+        const entries = Object.entries(map).sort((a, b) => (b[1]?.checkedAt || 0) - (a[1]?.checkedAt || 0)).slice(0, 50);
+        localStorage.setItem(WEB_SNAPSHOTS_KEY, JSON.stringify(Object.fromEntries(entries)));
+      } catch {}
+    }
     const CI_RULES = ${JSON.stringify(CI_RULES)};
     const CI_SEVERITIES = ${JSON.stringify(CI_SEVERITIES)};
     const COPY = {
@@ -940,6 +998,8 @@ function renderHtml(origin) {
 
       const t = P[currentLang] || P.en;
       const lines = [t.intro, "", (COPY[currentLang] || COPY.en).crawlerScope];
+      const fwLine = frameworkPromptLine(data.framework, currentLang);
+      if (fwLine) lines.push(fwLine);
       const indexing = data.indexing;
       if (indexing) {
         (indexing.blocks || []).forEach((b) => lines.push(t.evidence + b.source + " · " + b.scope + ": " + b.directive + " (" + b.raw + ")" + (b.ambiguous ? " " + t.ambiguous : "")));
@@ -1078,6 +1138,10 @@ function renderHtml(origin) {
       }).join("");
 
       const unread = (data.crawlerUnverified || []).length > 0;
+      const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
+      const snapKey = normalizeSnapshotKey(data.finalUrl);
+      const webSnapshots = loadWebSnapshots();
+      const diff = !data.pageAccess && webSnapshots[snapKey] ? diffSnapshots(webSnapshots[snapKey], createSnapshotRecord(data)) : null;
       const score = data.pageAccess ? esc(accessCopy.scoreUnavailable)
         : esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span>';
       results.innerHTML =
@@ -1093,14 +1157,20 @@ function renderHtml(origin) {
           '</div>' +
           '<div class="stat-card" style="grid-column: span 2"><div class="stat-label">' + esc(c.targetLabel) + ' · HTTP ' + esc(data.status) + help("http-status", c.targetLabel) + '</div>' +
             '<div style="font-size:16px;font-weight:700;word-break:break-all">' + esc(data.finalUrl) + '</div>' +
+            (data.framework?.name ? '<div class="fw-pill">' + esc(data.framework.name) + '</div>' : '') +
             '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.pageAccess ? accessCopy[data.pageAccess.reason] : data.preview?.title || "") + '</div>' +
             (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
+              '<button type="button" class="btn-outline" id="copy-md-btn">' + esc(exp.copyMd) + '</button>' +
+              '<button type="button" class="btn-outline" id="download-html-btn">' + esc(exp.downloadHtml) + '</button>' +
               '<button type="button" class="btn-outline" id="download-json-btn">' + esc(c.downloadJson) + '</button>' +
+              (data.pageAccess ? '' : '<button type="button" class="btn-outline" id="save-snapshot-btn">' + esc(exp.saveSnapshot) + '</button>') +
             '</div>' +
           '</div>' +
         '</div>' +
+        renderSnapshotDiff(diff, lang, esc) +
+        (data.pageAccess ? '' : renderSocialPreview(data.preview, lang, esc, previewPlatform)) +
         renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey) +
         (data.pageAccess ? '' : renderDrafts(data.generation, roadmap, esc)) +
         '<section class="card prompt-card">' +
@@ -1204,6 +1274,39 @@ function renderHtml(origin) {
         a.href = URL.createObjectURL(blob);
         a.download = "search-visibility-" + (data.host || "report") + ".json";
         a.click();
+      });
+
+      document.getElementById("copy-md-btn")?.addEventListener("click", async (e) => {
+        await navigator.clipboard.writeText(buildMarkdownReport(data, lang)).catch(() => {});
+        e.target.textContent = exp.copiedMd;
+        setTimeout(() => { e.target.textContent = exp.copyMd; }, 1600);
+      });
+
+      document.getElementById("download-html-btn")?.addEventListener("click", () => {
+        const safeHost = (data.host || "report").replace(/[^a-z0-9.-]/gi, "_");
+        downloadTextFile(buildStandaloneHtmlReport(data, lang), "search-visibility-" + safeHost + ".html", "text/html;charset=utf-8", document);
+      });
+
+      document.getElementById("save-snapshot-btn")?.addEventListener("click", (e) => {
+        const map = loadWebSnapshots();
+        map[snapKey] = createSnapshotRecord(data);
+        saveWebSnapshots(map);
+        e.target.textContent = exp.savedSnapshot;
+        setTimeout(() => { renderReport(data); }, 400);
+      });
+
+      document.getElementById("clear-snapshot-btn")?.addEventListener("click", () => {
+        const map = loadWebSnapshots();
+        delete map[snapKey];
+        saveWebSnapshots(map);
+        renderReport(data);
+      });
+
+      document.querySelectorAll("[data-preview-platform]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          previewPlatform = btn.getAttribute("data-preview-platform") || "x";
+          renderReport(data);
+        });
       });
     }
 
