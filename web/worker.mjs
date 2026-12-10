@@ -9,10 +9,11 @@ import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestr
 import { SOCIAL_PREVIEW_COPY, SOCIAL_PREVIEW_PLATFORMS, renderSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
 import { EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
 import { FRAMEWORK_SPECS, frameworkPromptLine } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
+import { BADGE_COPY, buildBadgeMarkdown, renderVisibilityBadgeSvg } from "../skills/seo-orchestrator/scripts/badge-svg.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
-const APP_VERSION = "1.8.0";
+const APP_VERSION = "1.9.0";
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -434,6 +435,8 @@ function renderHtml(origin) {
     const downloadTextFile = ${downloadTextFile.toString()};
     const FRAMEWORK_SPECS = ${JSON.stringify(FRAMEWORK_SPECS)};
     const frameworkPromptLine = ${frameworkPromptLine.toString()};
+    const BADGE_COPY = ${JSON.stringify(BADGE_COPY)};
+    const buildBadgeMarkdown = ${buildBadgeMarkdown.toString()};
     let previewPlatform = "x";
     const WEB_SNAPSHOTS_KEY = "sv_web_snapshots_v1";
     function loadWebSnapshots() {
@@ -1139,6 +1142,7 @@ function renderHtml(origin) {
 
       const unread = (data.crawlerUnverified || []).length > 0;
       const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
+      const badgeCopy = BADGE_COPY[lang] || BADGE_COPY.en;
       const snapKey = normalizeSnapshotKey(data.finalUrl);
       const webSnapshots = loadWebSnapshots();
       const diff = !data.pageAccess && webSnapshots[snapKey] ? diffSnapshots(webSnapshots[snapKey], createSnapshotRecord(data)) : null;
@@ -1162,6 +1166,7 @@ function renderHtml(origin) {
             (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
+              '<button type="button" class="btn-outline" id="copy-badge-btn">' + esc(badgeCopy.copyBadge) + '</button>' +
               '<button type="button" class="btn-outline" id="copy-md-btn">' + esc(exp.copyMd) + '</button>' +
               '<button type="button" class="btn-outline" id="download-html-btn">' + esc(exp.downloadHtml) + '</button>' +
               '<button type="button" class="btn-outline" id="download-json-btn">' + esc(c.downloadJson) + '</button>' +
@@ -1280,6 +1285,12 @@ function renderHtml(origin) {
         await navigator.clipboard.writeText(buildMarkdownReport(data, lang)).catch(() => {});
         e.target.textContent = exp.copiedMd;
         setTimeout(() => { e.target.textContent = exp.copyMd; }, 1600);
+      });
+
+      document.getElementById("copy-badge-btn")?.addEventListener("click", async (e) => {
+        await navigator.clipboard.writeText(buildBadgeMarkdown(data.finalUrl, { lang })).catch(() => {});
+        e.target.textContent = badgeCopy.copiedBadge;
+        setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1600);
       });
 
       document.getElementById("download-html-btn")?.addEventListener("click", () => {
@@ -1433,6 +1444,52 @@ export default {
       const lang = url.searchParams.get("lang");
       if (lang !== null) target.searchParams.set("lang", lang);
       return Response.redirect(target.href, 302);
+    }
+
+    if (url.pathname === "/api/badge.svg") {
+      const target = url.searchParams.get("url");
+      const label = url.searchParams.get("label") || "Search & AI Visibility";
+      const style = url.searchParams.get("style") === "flat-square" ? "flat-square" : "flat";
+      const svgHeaders = (maxAge = 600) => ({
+        "Content-Type": "image/svg+xml; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": `public, max-age=${maxAge}`,
+      });
+      if (!target) {
+        return new Response(renderVisibilityBadgeSvg({ label, value: "missing url", style }), { status: 400, headers: svgHeaders(60) });
+      }
+      let normalized;
+      try {
+        normalized = validatePublicUrl(target).href;
+      } catch {
+        return new Response(renderVisibilityBadgeSvg({ label, value: "invalid url", style }), { status: 400, headers: svgHeaders(60) });
+      }
+      const ip = request.headers.get("CF-Connecting-IP") || request.headers.get("X-Forwarded-For") || "local";
+      const rate = checkRateLimit(ip);
+      if (!rate.ok) {
+        return new Response(renderVisibilityBadgeSvg({ label, value: "rate limited", style }), {
+          status: 429,
+          headers: { ...svgHeaders(30), "Retry-After": String(rate.retryAfter || 60) },
+        });
+      }
+      const cache = typeof caches !== "undefined" ? caches.default : null;
+      const cacheUrl = new URL("/api/badge.svg", origin);
+      cacheUrl.search = new URLSearchParams({ url: normalized, label: label.slice(0, 40), style, schema: "1" });
+      const cacheKey = new Request(cacheUrl.href);
+      if (cache) {
+        const cached = await cache.match(cacheKey);
+        if (cached) return cached;
+      }
+      try {
+        const report = await runWebAudit(normalized, { lang: "en" });
+        const svg = renderVisibilityBadgeSvg({ label, score: report.score, style });
+        const resp = new Response(svg, { status: 200, headers: svgHeaders(600) });
+        if (cache && ctx?.waitUntil) ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+        return resp;
+      } catch {
+        return new Response(renderVisibilityBadgeSvg({ label, value: "error", style }), { status: 502, headers: svgHeaders(60) });
+      }
     }
 
     if (url.pathname === "/api/audit") {

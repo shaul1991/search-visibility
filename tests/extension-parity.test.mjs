@@ -12,6 +12,9 @@ import { describePageAccess, PAGE_ACCESS_COPY } from "../extension/page-access.m
 import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { renderSocialPreview } from "../extension/social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "../extension/popup-export.mjs";
+import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "../extension/bot-view-gap.mjs";
+import { buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper } from "../extension/citation-clipper.mjs";
+import { BADGE_COPY, buildBadgeMarkdown } from "../extension/badge-svg.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { auditLlms } from "../skills/seo-orchestrator/scripts/llms-audit.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
@@ -423,6 +426,9 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
     localizeLlmsItems, PAGE_ACCESS_COPY, describePageAccess,
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
     renderSocialPreview, EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff,
+    BOT_VIEW_COPY, compareBotView, renderBotViewGap,
+    buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper,
+    BADGE_COPY, buildBadgeMarkdown,
     URL, AbortSignal, setTimeout,
     navigator: { languages },
     localStorage: { getItem: () => null, setItem() {} },

@@ -49,7 +49,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
-| Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・Markdown/HTML出力とスナップショット差分・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト（[`extension/`](extension/)） |
+| Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・Markdown/HTML出力とスナップショット差分・ボットビュー（生SSR vs DOM）比較・AI引用クリッパー（APIキー不要で `observations.json` 出力）・ライブSVGバッジコピー・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト（[`extension/`](extension/)） |
 | ブラウザ・MCPでのレポート取り込み | ブラウザまたは MCP の `build_report` で実測データからレポートを作成。[Webの取り込み画面](https://search-visibility.js.org/import/)や拡張機能で保存したレポートを1つ開くか、最大10件を比較。ファイルはブラウザ内で処理 |
 
 ```sh

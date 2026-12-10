@@ -49,7 +49,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
-| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、一键导出 Markdown/HTML 与快照对比、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词（加载 [`extension/`](extension/) 目录） |
+| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、一键导出 Markdown/HTML 与快照对比、实时爬虫视图（原始 SSR vs DOM）对比、AI 引用采集器（无需 API Key 导出 `observations.json`）、实时 SVG 徽章复制、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词（加载 [`extension/`](extension/) 目录） |
 | 浏览器与 MCP 报告导入 | 在浏览器或通过 MCP 的 `build_report` 用实测数据生成报告。在[网页导入页面](https://search-visibility.js.org/import/)或扩展中打开一份已保存的报告或最多对比十份。文件在浏览器内处理 |
 
 ```sh

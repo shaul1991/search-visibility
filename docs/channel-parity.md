@@ -26,6 +26,9 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Framework detection & tailored AI fix prompts | `framework` field in JSON | `audit_url`, `audit_site` (`framework` field) | `framework` badge & framework-aware AI fix prompt | `framework` badge & framework-aware AI fix prompt |
 | Quick Markdown/HTML export & local snapshot diff | `render --output`/`--html` & `compare` | `render_report` & `compare_reports` | 1-click Markdown copy, standalone HTML export & localStorage snapshot diff | 1-click Markdown copy, standalone HTML export & local snapshot diff |
 | Local / pinned domain toolbar badge | No (browser toolbar only) | No | No | Yes (automatic for `localhost`/local URLs; opt-in pin for public hosts) |
+| Bot View (SSR vs rendered DOM gap) | Static vs rendered capture via `--merge-signals` | `merge_external_signals` | Raw SSR HTML & HTTP headers via `/api/audit` | 1-click live SSR vs DOM comparison in popup (calls `/api/audit` for public URLs) + AI fix prompt |
+| AI Citation Clipper (`observations.json`) | Analyzes exported `observations.json` | `build_report` / `compare_report_history` | Import exported clips on `/import/` | 1-click local clip on ChatGPT, Perplexity, Gemini, Claude, Copilot, Google AI, Naver AI tabs |
+| Live SVG status badge (`/api/badge.svg`) | — | — | `GET /api/badge.svg?url=...` + 1-click Badge Markdown copy | 1-click Badge Markdown copy for public URLs |
 
 All four channels use the same Kimi crawler rules. A block for `Kimi-SearchBot` or `Kimi-User` produces a WARN. A block for the training crawler `KimiBot` is informational. DeepSeek access cannot be assessed from robots.txt because its search documentation does not identify a crawler or describe its robots.txt handling. [Crawler judgement rules](page-signals.en.md)
 
