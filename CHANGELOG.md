@@ -1,5 +1,11 @@
 # 변경 이력
 
+## 1.9.0 (2026-12-10)
+
+- Chrome 확장 팝업에 **봇 뷰(원본 SSR vs 브라우저 DOM) 실시간 대조**를 추가했습니다. 공개 URL에서 Worker `/api/audit` 원본 응답과 현재 탭 DOM을 비교해 CSR 전용 `<title>`·`meta description`·`JSON-LD`·본문 누락 및 DOM에서 미관측되는 HTTP `X-Robots-Tag` 헤더 차단을 표시하고 AI 수정 프롬프트에 반영합니다.
+- Chrome 확장에 **AI 인용 클리퍼(AI Citation Clipper)**를 추가했습니다. API 키 없이 ChatGPT Search·Perplexity·Gemini·Claude·Microsoft Copilot·Google AI Overviews·Naver AI Briefing 탭에서 질문·답변·외부 인용 URL을 로컬 수집하고 `observations.config.json`으로 내보내 SoV·Citation Gap 분석에 바로 사용할 수 있습니다.
+- Cloudflare Worker에 **실시간 `/api/badge.svg?url=...` 엔드포인트**(SSRF 방어·레이트 리밋·10분 Edge 캐시·XML 이스케이프)를 추가하고, 웹 체크리스트와 Chrome 확장 팝업에 5개 언어 **배지 Markdown 복사** 버튼을 추가했습니다.
+
 ## 1.8.0 (2026-12-10)
 
 - 웹 체크리스트와 Chrome 확장에 5개 플랫폼(X·LinkedIn·Slack·Discord·카카오톡) 소셜 카드 비주얼 미리보기를 추가했습니다. `http:`/`https:` 외 이미지 스킴과 비정상 `theme-color`를 차단하고 모든 텍스트를 이스케이프합니다.

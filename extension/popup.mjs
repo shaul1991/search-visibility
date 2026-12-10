@@ -7,6 +7,9 @@ import { describePageAccess, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 import { renderSocialPreview } from "./social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "./popup-export.mjs";
+import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "./bot-view-gap.mjs";
+import { buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper } from "./citation-clipper.mjs";
+import { BADGE_COPY, buildBadgeMarkdown } from "./badge-svg.mjs";
 
 import { CRAWLERS, CRAWLER_SCOPE_NOTES } from "./robots.mjs";
 
@@ -17,7 +20,9 @@ const UPDATE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const SNAPSHOTS_KEY = "sv_snapshots_v1";
 const PINNED_HOSTS_KEY = "sv_pinned_hosts";
 const HOST_BADGES_KEY = "sv_host_badges";
+const AI_CLIPS_KEY = "sv_ai_clips_v1";
 const MAX_SNAPSHOTS = 50;
+const MAX_AI_CLIPS = 100;
 
 const UPDATE_LABELS = {
   en: "Update",
@@ -289,9 +294,16 @@ async function collectInPage(draftsOnly = false) {
     safeText("/llms-full.txt", { skipErrorBody: true }),
   ]);
 
+  const selectedText = window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "";
+  const bodyEl = document.querySelector("main, article, [role=main]") ?? document.body;
+  const visibleBodyText = bodyEl?.innerText?.trim() || "";
+  let queryParam = "";
+  try { queryParam = new URL(location.href).searchParams.get("q") || ""; } catch {}
+  const citedHrefs = [...document.querySelectorAll('a[href^="http"]')].map((a) => a.getAttribute("href")).filter(Boolean).slice(0, 80);
+
   return {
     url: location.href,
-    selectedText: window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "",
+    selectedText,
     title,
     challengeDom,
     meta,
@@ -307,7 +319,12 @@ async function collectInPage(draftsOnly = false) {
     firstH1: h1s[0]?.textContent?.trim().slice(0, 80) || "",
     jsonLd,
     domHints,
-    visibleBodyChars: (document.querySelector("main, article, [role=main]") ?? document.body)?.innerText?.trim().replace(/\s+/gu, " ").length ?? 0,
+    visibleBodyChars: visibleBodyText.replace(/\s+/gu, " ").length,
+    aiClip: {
+      query: queryParam || h1s[0]?.textContent?.trim() || title,
+      answer: selectedText || visibleBodyText.slice(0, 8000),
+      sources: citedHrefs,
+    },
     robots,
     llmsTxt,
     llmsFullTxt,
@@ -326,6 +343,8 @@ let minimum, severity, activeTabId;
 let previewPlatform = "x";
 let savedSnapshots = {};
 let pinnedHosts = [];
+let aiClips = [];
+let botViewGap = null;
 const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
 
 async function storageGet(keys) {
@@ -352,9 +371,10 @@ async function storageSet(values) {
 }
 
 async function loadLocalState() {
-  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY]);
+  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY, AI_CLIPS_KEY]);
   savedSnapshots = data[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object" ? data[SNAPSHOTS_KEY] : {};
   pinnedHosts = Array.isArray(data[PINNED_HOSTS_KEY]) ? data[PINNED_HOSTS_KEY] : [];
+  aiClips = Array.isArray(data[AI_CLIPS_KEY]) ? data[AI_CLIPS_KEY] : [];
 }
 
 async function updateTabBadgeForReport(report) {
@@ -427,7 +447,7 @@ function render() {
   const roadmap = ROADMAP_COPY[lang] || ROADMAP_COPY.en;
   const gateOpen = document.getElementById("ci-gate")?.open ?? Boolean(gate);
   const focusedRule = document.activeElement?.getAttribute?.("data-ci-rule");
-  const prompt = buildExtensionPrompt(report, overrides, lang, gate);
+  const prompt = buildExtensionPrompt(report, overrides, lang, gate, mode === "tab" ? botViewGap : null);
   const changedCount = report.pageAccess ? 0 : report.crawlerMatrix.filter((b) =>
     typeof b.allowed === "boolean" && Object.prototype.hasOwnProperty.call(overrides, b.agent) && overrides[b.agent] !== b.allowed).length;
 
@@ -478,6 +498,13 @@ function render() {
     ? `<a class="btn-outline" href="https://search-visibility.js.org/?url=${encodeURIComponent(report.url)}&lang=${esc(lang)}${report.indexing?.intent === "exclude" ? "&index=exclude" : ""}${selectedRules.length ? "&failOn=" + encodeURIComponent(selectedRules.join(",")) : ""}${minimum === undefined ? "" : "&minScore=" + minimum}" target="_blank" rel="noopener">${esc(t.openWeb)}</a>`
     : "";
   const exp = EXPORT_COPY[lang] || EXPORT_COPY.en;
+  const botCopy = BOT_VIEW_COPY[lang] || BOT_VIEW_COPY.en;
+  const badgeCopy = BADGE_COPY[lang] || BADGE_COPY.en;
+  const clipCopy = CLIPPER_COPY[lang] || CLIPPER_COPY.en;
+  const aiEngine = mode === "tab" ? detectAiEngine(report.url) : null;
+  const clipCandidate = aiEngine && rawSnapshot?.aiClip
+    ? buildObservationRecord({ url: report.url, engine: aiEngine, ...rawSnapshot.aiClip, locale: lang })
+    : null;
   const snapKey = normalizeSnapshotKey(report.url);
   const currentSnap = createSnapshotRecord(report);
   const diff = !report.pageAccess && savedSnapshots[snapKey] ? diffSnapshots(savedSnapshots[snapKey], currentSnap) : null;
@@ -521,14 +548,18 @@ function render() {
       ${pinRow}
       <div class="actions">
         <button type="button" class="btn-primary" id="copy-prompt">${esc(t.copyPrompt)}</button>
+        ${mode === "tab" && report.isPublic && !report.pageAccess ? `<button type="button" class="btn-outline" id="compare-bot-view-btn">${esc(botCopy.compareBtn)}</button>` : ""}
         <button type="button" class="btn-outline" id="copy-md-btn">${esc(exp.copyMd)}</button>
         <button type="button" class="btn-outline" id="download-html-btn">${esc(exp.downloadHtml)}</button>
+        ${report.isPublic ? `<button type="button" class="btn-outline" id="copy-badge-btn">${esc(badgeCopy.copyBadge)}</button>` : ""}
         ${report.pageAccess ? "" : `<button type="button" class="btn-outline" id="save-snapshot-btn">${esc(exp.saveSnapshot)}</button>`}
         ${webLink}
       </div>
       <pre class="prompt-box">${esc(prompt)}</pre>
     </section>
 
+    ${mode === "tab" ? renderBotViewGap(botViewGap, lang, esc) : ""}
+    ${renderCitationClipper({ engine: aiEngine, candidate: clipCandidate, savedCount: aiClips.length, lang, esc })}
     ${renderSnapshotDiff(diff, lang, esc)}
     ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
 
@@ -591,6 +622,44 @@ function render() {
     await navigator.clipboard.writeText(buildMarkdownReport(report, lang)).catch(() => {});
     e.target.textContent = exp.copiedMd;
     setTimeout(() => { e.target.textContent = exp.copyMd; }, 1400);
+  });
+
+  document.getElementById("copy-badge-btn")?.addEventListener("click", async (e) => {
+    await navigator.clipboard.writeText(buildBadgeMarkdown(report.url, { apiBase: API_BASE, lang })).catch(() => {});
+    e.target.textContent = badgeCopy.copiedBadge;
+    setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1400);
+  });
+
+  document.getElementById("compare-bot-view-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = botCopy.comparing;
+    try {
+      const serverReport = await fetchRemoteAudit(report.url);
+      botViewGap = compareBotView(report, serverReport);
+      render();
+    } catch {
+      btn.disabled = false;
+      btn.textContent = botCopy.compareBtn;
+    }
+  });
+
+  document.getElementById("clip-ai-btn")?.addEventListener("click", async (e) => {
+    if (!clipCandidate) return;
+    aiClips = [...aiClips, clipCandidate].slice(-MAX_AI_CLIPS);
+    await storageSet({ [AI_CLIPS_KEY]: aiClips });
+    e.target.textContent = clipCopy.clipped;
+    setTimeout(() => { render(); }, 400);
+  });
+
+  document.getElementById("export-clips-btn")?.addEventListener("click", () => {
+    downloadJson(buildClippedObservationsExport({ observations: aiClips }), "observations.config.json", document);
+  });
+
+  document.getElementById("clear-clips-btn")?.addEventListener("click", async () => {
+    aiClips = [];
+    await storageSet({ [AI_CLIPS_KEY]: aiClips });
+    render();
   });
 
   document.getElementById("download-html-btn")?.addEventListener("click", () => {

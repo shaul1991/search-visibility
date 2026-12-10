@@ -14,6 +14,7 @@ import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, 
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "./structured-data.mjs";
 import { extractSocialPreview } from "./social-preview.mjs";
 import { detectFramework, frameworkPromptLine } from "./framework-detect.mjs";
+import { botViewPromptLines } from "./bot-view-gap.mjs";
 
 export const SUPPORTED_LANGS = ["en", "ko", "ja", "es", "zh"];
 
@@ -468,7 +469,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
   };
 }
 
-export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate = report.ciGate) {
+export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate = report.ciGate, botViewGap = null) {
   const verifyCmd = verifyCommand(report.url, lang, report.indexing?.intent === "exclude", ciGate?.rules, ciGate?.minScore, ciGate?.severity);
   if (report.pageAccess) return pageAccessPrompt(report.url, report.pageAccess, lang, verifyCmd);
   const llms = report.llms ?? [];
@@ -608,6 +609,8 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
   }
   if (blockedBots.length && !hasChanges) lines.push(t.bots + blockedBots.join(", "));
   lines.push(...llmsHints);
+  const gapLines = botViewPromptLines(botViewGap, lang);
+  if (gapLines.length) lines.push("", ...gapLines);
   if (ciGate?.rules.length) {
     const ci = CI_GATE_COPY[lang] || CI_GATE_COPY.en;
     lines.push(ci.prompt, ...ciGate.checks.map(({ rule, status, values }) =>
