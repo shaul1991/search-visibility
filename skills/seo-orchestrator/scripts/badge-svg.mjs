@@ -53,8 +53,22 @@ export function renderVisibilityBadgeSvg({ label = "Search & AI Visibility", sco
 </svg>`;
 }
 
+// 배지 API는 Worker에만 있다. 공식 웹 도메인(js.org, GitHub Pages)에는 /api/가 없으므로 apiBase로 쓰지 않는다.
+// 배지는 공개 README에 붙으므로 대상 URL의 계정 정보·쿼리·#fragment(세션·토큰)를 지운다.
+// 웹 화면에 fn.toString()으로 주입되므로 바깥 식별자를 쓰지 않는다.
 export function buildBadgeMarkdown(targetUrl, { apiBase = "https://search-visibility-web.shaul1991.workers.dev", webBase = "https://search-visibility.js.org", lang = "en", label = "Search & AI Visibility" } = {}) {
-  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encodeURIComponent(targetUrl)}`;
-  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encodeURIComponent(targetUrl)}&lang=${encodeURIComponent(lang)}`;
+  let publicUrl = String(targetUrl ?? "").trim();
+  try {
+    const parsed = new URL(publicUrl);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    publicUrl = parsed.href;
+  } catch {
+    publicUrl = publicUrl.replace(/[?#][\s\S]*$/, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
+  }
+  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encodeURIComponent(publicUrl)}`;
+  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encodeURIComponent(publicUrl)}&lang=${encodeURIComponent(lang)}`;
   return `[![${label}](${badgeUrl})](${reportUrl})`;
 }

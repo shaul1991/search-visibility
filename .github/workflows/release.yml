@@ -133,7 +133,8 @@ jobs:
           esac
 
   # npm에 게시한 뒤 Worker를 배포한다. 웹·확장의 프롬프트가 새 CLI 옵션을 안내하므로 순서를 지킨다.
-  # 토큰이 없으면 배포하지 않고 경고를 남긴다. 그때는 `npx wrangler deploy --config web/wrangler.jsonc`로 직접 배포한다.
+  # 토큰이 없으면 배포하지 않고 경고를 남긴다. 그때는 `npx wrangler@4.173.1 deploy --config web/wrangler.jsonc`로 직접 배포한다.
+  # wrangler 버전을 고정한다. web/wrangler.jsonc의 keep_names 같은 번들 설정의 의미가 버전마다 바뀌지 않게 한다.
   deploy-worker:
     needs: publish
     if: github.event_name == 'push' || inputs.deploy_worker
@@ -151,10 +152,10 @@ jobs:
       - name: Warn that the Worker was not deployed
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: |
-          echo "::warning title=Worker not deployed::CLOUDFLARE_API_TOKEN is not set. Run: npx wrangler deploy --config web/wrangler.jsonc"
+          echo "::warning title=Worker not deployed::CLOUDFLARE_API_TOKEN is not set. Run: npx wrangler@4.173.1 deploy --config web/wrangler.jsonc"
           {
             echo "### Worker was NOT deployed"
-            echo "The \`CLOUDFLARE_API_TOKEN\` secret is not set. Deploy it yourself with \`npx wrangler deploy --config web/wrangler.jsonc\` and check the live API."
+            echo "The \`CLOUDFLARE_API_TOKEN\` secret is not set. Deploy it yourself with \`npx wrangler@4.173.1 deploy --config web/wrangler.jsonc\` and check the live API."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for the npm package
         if: env.CLOUDFLARE_API_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm)
@@ -164,9 +165,32 @@ jobs:
         run: |
           # 계정이 여러 개일 때만 계정 ID가 필요하다. 비어 있으면 wrangler가 토큰의 계정을 사용한다.
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
-          npx --yes wrangler deploy --config web/wrangler.jsonc
+          npx --yes wrangler@4.173.1 deploy --config web/wrangler.jsonc
       - name: Check the deployed Worker
         if: env.CLOUDFLARE_API_TOKEN != ''
+        env:
+          WORKER_ORIGIN: https://search-visibility-web.shaul1991.workers.dev
         run: |
+          llms="$RUNNER_TEMP/worker-llms.txt"
           curl --fail --silent --show-error --max-time 30 --retry 3 --retry-delay 5 \
-            https://search-visibility-web.shaul1991.workers.dev/llms.txt | grep -q "Search Visibility"
+            -o "$llms" "$WORKER_ORIGIN/llms.txt"
+          grep -qF "Search Visibility" "$llms"
+          # 화면 HTML도 확인한다. /llms.txt만 보면 번들된 화면 스크립트가 깨져도 알 수 없다(v1.6.0~v1.10.0의 __name 결함).
+          version="$(node -p 'require("./package.json").version')"
+          page="$RUNNER_TEMP/worker-root.html"
+          for attempt in 1 2 3 4 5 6; do
+            curl --fail --silent --show-error --max-time 30 --retry 3 --retry-delay 5 \
+              -H "Cache-Control: no-cache" -o "$page" "$WORKER_ORIGIN/?lang=en"
+            if grep -qF "Search Visibility v$version" "$page"; then break; fi
+            echo "The Worker page does not show v$version yet (attempt $attempt). Waiting for the new version."
+            sleep 10
+          done
+          if ! grep -qF "Search Visibility v$version" "$page"; then
+            echo "::error title=Worker version mismatch::The Worker page does not show Search Visibility v$version."
+            exit 1
+          fi
+          # 번들러가 함수 소스에 넣은 __name(...) 호출이 정의 없이 남으면 점검 결과 대신 ReferenceError가 표시된다.
+          if grep -qF '__name(' "$page" && ! grep -Eq '(const|let|var|function)[[:space:]]+__name([^A-Za-z0-9_$]|$)' "$page"; then
+            echo "::error title=Worker page script is broken::The Worker page calls __name(...) without defining it. Keep \"keep_names\": false in web/wrangler.jsonc."
+            exit 1
+          fi

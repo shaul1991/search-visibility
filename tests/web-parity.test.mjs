@@ -599,5 +599,6 @@ test("the Worker redirects the import screen to the static site and lists it in 
     const response = await get(path);
     assert.deepEqual([response.status, response.headers.get("location")], [302, location], path);
   }
-  assert.match(await (await get("/llms.txt")).text(), /\[Import & Compare\]\(https:\/\/visibility\.example\/import\/\)/);
+  // v1.10.1: Worker가 다른 호스트로 열려도 llms.txt는 공식 도메인을 안내한다.
+  assert.match(await (await get("/llms.txt")).text(), /\[Import & Compare\]\(https:\/\/search-visibility\.js\.org\/import\/\)/);
 });

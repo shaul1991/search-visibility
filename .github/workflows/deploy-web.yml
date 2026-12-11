@@ -90,6 +90,23 @@ jobs:
           node-version: 24
       - name: Build static checklist for GitHub Pages (search-visibility.js.org)
         run: node scripts/build-pages.mjs gh-pages-dist
+      # Worker 배포 확인(release.yml)과 같은 기준으로, 올리기 전에 화면 HTML을 확인한다.
+      - name: Check the built checklist page
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          page=gh-pages-dist/index.html
+          if ! grep -qF "Search Visibility v$version" "$page"; then
+            echo "::error title=Version mismatch::$page does not show Search Visibility v$version."
+            exit 1
+          fi
+          if grep -qF '__name(' "$page" && ! grep -Eq '(const|let|var|function)[[:space:]]+__name([^A-Za-z0-9_$]|$)' "$page"; then
+            echo "::error title=Page script is broken::$page calls __name(...) without defining it."
+            exit 1
+          fi
+          if ! grep -qF '<link rel="canonical" href="https://search-visibility.js.org/" />' "$page"; then
+            echo "::error title=Canonical mismatch::$page must declare https://search-visibility.js.org/ as canonical."
+            exit 1
+          fi
       - name: Push to gh-pages branch
         run: |
           cd gh-pages-dist
