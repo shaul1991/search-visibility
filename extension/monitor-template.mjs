@@ -10,7 +10,9 @@ export const MONITOR_COPY = {
 // this module, so it must stay self-contained: no module-scope identifiers, no imports and no
 // named inner functions (bundlers wrap those with helpers that the page does not define).
 // Release checklist: keep both "1.10.0" literals equal to package.json "version"
-// (tests/v1101-monitor-cli.test.mjs fails until they match).
+// (tests/v1101-monitor-cli.test.mjs fails until they match). The web checklist publishes this
+// pinned version as soon as the bump reaches main, so push the version bump together with its
+// release tag and confirm `npm view search-visibility@<version>` before the web deploy lands.
 export function buildMonitorWorkflow({ url = "", schedule = "0 0 * * 1", lang = "en", version = "1.10.0" } = {}) {
   const ko = lang === "ko";
   const safeLang = ko ? "ko" : "en";
@@ -21,10 +23,18 @@ export function buildMonitorWorkflow({ url = "", schedule = "0 0 * * 1", lang = 
 
   // Only origin + path of an http(s) URL, and only when every character is inert in a
   // double-quoted YAML scalar and never reaches the shell except through "$VARIABLE".
+  // WHATWG URL leaves a few path characters raw ($ & ' | and ^ on Node 18); they are
+  // percent-encoded instead of dropping the default. A host with such characters is dropped.
   let defaultUrl = "";
   try {
     const parsed = new URL(String(url || "").trim());
-    const candidate = parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin + parsed.pathname : "";
+    let path = "";
+    for (const character of parsed.pathname) {
+      const code = character.charCodeAt(0);
+      path += /^[A-Za-z0-9._~%:\/\-\[\]+,;=@!*()]$/.test(character) ? character
+        : code > 0x7e ? encodeURIComponent(character) : "%" + code.toString(16).toUpperCase().padStart(2, "0");
+    }
+    const candidate = parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.origin + path : "";
     defaultUrl = /^https?:\/\/[A-Za-z0-9._~%:\/\-\[\]+,;=@!*()]+$/.test(candidate) ? candidate : "";
   } catch {
     defaultUrl = "";

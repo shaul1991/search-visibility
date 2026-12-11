@@ -70,7 +70,7 @@ const secretsIn = text => [...text.matchAll(/\$\{\{ secrets\.([A-Z_]+) \}\}/g)].
 const withoutDefaultUrl = yaml => yaml.split("\n").filter(line => !line.includes("SEARCH_VISIBILITY_DEFAULT_URL: \"")).join("\n");
 
 function findActionlint() {
-  for (const candidate of ["/opt/homebrew/bin/actionlint", "actionlint"]) {
+  for (const candidate of [process.env.ACTIONLINT, "/opt/homebrew/bin/actionlint", "actionlint"].filter(Boolean)) {
     const probe = spawnSync(candidate, ["-version"], { encoding: "utf8" });
     if (probe.status === 0) return candidate;
   }
@@ -166,7 +166,34 @@ test("hostile URLs cannot change the workflow structure or the shell scripts", (
   }
   assert.match(buildMonitorWorkflow({ url: "https://user:SECRETPASS@evil.example/" }), /SEARCH_VISIBILITY_DEFAULT_URL: "https:\/\/evil\.example\/"/);
   assert.match(buildMonitorWorkflow({ url: "https://evil.example/?token=SECRET123" }), /SEARCH_VISIBILITY_DEFAULT_URL: "https:\/\/evil\.example\/"/);
-  assert.doesNotMatch(buildMonitorWorkflow({ url: "https://evil.example/$(id)" }), /SEARCH_VISIBILITY_DEFAULT_URL: "/);
+  // Path characters that WHATWG URL leaves raw are percent-encoded instead of dropping the default.
+  assert.match(buildMonitorWorkflow({ url: "https://evil.example/$(id)" }), /SEARCH_VISIBILITY_DEFAULT_URL: "https:\/\/evil\.example\/%24\(id\)"\n/);
+  assert.match(buildMonitorWorkflow({ url: "https://evil.example/${{ secrets.OPENAI_API_KEY }}" }),
+    /SEARCH_VISIBILITY_DEFAULT_URL: "https:\/\/evil\.example\/%24%7B%7B%20secrets\.OPENAI_API_KEY%20%7D%7D"\n/);
+});
+
+test("path characters outside the safe set are percent-encoded so the default URL survives", () => {
+  const cases = {
+    "https://example.com/O'Reilly/books": "https://example.com/O%27Reilly/books",
+    "https://example.com/a|b^c&d$e": "https://example.com/a%7Cb%5Ec%26d%24e",
+    "https://example.com/caf\u00e9": "https://example.com/caf%C3%A9",
+    "https://example.com/100%": "https://example.com/100%",
+  };
+  for (const [url, expected] of Object.entries(cases)) {
+    for (const lang of LANGS) {
+      const yaml = buildMonitorWorkflow({ url, lang });
+      const line = yaml.split("\n").find(text => text.includes("SEARCH_VISIBILITY_DEFAULT_URL: \""));
+      assert.equal(line, `          SEARCH_VISIBILITY_DEFAULT_URL: "${expected}"`, `${lang} ${url}`);
+      assert.match(line, SAFE_DEFAULT_URL);
+      assert.equal(withoutDefaultUrl(yaml), buildMonitorWorkflow({ lang }));
+    }
+    // The encoded URL names the same path once decoded.
+    if (!url.endsWith("%")) assert.equal(decodeURIComponent(new URL(expected).pathname), decodeURIComponent(new URL(url).pathname), url);
+  }
+  // A host cannot be percent-encoded, so a host with such characters still leaves no default.
+  for (const url of ["https://exa$mple.com/", "https://ex'ample.com/", "https://a&b.example/"]) {
+    assert.doesNotMatch(buildMonitorWorkflow({ url }), /SEARCH_VISIBILITY_DEFAULT_URL: "/, url);
+  }
 });
 
 test("report language is en or ko, schedules are validated and comments explain setup", () => {
@@ -202,13 +229,16 @@ test("buildMonitorWorkflow is self-contained for the web page and the extension 
 });
 
 const actionlint = findActionlint();
-test("every generated monitor workflow passes actionlint with shellcheck", { skip: actionlint ? false : "actionlint is not installed", timeout: 120000 }, t => {
+// CI can set SEARCH_VISIBILITY_REQUIRE_ACTIONLINT=1 (and ACTIONLINT=<path>) so a missing linter fails instead of skipping.
+const requireActionlint = process.env.SEARCH_VISIBILITY_REQUIRE_ACTIONLINT === "1";
+test("every generated monitor workflow passes actionlint with shellcheck", { skip: actionlint || requireActionlint ? false : "actionlint is not installed", timeout: 120000 }, t => {
+  assert.ok(actionlint, "SEARCH_VISIBILITY_REQUIRE_ACTIONLINT=1 but actionlint was not found (set ACTIONLINT or add it to PATH)");
   const dir = tempDir(t, "sv-actionlint-");
   const workflows = join(dir, ".github", "workflows");
   mkdirSync(workflows, { recursive: true });
   const files = [];
   for (const lang of LANGS) {
-    for (const [index, url] of ["", "https://example.com/shop", ...HOSTILE_URLS].entries()) {
+    for (const [index, url] of ["", "https://example.com/shop", "https://example.com/O'Reilly/a|b^c&d$e", ...HOSTILE_URLS].entries()) {
       const file = join(workflows, `monitor-${lang}-${index}.yml`);
       writeFileSync(file, buildMonitorWorkflow({ url, lang }));
       files.push(file);
@@ -217,7 +247,7 @@ test("every generated monitor workflow passes actionlint with shellcheck", { ski
   const result = spawnSync(actionlint, ["-color=false", ...files], { cwd: dir, encoding: "utf8", timeout: 110000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.stdout.trim(), "");
-  assert.equal(files.length, LANGS.length * (HOSTILE_URLS.length + 2));
+  assert.equal(files.length, LANGS.length * (HOSTILE_URLS.length + 3));
 });
 
 test("running without input prints an npx quick start in the environment language and keeps exit 2", t => {
@@ -265,6 +295,14 @@ test("--help documents --version, --init-monitor --url and the white-label optio
     }
     assert.doesNotMatch(stdout, /node visibility\.mjs/);
   }
+  // Without --lang, --help follows LC_ALL > LC_MESSAGES > LANG like a run without input.
+  assert.match(run(cwd, ["--help"], { LANG: "en_US.UTF-8" }).stdout, /^Usage: search-visibility /);
+  assert.match(run(cwd, ["-h"], { LANG: "en_US.UTF-8" }).stdout, /^Usage: search-visibility /);
+  assert.match(run(cwd, ["--help"], {}).stdout, /^Usage: search-visibility /);
+  assert.match(run(cwd, ["--help"], { LANG: "ko_KR.UTF-8" }).stdout, /^사용법: search-visibility /);
+  assert.match(run(cwd, ["--help"], { LANG: "ko_KR.UTF-8", LC_ALL: "en_US.UTF-8" }).stdout, /^Usage: /);
+  assert.match(run(cwd, ["--help", "--lang", "ko"], { LANG: "en_US.UTF-8" }).stdout, /^사용법: /);
+  assert.equal(run(cwd, ["--help", "--lang", "de"]).status, 2);
 });
 
 test("--init-monitor writes the URL default, prints next steps in the workflow language and warns outside a git root", t => {
@@ -273,11 +311,12 @@ test("--init-monitor writes the URL default, prints next steps in the workflow l
   const first = run(repo, ["--init-monitor", "--url", "https://user:pw@example.com/shop?token=SECRET#frag", "--lang", "en"]);
   assert.equal(first.status, 0, first.stderr);
   const file = join(repo, ".github/workflows/search-visibility-monitor.yml");
-  assert.equal(first.stdout.split("\n")[0], file);
+  // stdout keeps the 1.10.0 contract (the created path only); the guidance goes to stderr.
+  assert.equal(first.stdout, `${file}\n`);
   for (const text of ["Next steps", "SEARCH_VISIBILITY_URL", "Settings → Secrets and variables → Actions → Variables", "SLACK_WEBHOOK_URL", "DISCORD_WEBHOOK_URL",
     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "PERPLEXITY_API_KEY", "prompts.json", "Run workflow", "403", "Workflow permissions",
-    "https://example.com/shop", "reports/dashboard/index.html"]) {
-    assert.ok(first.stdout.includes(text), text);
+    "Without it the workflow audits https://example.com/shop.", "reports/dashboard/index.html"]) {
+    assert.ok(first.stderr.includes(text), text);
   }
   assert.match(first.stderr, /credentials, query and fragment/);
   assert.doesNotMatch(first.stderr, /git repository root/);
@@ -295,8 +334,9 @@ test("--init-monitor writes the URL default, prints next steps in the workflow l
   mkdirSync(join(korean, ".git"), { recursive: true });
   const ko = run(korean, ["--init-monitor"], { LANG: "ko_KR.UTF-8" });
   assert.equal(ko.status, 0, ko.stderr);
-  assert.match(ko.stdout, /다음 단계/);
-  assert.match(ko.stdout, /저장소 변수 SEARCH_VISIBILITY_URL/);
+  assert.equal(ko.stdout, `${join(korean, ".github/workflows/search-visibility-monitor.yml")}\n`);
+  assert.match(ko.stderr, /다음 단계/);
+  assert.match(ko.stderr, /저장소 변수 SEARCH_VISIBILITY_URL/);
   const koYaml = readFileSync(join(korean, ".github/workflows/search-visibility-monitor.yml"), "utf8");
   assert.equal(koYaml.match(/--lang ko/g).length, 3);
   assert.doesNotMatch(koYaml, /SEARCH_VISIBILITY_DEFAULT_URL: "/);
@@ -315,14 +355,41 @@ test("--init-monitor writes the URL default, prints next steps in the workflow l
   const nestedCi = run(subfolder, ["--init-ci", "--lang", "en"]);
   assert.equal(nestedCi.status, 0);
   assert.match(nestedCi.stderr, /not a git repository root/);
+  // --init-ci follows the environment locale without --lang, like --init-monitor.
+  const ciEnglish = join(repo, "ci-en");
+  mkdirSync(ciEnglish);
+  const ciEn = run(ciEnglish, ["--init-ci"], { LANG: "en_US.UTF-8" });
+  assert.equal(ciEn.status, 0, ciEn.stderr);
+  assert.equal(ciEn.stdout, `${join(ciEnglish, ".github/workflows/search-visibility.yml")}\n`);
+  assert.match(ciEn.stderr, /^Warning: the current folder is not a git repository root/);
+  assert.doesNotMatch(ciEn.stderr, /[가-힣]/);
+  const ciAgain = run(ciEnglish, ["--init-ci"], { LANG: "en_US.UTF-8" });
+  assert.equal(ciAgain.status, 2);
+  assert.match(ciAgain.stderr, /The CI workflow already exists\./);
+  assert.doesNotMatch(ciAgain.stderr, /[가-힣]/);
+  const ciKorean = join(repo, "ci-ko");
+  mkdirSync(ciKorean);
+  assert.match(run(ciKorean, ["--init-ci"], { LANG: "ko_KR.UTF-8" }).stderr, /^경고: 현재 폴더는 git 저장소 최상위가 아닙니다/);
 
   const unsafe = join(repo, "unsafe");
   mkdirSync(join(unsafe, ".git"), { recursive: true });
-  const unsafeRun = run(unsafe, ["--init-monitor", "--url", "https://example.com/$(id)", "--lang", "en"]);
+  const unsafeRun = run(unsafe, ["--init-monitor", "--url", "https://exa$mple.com/", "--lang", "en"]);
   assert.equal(unsafeRun.status, 0);
   assert.match(unsafeRun.stderr, /no default URL was set/);
-  assert.doesNotMatch(unsafeRun.stdout, /Without it the workflow audits/);
-  assert.doesNotMatch(readFileSync(join(unsafe, ".github/workflows/search-visibility-monitor.yml"), "utf8"), /SEARCH_VISIBILITY_DEFAULT_URL: "|\$\(id\)/);
+  assert.doesNotMatch(unsafeRun.stderr, /Without it the workflow audits/);
+  assert.doesNotMatch(readFileSync(join(unsafe, ".github/workflows/search-visibility-monitor.yml"), "utf8"), /SEARCH_VISIBILITY_DEFAULT_URL: "|exa\$mple/);
+
+  // Raw path characters are percent-encoded, and the guidance names the URL that was written.
+  const encoded = join(repo, "encoded");
+  mkdirSync(join(encoded, ".git"), { recursive: true });
+  const encodedRun = run(encoded, ["--init-monitor", "--url", "https://example.com/O'Reilly/$(id)?q=SECRET", "--lang", "en"]);
+  assert.equal(encodedRun.status, 0, encodedRun.stderr);
+  assert.doesNotMatch(encodedRun.stderr, /no default URL was set/);
+  assert.match(encodedRun.stderr, /Default URL: https:\/\/example\.com\/O%27Reilly\/%24\(id\)\n/);
+  assert.match(encodedRun.stderr, /Without it the workflow audits https:\/\/example\.com\/O%27Reilly\/%24\(id\)\./);
+  const encodedYaml = readFileSync(join(encoded, ".github/workflows/search-visibility-monitor.yml"), "utf8");
+  assert.match(encodedYaml, /SEARCH_VISIBILITY_DEFAULT_URL: "https:\/\/example\.com\/O%27Reilly\/%24\(id\)"\n/);
+  assert.doesNotMatch(encodedYaml, /SECRET|O'Reilly|\$\(id\)/);
 
   for (const args of [["--url", "ftp://example.com/"], ["--url", "example.com"], ["--lang", "ja"], ["--url", "https://a.example/", "--url", "https://b.example/"], ["extra"], ["--out", "x"]]) {
     const dir = join(repo, `bad-${args.join("-").replace(/\W+/g, "_")}`);
@@ -370,6 +437,35 @@ test("white-label flags warn about invalid values and store only sanitized brand
   assert.equal(savedOutput.status, 0, savedOutput.stderr);
   assert.ok(readFileSync(join(cwd, "saved.html"), "utf8").includes("Acme Saved"));
   assert.equal(run(cwd, ["render", "invalid/report.json", "--output", "bad.html", "--accent-color", "blue", "--lang", "en"]).stderr.match(/^Warning:/gm).length, 1);
+
+  // A branded report keeps the fields that the render flags do not name.
+  assert.equal(valid.status, 0);
+  const keepName = run(cwd, ["render", "valid/report.json", "--output", "accent-only.html", "--accent-color", "#ff0000", "--lang", "en"]);
+  assert.equal(keepName.status, 0, keepName.stderr);
+  assert.equal(keepName.stderr, "");
+  const accentOnly = readFileSync(join(cwd, "accent-only.html"), "utf8");
+  assert.ok(accentOnly.includes("Acme SEO"));
+  assert.ok(accentOnly.includes('src="https://acme.example/logo.png"'));
+  assert.ok(accentOnly.includes("background:#ff0000"));
+  const keepLogo = run(cwd, ["valid/report.json", "--output", "name-only.html", "--brand-name", "Other Agency", "--lang", "en"]);
+  assert.equal(keepLogo.status, 0, keepLogo.stderr);
+  const nameOnly = readFileSync(join(cwd, "name-only.html"), "utf8");
+  assert.ok(nameOnly.includes("Other Agency"));
+  assert.ok(!nameOnly.includes("Acme SEO"));
+  assert.ok(nameOnly.includes('src="https://acme.example/logo.png"'));
+  assert.ok(nameOnly.includes("background:#2563EB"));
+  // Invalid flags warn and leave the existing branding untouched.
+  const invalidKeep = run(cwd, ["render", "valid/report.json", "--output", "invalid-keep.html", "--accent-color", "red", "--brand-logo", "http://x.example/l.png", "--brand-name", " ", "--lang", "en"]);
+  assert.equal(invalidKeep.status, 0, invalidKeep.stderr);
+  assert.equal(invalidKeep.stderr.match(/^Warning:/gm).length, 3);
+  const kept = readFileSync(join(cwd, "invalid-keep.html"), "utf8");
+  assert.ok(kept.includes("Acme SEO") && kept.includes('src="https://acme.example/logo.png"') && kept.includes("background:#2563EB"));
+  assert.doesNotMatch(kept, /x\.example|background:red/);
+  // Without flags a saved branded report renders as saved.
+  assert.equal(run(cwd, ["render", "valid/report.json", "--output", "as-saved.html", "--lang", "en"]).status, 0);
+  assert.ok(readFileSync(join(cwd, "as-saved.html"), "utf8").includes("Acme SEO"));
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "valid/report.json"), "utf8")).branding,
+    { brandName: "Acme SEO", brandLogo: "https://acme.example/logo.png", accentColor: "#2563EB" });
 
   // init does not accept branding.
   assert.equal(run(cwd, ["init", "starter.json", "--brand-name", "Acme", "--lang", "en"]).status, 2);

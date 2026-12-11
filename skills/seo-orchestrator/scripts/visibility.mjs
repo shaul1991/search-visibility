@@ -64,7 +64,7 @@ Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json
 --format <json|markdown|sarif> outputs a CI summary and still writes report files.
 --output <new file.html> exports standalone HTML for an audit, a saved report or a comparison. Compare 3 or more reports for a history.
 Config input paths are relative to the config file. --ai-referrals is relative to the current directory. Writes report.json and index.html.
-Language: --lang overrides config locale. The default is ko.
+Language: --lang overrides the config locale; reports default to ko. Without --lang, --help, --init-ci, --init-monitor and a run without input follow LC_ALL/LC_MESSAGES/LANG (ko when it starts with ko, otherwise en).
 The default output is a new folder under visibility-reports/ in the current directory.
 --version (-v) prints the installed version (${VERSION}).
 Exit codes: 0 completed, 1 gate violation, 2 input, collection, write or unverified gate.` : `사용법: search-visibility <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
@@ -99,7 +99,7 @@ HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. i
 --format <json|markdown|sarif>는 CI 요약을 출력하고 보고서 파일도 생성합니다.
 --output <새 파일.html>은 점검·저장 보고서·비교를 단일 HTML로 내보냅니다. 보고서 3개 이상 비교 시 추이를 표시합니다.
 설정의 상대 경로는 설정 파일, --ai-referrals는 현재 디렉터리를 기준으로 해석합니다. report.json과 index.html을 생성합니다.
-언어: --lang이 설정의 locale보다 우선하며 기본값은 ko입니다.
+언어: --lang이 설정의 locale보다 우선하며 보고서 기본값은 ko입니다. --help, --init-ci, --init-monitor와 입력 없는 실행은 --lang이 없으면 LC_ALL/LC_MESSAGES/LANG을 따릅니다(ko로 시작하면 ko, 그 밖에는 en).
 출력 경로를 생략하면 현재 폴더의 visibility-reports/ 아래에 실행별 보고서를 만듭니다.
 --version(-v)은 설치된 버전(${VERSION})을 출력합니다.
 종료 코드: 0 완료, 1 게이트 위반, 2 입력·수집·쓰기 오류 또는 게이트 미확인.`);
@@ -132,30 +132,48 @@ const quickStart = () => {
   ].join("\n");
 };
 
-// Sanitized white-label options. Invalid values are reported and dropped; report.json
-// stores only what the renderers would accept.
+// The valid white-label flags as a partial branding object. Invalid values are reported and
+// dropped, so they never replace a value that is already there.
 function brandingOption(values) {
   const given = BRAND_OPTIONS.filter(name => values[name] !== undefined);
   if (!given.length) return undefined;
   const warn = message => console.error(t(`경고: ${message[0]}`, `Warning: ${message[1]}`));
-  const branding = sanitizeBranding({ brandName: values["brand-name"], brandLogo: values["brand-logo"], accentColor: values["accent-color"] });
+  const overrides = {};
   const name = values["brand-name"]?.trim().replace(/\s+/gu, " ");
   if (name === "") warn(["--brand-name이 비어 있어 무시했습니다.", "--brand-name is empty and was ignored."]);
-  else if (name !== undefined && name !== branding.brandName) {
-    warn([`--brand-name을 "${branding.brandName}"(으)로 줄였습니다.`, `--brand-name was shortened to "${branding.brandName}".`]);
+  else if (name !== undefined) {
+    overrides.brandName = sanitizeBranding({ brandName: name }).brandName;
+    if (name !== overrides.brandName) {
+      warn([`--brand-name을 "${overrides.brandName}"(으)로 줄였습니다.`, `--brand-name was shortened to "${overrides.brandName}".`]);
+    }
   }
-  if (values["brand-logo"] !== undefined && !branding.brandLogo) {
-    warn(["--brand-logo에는 계정 정보가 없는 https:// 이미지 URL이 필요합니다. 로고를 넣지 않았습니다.",
-      "--brand-logo needs an https:// image URL without credentials. The logo was ignored."]);
+  if (values["brand-logo"] !== undefined) {
+    const { brandLogo } = sanitizeBranding({ brandLogo: values["brand-logo"] });
+    if (brandLogo) overrides.brandLogo = brandLogo;
+    else {
+      warn(["--brand-logo에는 계정 정보가 없는 https:// 이미지 URL이 필요합니다. 로고를 넣지 않았습니다.",
+        "--brand-logo needs an https:// image URL without credentials. The logo was ignored."]);
+    }
   }
   const accent = values["accent-color"]?.trim();
-  const accentValid = accent !== undefined && accent !== "" &&
-    sanitizeBranding({ accentColor: accent }).accentColor.toLowerCase() === accent.toLowerCase();
-  if (accent !== undefined && !accentValid) {
-    warn(["--accent-color에는 #2563eb 같은 16진수 색이 필요합니다. 색을 바꾸지 않았습니다.",
-      "--accent-color needs a hex color such as #2563eb. The color was ignored."]);
+  if (accent !== undefined) {
+    if (accent !== "" && sanitizeBranding({ accentColor: accent }).accentColor.toLowerCase() === accent.toLowerCase()) {
+      overrides.accentColor = accent;
+    } else {
+      warn(["--accent-color에는 #2563eb 같은 16진수 색이 필요합니다. 색을 바꾸지 않았습니다.",
+        "--accent-color needs a hex color such as #2563eb. The color was ignored."]);
+    }
   }
-  return branding.brandName || branding.brandLogo || accentValid ? branding : undefined;
+  return Object.keys(overrides).length ? overrides : undefined;
+}
+
+// Flags replace only the fields they name: re-rendering a branded report with --accent-color keeps
+// its name and logo. report.json stores only what the renderers would accept.
+function withBranding(report, overrides) {
+  if (!overrides) return report;
+  const current = report.branding && typeof report.branding === "object" && !Array.isArray(report.branding) ? report.branding : {};
+  const { brandName, brandLogo, accentColor } = current;
+  return { ...report, branding: sanitizeBranding({ brandName, brandLogo, accentColor, ...overrides }) };
 }
 
 // GitHub only runs workflows from the repository root. .git may be a folder or, in a worktree, a file.
@@ -169,6 +187,7 @@ async function initMonitor(values, positionals, tokens) {
   requireMode(tokens, ["init-monitor", "url"]);
   if (positionals.length || tokens.filter(token => token.kind === "option" && token.name === "url").length > 1) throw new Error(help());
   let url = "";
+  let stripped = false;
   if (values.url !== undefined) {
     let parsed;
     try { parsed = new URL(values.url); } catch { parsed = undefined; }
@@ -176,27 +195,29 @@ async function initMonitor(values, positionals, tokens) {
       throw new Error(t("--url에는 HTTP(S) 절대 URL을 지정하세요.", "--url requires an absolute HTTP(S) URL."));
     }
     url = parsed.origin + parsed.pathname;
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-      console.error(t(`경고: 계정 정보·쿼리·# 조각은 워크플로에 넣지 않았습니다. 기본 URL: ${url}`,
-        `Warning: credentials, query and fragment are not written to the workflow. Default URL: ${url}`));
-    }
+    stripped = Boolean(parsed.username || parsed.password || parsed.search || parsed.hash);
+  }
+  const options = { url, lang: currentLocale() };
+  // The template decides what is safe to embed (path characters may be percent-encoded).
+  const embedded = url === "" ? "" : buildMonitorWorkflow(options).match(/SEARCH_VISIBILITY_DEFAULT_URL: "([^"\n]*)"/)?.[1] ?? "";
+  if (stripped) {
+    console.error(t(`경고: 계정 정보·쿼리·# 조각은 워크플로에 넣지 않았습니다. 기본 URL: ${embedded || url}`,
+      `Warning: credentials, query and fragment are not written to the workflow. Default URL: ${embedded || url}`));
   }
   warnOutsideGitRoot();
-  const options = { url, lang: currentLocale() };
-  const embedded = url !== "" && buildMonitorWorkflow(options).includes('SEARCH_VISIBILITY_DEFAULT_URL: "');
   if (url && !embedded) {
     console.error(t("경고: URL에 워크플로에 그대로 넣을 수 없는 문자가 있어 기본 URL을 넣지 않았습니다. 저장소 변수 SEARCH_VISIBILITY_URL을 설정하세요.",
       "Warning: the URL has characters that cannot be written to the workflow safely, so no default URL was set. Set the repository variable SEARCH_VISIBILITY_URL."));
   }
   const file = await writeMonitorWorkflow(undefined, options);
-  console.log([
-    file,
-    "",
+  // stdout stays the created path only (as in 1.10.0), so `f=$(search-visibility --init-monitor)` keeps working.
+  console.log(file);
+  console.error([
     t("다음 단계:", "Next steps:"),
     t("  1. 이 파일을 커밋하고 기본 브랜치에 push합니다.", "  1. Commit this file and push it to the default branch."),
     embedded
-      ? t(`  2. 점검 URL을 바꾸려면 Settings → Secrets and variables → Actions → Variables에 SEARCH_VISIBILITY_URL을 설정합니다. 설정하지 않으면 ${url}을 점검합니다.`,
-        `  2. To audit another URL, set SEARCH_VISIBILITY_URL in Settings → Secrets and variables → Actions → Variables. Without it the workflow audits ${url}.`)
+      ? t(`  2. 점검 URL을 바꾸려면 Settings → Secrets and variables → Actions → Variables에 SEARCH_VISIBILITY_URL을 설정합니다. 설정하지 않으면 ${embedded}을 점검합니다.`,
+        `  2. To audit another URL, set SEARCH_VISIBILITY_URL in Settings → Secrets and variables → Actions → Variables. Without it the workflow audits ${embedded}.`)
       : t("  2. Settings → Secrets and variables → Actions → Variables에 저장소 변수 SEARCH_VISIBILITY_URL(점검할 URL)을 설정합니다.",
         "  2. Set the repository variable SEARCH_VISIBILITY_URL (the URL to audit) in Settings → Secrets and variables → Actions → Variables."),
     t("  3. 선택 시크릿(Settings → Secrets and variables → Actions → Secrets): 알림용 SLACK_WEBHOOK_URL, DISCORD_WEBHOOK_URL",
@@ -325,8 +346,6 @@ async function reportFiles(report, values, render = renderReport) {
   const target = await publishReport(report, values.out, render);
   return `HTML ${join(target, "index.html")}\nJSON ${join(target, "report.json")}`;
 }
-
-const withBranding = (report, branding) => branding ? { ...report, branding } : report;
 
 function requireMode(tokens, names) {
   if (tokens.some(token => token.kind === "option" && token.name !== "lang" && !names.includes(token.name))) {
@@ -463,22 +482,28 @@ async function main() {
       return 2;
     });
   }
-  // The workflow language and the setup guidance follow the same locale.
-  if (values["init-monitor"] && !values.help) {
-    return withLocale(values.lang ?? environmentLocale(), () => initMonitor(values, positionals, tokens));
-  }
-  return withLocale(values.lang ?? "ko", async () => {
-    if (values.help) {
+  // Help and the workflow generators talk to a person before any report exists, so without --lang
+  // they follow the environment locale. Reports keep the documented default (ko).
+  if (values.help) {
+    return withLocale(values.lang ?? environmentLocale(), () => {
       console.log(help());
       return 0;
-    }
-    if (values["init-ci"]) {
+    });
+  }
+  // The workflow language and the setup guidance follow the same locale.
+  if (values["init-monitor"]) {
+    return withLocale(values.lang ?? environmentLocale(), () => initMonitor(values, positionals, tokens));
+  }
+  if (values["init-ci"]) {
+    return withLocale(values.lang ?? environmentLocale(), async () => {
       requireMode(tokens, ["init-ci"]);
       if (positionals.length) throw new Error(help());
       warnOutsideGitRoot();
       console.log(await writeCiWorkflow());
       return 0;
-    }
+    });
+  }
+  return withLocale(values.lang ?? "ko", async () => {
     if (values.prompts !== undefined && values.probe === undefined) values.probe = "";
     for (const name of ["ci", "fail-on", "min-score", "format", "output", "generate", "probe", "parse-logs", "out-dir",
       "site-url", "robots-policy", "force", "prompts", "facts", "dry-run", "max-requests", "robots-file", "robots-url", "init-ci", "init-monitor", "ci-format", "html", "compare",
