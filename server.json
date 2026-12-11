@@ -14,7 +14,7 @@
       "runtimeHint": "npx",
       "runtimeArguments": [{ "type": "named", "name": "-y" }],
       "transport": { "type": "stdio" },
-      "packageArguments": [{ "type": "positional", "value": "mcp" }]
+      "packageArguments": [{ "type": "positional", "value": "mcp" }, { "type": "named", "name": "--lang", "value": "en" }]
     }
   ]
 }

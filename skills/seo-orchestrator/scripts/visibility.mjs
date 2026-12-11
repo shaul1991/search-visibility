@@ -25,19 +25,29 @@ import { renderCrawlerLogReport } from "./crawler-logs.mjs";
 import { githubAnnotations, localAuditTargets, writeCiWorkflow, writeMonitorWorkflow } from "./ci-workflow.mjs";
 import { rememberReport } from "./mcp-local.mjs";
 import { mergeReportInputs } from "./merge-input.mjs";
+import { sanitizeBranding } from "./popup-export.mjs";
+import { buildMonitorWorkflow } from "./monitor-template.mjs";
+import { VERSION } from "./version.mjs";
+import { existsSync } from "node:fs";
 
-const help = () => (currentLocale() === "en" ? `Usage: node visibility.mjs <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
-       node visibility.mjs --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
-       node visibility.mjs --ai-referrals <file> [--out <new folder>] [--lang en|ko]
-       node visibility.mjs init [config.json] [--lang en|ko]
-       node visibility.mjs compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
-       node visibility.mjs render <report.json> --output <new file.html>
-       node visibility.mjs --compare <report.json> <report.json> [--html|--output <file.html>]
-       node visibility.mjs <URL|directory> --generate [targets] [--format llms|jsonld|all] [--out-dir <directory>] [--site-url <URL>] [--robots-policy <policy>] [--force]
-       node visibility.mjs --probe <prompts.json> [--facts <facts.json>] [--dry-run] [--max-requests <N>] [--out <new folder>]
-       node visibility.mjs --parse-logs <file|glob> [--format nginx|clf|cloudflare-json|vercel] [--robots-file <file> --robots-url <URL>]
-       node visibility.mjs --merge-signals <report.json> [--gsc <file>] [--ga4 <file>] [--rendered-html <file>] [--rendered-url <URL>] [--out <folder>|--output <file.html>]
-       node visibility.mjs mcp [--lang en|ko]
+const BRAND_OPTIONS = ["brand-name", "brand-logo", "accent-color"];
+
+const help = () => (currentLocale() === "en" ? `Usage: search-visibility <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
+       search-visibility --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+       search-visibility --ai-referrals <file> [--out <new folder>] [--lang en|ko]
+       search-visibility init [config.json] [--lang en|ko]
+       search-visibility compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
+       search-visibility render <report.json> --output <new file.html> [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>]
+       search-visibility --compare <report.json> <report.json> [--html|--output <file.html>]
+       search-visibility <URL|directory> --generate [targets] [--format llms|jsonld|all] [--out-dir <directory>] [--site-url <URL>] [--robots-policy <policy>] [--force]
+       search-visibility --probe <prompts.json> [--facts <facts.json>] [--dry-run] [--max-requests <N>] [--out <new folder>]
+       search-visibility --parse-logs <file|glob> [--format nginx|clf|cloudflare-json|vercel] [--robots-file <file> --robots-url <URL>]
+       search-visibility --merge-signals <report.json> [--gsc <file>] [--ga4 <file>] [--rendered-html <file>] [--rendered-url <URL>] [--out <folder>|--output <file.html>]
+       search-visibility --init-ci
+       search-visibility --init-monitor [--url <URL>] [--lang en|ko]
+       search-visibility mcp [--lang en|ko]
+       search-visibility --version
+Run it without installing: npx -y search-visibility https://example.com --lang en
 Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json by default.
 --expect-excluded marks the audited URL as intentionally excluded from search.
 --ci runs the existing FAIL gate when no rules are selected.
@@ -45,25 +55,34 @@ Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json
 --min-score <0–100> gates the score from the common CI rules.
 --fail-on error|warning and --ci-format text|json|github-annotations use the deployment policy (default score 80, severity error).
 --init-ci creates .github/workflows/search-visibility.yml without replacing an existing file.
---init-monitor creates .github/workflows/search-visibility-monitor.yml (scheduled audit, trend dashboard, optional alerts & probes) without replacing an existing file.
+--init-monitor creates .github/workflows/search-visibility-monitor.yml (weekly audit, trend dashboard, optional alerts & AI probes) without replacing an existing file.
+  --url <URL> sets the default audit URL (origin and path only); the repository variable SEARCH_VISIBILITY_URL overrides it.
+  The workflow pins search-visibility@${VERSION}. Reports are written in en or ko; without --lang, LC_ALL/LC_MESSAGES/LANG decide.
+--brand-name <name>, --brand-logo <https URL> and --accent-color <#hex> white-label the HTML report of a CLI audit or render.
+  Open index.html and use the browser's Print → Save as PDF for an A4 PDF. Invalid values are ignored with a warning. compare does not support branding.
 --probe --prompts <file> is equivalent to --probe <file>. --parse-logs and --generate accept --out to save an importable report.
 --format <json|markdown|sarif> outputs a CI summary and still writes report files.
 --output <new file.html> exports standalone HTML for an audit, a saved report or a comparison. Compare 3 or more reports for a history.
 Config input paths are relative to the config file. --ai-referrals is relative to the current directory. Writes report.json and index.html.
-Language: --lang overrides config locale. The default is ko.
+Language: --lang overrides the config locale; reports default to ko. Without --lang, --help, --init-ci, --init-monitor and a run without input follow LC_ALL/LC_MESSAGES/LANG (ko when it starts with ko, otherwise en).
 The default output is a new folder under visibility-reports/ in the current directory.
-Exit codes: 0 completed, 1 gate violation, 2 input, collection, write or unverified gate.` : `사용법: node visibility.mjs <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
-        node visibility.mjs --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
-        node visibility.mjs --ai-referrals <파일> [--out <새 폴더>] [--lang en|ko]
-        node visibility.mjs init [설정.json] [--lang en|ko]
-        node visibility.mjs compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
-        node visibility.mjs render <report.json> --output <새 파일.html>
-        node visibility.mjs --compare <report.json> <report.json> [--html|--output <파일.html>]
-        node visibility.mjs <URL|디렉터리> --generate [대상] [--format llms|jsonld|all] [--out-dir <디렉터리>] [--site-url <URL>] [--robots-policy <정책>] [--force]
-        node visibility.mjs --probe <prompts.json> [--facts <facts.json>] [--dry-run] [--max-requests <N>] [--out <새 폴더>]
-        node visibility.mjs --parse-logs <파일|glob> [--format nginx|clf|cloudflare-json|vercel] [--robots-file <파일> --robots-url <URL>]
-        node visibility.mjs --merge-signals <report.json> [--gsc <파일>] [--ga4 <파일>] [--rendered-html <파일>] [--rendered-url <URL>] [--out <폴더>|--output <파일.html>]
-        node visibility.mjs mcp [--lang en|ko]
+--version (-v) prints the installed version (${VERSION}).
+Exit codes: 0 completed, 1 gate violation, 2 input, collection, write or unverified gate.` : `사용법: search-visibility <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
+        search-visibility --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+        search-visibility --ai-referrals <파일> [--out <새 폴더>] [--lang en|ko]
+        search-visibility init [설정.json] [--lang en|ko]
+        search-visibility compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
+        search-visibility render <report.json> --output <새 파일.html> [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>]
+        search-visibility --compare <report.json> <report.json> [--html|--output <파일.html>]
+        search-visibility <URL|디렉터리> --generate [대상] [--format llms|jsonld|all] [--out-dir <디렉터리>] [--site-url <URL>] [--robots-policy <정책>] [--force]
+        search-visibility --probe <prompts.json> [--facts <facts.json>] [--dry-run] [--max-requests <N>] [--out <새 폴더>]
+        search-visibility --parse-logs <파일|glob> [--format nginx|clf|cloudflare-json|vercel] [--robots-file <파일> --robots-url <URL>]
+        search-visibility --merge-signals <report.json> [--gsc <파일>] [--ga4 <파일>] [--rendered-html <파일>] [--rendered-url <URL>] [--out <폴더>|--output <파일.html>]
+        search-visibility --init-ci
+        search-visibility --init-monitor [--url <URL>] [--lang en|ko]
+        search-visibility mcp [--lang en|ko]
+        search-visibility --version
+설치 없이 실행: npx -y search-visibility https://example.com --lang ko
 HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. init의 기본 파일은 visibility.config.json입니다.
 --expect-excluded는 점검하는 URL을 의도적으로 검색에서 제외한 페이지로 지정합니다.
 --ci는 선택한 규칙이 없을 때 기존 FAIL 게이트를 실행합니다.
@@ -72,13 +91,150 @@ HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. i
 --fail-on error|warning과 --ci-format text|json|github-annotations는 배포 정책을 적용합니다. 기본 점수는 80, 심각도는 error입니다.
 --init-ci는 기존 파일을 덮어쓰지 않고 .github/workflows/search-visibility.yml을 생성합니다.
 --init-monitor는 기존 파일을 덮어쓰지 않고 주간 모니터링·추이 대시보드 워크플로(.github/workflows/search-visibility-monitor.yml)를 생성합니다.
+  --url <URL>은 기본 점검 URL(origin과 경로만)을 넣습니다. 저장소 변수 SEARCH_VISIBILITY_URL이 우선합니다.
+  워크플로는 search-visibility@${VERSION}으로 고정됩니다. 보고서 언어는 en 또는 ko이며, --lang이 없으면 LC_ALL/LC_MESSAGES/LANG을 따릅니다.
+--brand-name <이름>, --brand-logo <https URL>, --accent-color <#hex>는 CLI 점검과 render의 HTML 보고서를 화이트라벨로 만듭니다.
+  index.html을 브라우저에서 열고 인쇄 → PDF로 저장하면 A4 PDF가 됩니다. 잘못된 값은 경고 후 무시합니다. compare는 브랜딩을 지원하지 않습니다.
 --probe --prompts <파일>은 --probe <파일>과 같습니다. --parse-logs와 --generate에 --out을 지정하면 가져오기용 보고서를 저장합니다.
 --format <json|markdown|sarif>는 CI 요약을 출력하고 보고서 파일도 생성합니다.
 --output <새 파일.html>은 점검·저장 보고서·비교를 단일 HTML로 내보냅니다. 보고서 3개 이상 비교 시 추이를 표시합니다.
 설정의 상대 경로는 설정 파일, --ai-referrals는 현재 디렉터리를 기준으로 해석합니다. report.json과 index.html을 생성합니다.
-언어: --lang이 설정의 locale보다 우선하며 기본값은 ko입니다.
+언어: --lang이 설정의 locale보다 우선하며 보고서 기본값은 ko입니다. --help, --init-ci, --init-monitor와 입력 없는 실행은 --lang이 없으면 LC_ALL/LC_MESSAGES/LANG을 따릅니다(ko로 시작하면 ko, 그 밖에는 en).
 출력 경로를 생략하면 현재 폴더의 visibility-reports/ 아래에 실행별 보고서를 만듭니다.
+--version(-v)은 설치된 버전(${VERSION})을 출력합니다.
 종료 코드: 0 완료, 1 게이트 위반, 2 입력·수집·쓰기 오류 또는 게이트 미확인.`);
+
+// Locale for commands run without --lang where the global default (ko) would surprise:
+// POSIX order LC_ALL > LC_MESSAGES > LANG, Korean only when that value starts with "ko".
+function environmentLocale(env = process.env) {
+  return /^ko(?:[_.@-]|$)/i.test(env.LC_ALL || env.LC_MESSAGES || env.LANG || "") ? "ko" : "en";
+}
+
+const quickStart = () => {
+  const lang = currentLocale();
+  const command = `npx -y search-visibility`;
+  return [
+    t(`search-visibility ${VERSION} — SEO·AI 검색 가시성 점검 CLI와 로컬 MCP 서버`, `search-visibility ${VERSION} — SEO & AI search visibility audits (CLI and local MCP server)`),
+    "",
+    t("빠른 시작:", "Quick start:"),
+    `  ${command} https://example.com --lang ${lang}`,
+    t("      URL을 점검하고 report.json과 index.html을 만듭니다.", "      Audit a URL and write report.json and index.html."),
+    `  ${command} mcp --lang ${lang}`,
+    t("      로컬 stdio MCP 서버를 시작합니다.", "      Start the local stdio MCP server."),
+    `  ${command} --init-monitor --url https://example.com --lang ${lang}`,
+    t("      주간 GitHub Actions 모니터링 워크플로를 만듭니다.", "      Create a weekly GitHub Actions monitoring workflow."),
+    `  ${command} --help --lang ${lang}`,
+    t("      모든 명령과 옵션을 봅니다.", "      Show every command and option."),
+    `  ${command} --version`,
+    t("      버전을 출력합니다.", "      Print the version."),
+    "",
+    t("점검할 URL이나 설정 파일을 지정하세요.", "Give a URL or a config file to audit."),
+  ].join("\n");
+};
+
+// The valid white-label flags as a partial branding object. Invalid values are reported and
+// dropped, so they never replace a value that is already there.
+function brandingOption(values) {
+  const given = BRAND_OPTIONS.filter(name => values[name] !== undefined);
+  if (!given.length) return undefined;
+  const warn = message => console.error(t(`경고: ${message[0]}`, `Warning: ${message[1]}`));
+  const overrides = {};
+  const name = values["brand-name"]?.trim().replace(/\s+/gu, " ");
+  if (name === "") warn(["--brand-name이 비어 있어 무시했습니다.", "--brand-name is empty and was ignored."]);
+  else if (name !== undefined) {
+    overrides.brandName = sanitizeBranding({ brandName: name }).brandName;
+    if (name !== overrides.brandName) {
+      warn([`--brand-name을 "${overrides.brandName}"(으)로 줄였습니다.`, `--brand-name was shortened to "${overrides.brandName}".`]);
+    }
+  }
+  if (values["brand-logo"] !== undefined) {
+    const { brandLogo } = sanitizeBranding({ brandLogo: values["brand-logo"] });
+    if (brandLogo) overrides.brandLogo = brandLogo;
+    else {
+      warn(["--brand-logo에는 계정 정보가 없는 https:// 이미지 URL이 필요합니다. 로고를 넣지 않았습니다.",
+        "--brand-logo needs an https:// image URL without credentials. The logo was ignored."]);
+    }
+  }
+  const accent = values["accent-color"]?.trim();
+  if (accent !== undefined) {
+    if (accent !== "" && sanitizeBranding({ accentColor: accent }).accentColor.toLowerCase() === accent.toLowerCase()) {
+      overrides.accentColor = accent;
+    } else {
+      warn(["--accent-color에는 #2563eb 같은 16진수 색이 필요합니다. 색을 바꾸지 않았습니다.",
+        "--accent-color needs a hex color such as #2563eb. The color was ignored."]);
+    }
+  }
+  return Object.keys(overrides).length ? overrides : undefined;
+}
+
+// Flags replace only the fields they name: re-rendering a branded report with --accent-color keeps
+// its name and logo. report.json stores only what the renderers would accept.
+function withBranding(report, overrides) {
+  if (!overrides) return report;
+  const current = report.branding && typeof report.branding === "object" && !Array.isArray(report.branding) ? report.branding : {};
+  const { brandName, brandLogo, accentColor } = current;
+  return { ...report, branding: sanitizeBranding({ brandName, brandLogo, accentColor, ...overrides }) };
+}
+
+// GitHub only runs workflows from the repository root. .git may be a folder or, in a worktree, a file.
+function warnOutsideGitRoot() {
+  if (existsSync(".git")) return;
+  console.error(t("경고: 현재 폴더는 git 저장소 최상위가 아닙니다(.git 없음). GitHub는 저장소 최상위의 .github/workflows만 실행합니다.",
+    "Warning: the current folder is not a git repository root (no .git). GitHub only runs workflows from .github/workflows at the repository root."));
+}
+
+async function initMonitor(values, positionals, tokens) {
+  requireMode(tokens, ["init-monitor", "url"]);
+  if (positionals.length || tokens.filter(token => token.kind === "option" && token.name === "url").length > 1) throw new Error(help());
+  let url = "";
+  let stripped = false;
+  if (values.url !== undefined) {
+    let parsed;
+    try { parsed = new URL(values.url); } catch { parsed = undefined; }
+    if (!parsed || !["http:", "https:"].includes(parsed.protocol)) {
+      throw new Error(t("--url에는 HTTP(S) 절대 URL을 지정하세요.", "--url requires an absolute HTTP(S) URL."));
+    }
+    url = parsed.origin + parsed.pathname;
+    stripped = Boolean(parsed.username || parsed.password || parsed.search || parsed.hash);
+  }
+  const options = { url, lang: currentLocale() };
+  // The template decides what is safe to embed (path characters may be percent-encoded).
+  const embedded = url === "" ? "" : buildMonitorWorkflow(options).match(/SEARCH_VISIBILITY_DEFAULT_URL: "([^"\n]*)"/)?.[1] ?? "";
+  if (stripped) {
+    console.error(t(`경고: 계정 정보·쿼리·# 조각은 워크플로에 넣지 않았습니다. 기본 URL: ${embedded || url}`,
+      `Warning: credentials, query and fragment are not written to the workflow. Default URL: ${embedded || url}`));
+  }
+  warnOutsideGitRoot();
+  if (url && !embedded) {
+    console.error(t("경고: URL에 워크플로에 그대로 넣을 수 없는 문자가 있어 기본 URL을 넣지 않았습니다. 저장소 변수 SEARCH_VISIBILITY_URL을 설정하세요.",
+      "Warning: the URL has characters that cannot be written to the workflow safely, so no default URL was set. Set the repository variable SEARCH_VISIBILITY_URL."));
+  }
+  const file = await writeMonitorWorkflow(undefined, options);
+  // stdout stays the created path only (as in 1.10.0), so `f=$(search-visibility --init-monitor)` keeps working.
+  console.log(file);
+  console.error([
+    t("다음 단계:", "Next steps:"),
+    t("  1. 이 파일을 커밋하고 기본 브랜치에 push합니다.", "  1. Commit this file and push it to the default branch."),
+    embedded
+      ? t(`  2. 점검 URL을 바꾸려면 Settings → Secrets and variables → Actions → Variables에 SEARCH_VISIBILITY_URL을 설정합니다. 설정하지 않으면 ${embedded}을 점검합니다.`,
+        `  2. To audit another URL, set SEARCH_VISIBILITY_URL in Settings → Secrets and variables → Actions → Variables. Without it the workflow audits ${embedded}.`)
+      : t("  2. Settings → Secrets and variables → Actions → Variables에 저장소 변수 SEARCH_VISIBILITY_URL(점검할 URL)을 설정합니다.",
+        "  2. Set the repository variable SEARCH_VISIBILITY_URL (the URL to audit) in Settings → Secrets and variables → Actions → Variables."),
+    t("  3. 선택 시크릿(Settings → Secrets and variables → Actions → Secrets): 알림용 SLACK_WEBHOOK_URL, DISCORD_WEBHOOK_URL",
+      "  3. Optional secrets (Settings → Secrets and variables → Actions → Secrets): SLACK_WEBHOOK_URL, DISCORD_WEBHOOK_URL for alerts;"),
+    t("     AI 답변 프로브용 OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, PERPLEXITY_API_KEY",
+      "     OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, PERPLEXITY_API_KEY for AI answer probes."),
+    t("  4. 선택: 저장소 최상위에 prompts.json(--probe와 같은 형식)을 두면 매주 AI 답변 프로브도 실행합니다.",
+      "  4. Optional: add prompts.json (the --probe format) at the repository root to run AI answer probes every week."),
+    t("  5. 바로 실행: Actions → Search Visibility Monitor → Run workflow (또는 gh workflow run search-visibility-monitor.yml)",
+      "  5. Run it now: Actions → Search Visibility Monitor → Run workflow (or gh workflow run search-visibility-monitor.yml)."),
+    t("  6. commit job이 403으로 실패하면 Settings → Actions → General → Workflow permissions에서 Read and write permissions를 허용하고 브랜치 보호 규칙을 확인합니다.",
+      "  6. If the commit job fails with 403, allow Settings → Actions → General → Workflow permissions → Read and write permissions and check branch protection."),
+    t("결과: reports/history/<날짜>/와 추이 대시보드 reports/dashboard/index.html(로컬에서 열거나 GitHub Pages로 게시). 보고서 언어는 en 또는 ko입니다.",
+      "Results: reports/history/<date>/ and the trend dashboard reports/dashboard/index.html (open it locally or publish it with GitHub Pages). Reports are written in en or ko."),
+  ].join("\n"));
+  return 0;
+}
 
 async function readText(file) {
   const info = await stat(file);
@@ -186,11 +342,8 @@ async function writeStandalone(path, contents) {
 }
 
 async function reportFiles(report, values, render = renderReport) {
-  const branded = (values["brand-name"] || values["brand-logo"] || values["accent-color"])
-    ? { ...report, branding: { brandName: values["brand-name"] || "", brandLogo: values["brand-logo"] || "", accentColor: values["accent-color"] || "" } }
-    : report;
-  if (values.output !== undefined) return `HTML ${await writeStandalone(values.output, render(branded))}`;
-  const target = await publishReport(branded, values.out, render);
+  if (values.output !== undefined) return `HTML ${await writeStandalone(values.output, render(report))}`;
+  const target = await publishReport(report, values.out, render);
   return `HTML ${join(target, "index.html")}\nJSON ${join(target, "report.json")}`;
 }
 
@@ -316,25 +469,41 @@ async function main() {
     "parse-logs":{type:"string"}, "robots-file":{type:"string"}, "robots-url":{type:"string"},
     "merge-signals":{type:"string"}, gsc:{type:"string"}, ga4:{type:"string"}, "ga4-origin":{type:"string"},
     "rendered-html":{type:"string"}, "rendered-url":{type:"string"}, "static-html":{type:"string"},
-    help:{type:"boolean", short:"h"},
+    help:{type:"boolean", short:"h"}, version:{type:"boolean", short:"v"},
   }});
-  return withLocale(values.lang ?? "ko", async () => {
-    if (values.help) {
+  if (values.version) {
+    console.log(VERSION);
+    return 0;
+  }
+  // Without an input the usual default (ko) would greet most first-time npx users in Korean.
+  if (!values.help && !positionals.length && tokens.every(token => token.kind !== "option" || token.name === "lang")) {
+    return withLocale(values.lang ?? environmentLocale(), () => {
+      console.error(quickStart());
+      return 2;
+    });
+  }
+  // Help and the workflow generators talk to a person before any report exists, so without --lang
+  // they follow the environment locale. Reports keep the documented default (ko).
+  if (values.help) {
+    return withLocale(values.lang ?? environmentLocale(), () => {
       console.log(help());
       return 0;
-    }
-    if (values["init-ci"]) {
+    });
+  }
+  // The workflow language and the setup guidance follow the same locale.
+  if (values["init-monitor"]) {
+    return withLocale(values.lang ?? environmentLocale(), () => initMonitor(values, positionals, tokens));
+  }
+  if (values["init-ci"]) {
+    return withLocale(values.lang ?? environmentLocale(), async () => {
       requireMode(tokens, ["init-ci"]);
       if (positionals.length) throw new Error(help());
+      warnOutsideGitRoot();
       console.log(await writeCiWorkflow());
       return 0;
-    }
-    if (values["init-monitor"]) {
-      requireMode(tokens, ["init-monitor"]);
-      if (positionals.length) throw new Error(help());
-      console.log(await writeMonitorWorkflow(undefined, { lang: values.lang ?? "en" }));
-      return 0;
-    }
+    });
+  }
+  return withLocale(values.lang ?? "ko", async () => {
     if (values.prompts !== undefined && values.probe === undefined) values.probe = "";
     for (const name of ["ci", "fail-on", "min-score", "format", "output", "generate", "probe", "parse-logs", "out-dir",
       "site-url", "robots-policy", "force", "prompts", "facts", "dry-run", "max-requests", "robots-file", "robots-url", "init-ci", "init-monitor", "ci-format", "html", "compare",
@@ -388,11 +557,18 @@ async function main() {
       return serveMcp();
     }
     const excluded = values["expect-excluded"];
+    const brandOptions = BRAND_OPTIONS.filter(name => values[name] !== undefined);
+    if (input === "compare" && brandOptions.length) {
+      // Comparison and history pages have no white-label header; refuse instead of dropping the flags.
+      throw new Error(t(`compare는 ${brandOptions.map(name => `--${name}`).join(", ")}을 지원하지 않습니다. 브랜딩은 점검하거나 render할 때 각 보고서에 적용하세요.`,
+        `compare does not support ${brandOptions.map(name => `--${name}`).join(", ")}. Apply branding when you audit or render each report.`));
+    }
     if (input === "render") {
-      requireMode(tokens, ["output", "html"]);
+      requireMode(tokens, ["output", "html", ...BRAND_OPTIONS]);
       if (positionals.length !== 2 || values.output === undefined) throw new Error(help());
+      const branding = brandingOption(values);
       const report = await readJson(configPath);
-      console.log(`HTML ${await writeStandalone(values.output, renderSavedReport(report, values.lang))}`);
+      console.log(`HTML ${await writeStandalone(values.output, renderSavedReport(withBranding(report, branding), values.lang))}`);
       return 0;
     }
     if (input === "compare") {
@@ -403,17 +579,20 @@ async function main() {
       const history = inputs.length > 2;
       const report = history ? compareHistory(inputs) : compareReports(...inputs);
       const files = await reportFiles(report, values, history ? renderHistory : renderComparison);
-      console.log(t("전후 비교 보고서를 생성했습니다.", "Created before-and-after comparison.") +
+      console.log((history
+        ? t(`보고서 ${inputs.length}개로 추이(이력) 보고서를 생성했습니다.`, `Created report history (trend) from ${inputs.length} reports.`)
+        : t("전후 비교 보고서를 생성했습니다.", "Created before-and-after comparison.")) +
         `\n${files}`);
       for (const { message } of report.notCompared ?? []) console.log(message);
       return 0;
     }
     if (input === "init") {
-      if (ciOptions || positionals.length > 2 || values.url !== undefined || values.out !== undefined || values.output !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
+      if (ciOptions || brandOptions.length || positionals.length > 2 || values.url !== undefined || values.out !== undefined || values.output !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
         throw new Error(help());
       }
       return initConfig(configPath ?? "visibility.config.json");
     }
+    const branding = brandingOption(values);
     if (values.url === undefined ? positionals.length !== 1 && !(positionals.length === 0 && aiReferralsFile) : positionals.length !== 0) {
       throw new Error(help());
     }
@@ -433,12 +612,12 @@ async function main() {
         const projectTargets = targets.map(target => relative(cwd, join(root, target)));
         const report = await collectFrom({ targets: projectTargets, limit: 100, expectIndexable: true }, cwd,
           { lang: currentLocale(), minScore, failOn, aiReferralsFile, localAudit: true });
-        return writeAndSummarize(report, values);
+        return writeAndSummarize(withBranding(report, branding), values);
       }
       if (values.output !== undefined && !ciOptions && maxPages === undefined && aiReferralsFile === undefined && !values["fail-on-findings"]) {
         const saved = await readJson(absolute);
         if (saved?.schemaVersion === 1 && saved.site && saved.ai) {
-          console.log(`HTML ${await writeStandalone(values.output, renderSavedReport(saved, values.lang))}`);
+          console.log(`HTML ${await writeStandalone(values.output, renderSavedReport(withBranding(saved, branding), values.lang))}`);
           return 0;
         }
       }
@@ -448,7 +627,7 @@ async function main() {
     const report = url === undefined && input !== undefined
       ? await collectReport(input, {lang: values.lang, maxPages, aiReferralsFile, failOn, minScore})
       : await collectFrom(urlConfig, process.cwd(), {lang: currentLocale(), maxPages, aiReferralsFile, failOn, minScore});
-    return withLocale(report.locale, () => writeAndSummarize(report, values));
+    return withLocale(report.locale, () => writeAndSummarize(withBranding(report, branding), values));
   });
 }
 
