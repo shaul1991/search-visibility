@@ -725,7 +725,8 @@ test("both import pages allow https images for the white-label logo without loos
   assert.doesNotMatch(branded, /<img src=/);
   assert.match(branded, /<img data-src="https:\/\/acme\.example\/logo\.png\?a=1&amp;b=2"/);
   assert.match(previewHtml(brandedHtml, { images: true }), /<img src="https:\/\/acme\.example\/logo\.png\?a=1&amp;b=2"/);
-  assert.match(branded, /content="default-src 'none'; img-src https:;/);
+  // 보고서 CSP는 로고 origin으로만 이미지를 허용한다(SEC-3).
+  assert.match(branded, /content="default-src 'none'; img-src https:\/\/acme\.example;/);
   assert.deepEqual(remoteImageHosts(brandedHtml), ["acme.example"]);
   const plain = previewHtml(renderReport(base));
   assert.doesNotMatch(plain, /<img|img-src/);

@@ -432,7 +432,7 @@ test("white-label flags warn about invalid values and store only sanitized brand
   assert.equal(render.status, 0, render.stderr);
   const rendered = readFileSync(join(cwd, "rendered.html"), "utf8");
   assert.ok(rendered.includes("Acme Render"));
-  assert.ok(rendered.includes("background:#2563eb"));
+  assert.ok(rendered.includes("--brand-accent:#2563eb"));
   const savedOutput = run(cwd, ["invalid/report.json", "--output", "saved.html", "--brand-name", "Acme Saved", "--lang", "en"]);
   assert.equal(savedOutput.status, 0, savedOutput.stderr);
   assert.ok(readFileSync(join(cwd, "saved.html"), "utf8").includes("Acme Saved"));
@@ -446,20 +446,20 @@ test("white-label flags warn about invalid values and store only sanitized brand
   const accentOnly = readFileSync(join(cwd, "accent-only.html"), "utf8");
   assert.ok(accentOnly.includes("Acme SEO"));
   assert.ok(accentOnly.includes('src="https://acme.example/logo.png"'));
-  assert.ok(accentOnly.includes("background:#ff0000"));
+  assert.ok(accentOnly.includes("--brand-accent:#ff0000"));
   const keepLogo = run(cwd, ["valid/report.json", "--output", "name-only.html", "--brand-name", "Other Agency", "--lang", "en"]);
   assert.equal(keepLogo.status, 0, keepLogo.stderr);
   const nameOnly = readFileSync(join(cwd, "name-only.html"), "utf8");
   assert.ok(nameOnly.includes("Other Agency"));
   assert.ok(!nameOnly.includes("Acme SEO"));
   assert.ok(nameOnly.includes('src="https://acme.example/logo.png"'));
-  assert.ok(nameOnly.includes("background:#2563EB"));
+  assert.ok(nameOnly.includes("--brand-accent:#2563eb"));
   // Invalid flags warn and leave the existing branding untouched.
   const invalidKeep = run(cwd, ["render", "valid/report.json", "--output", "invalid-keep.html", "--accent-color", "red", "--brand-logo", "http://x.example/l.png", "--brand-name", " ", "--lang", "en"]);
   assert.equal(invalidKeep.status, 0, invalidKeep.stderr);
   assert.equal(invalidKeep.stderr.match(/^Warning:/gm).length, 3);
   const kept = readFileSync(join(cwd, "invalid-keep.html"), "utf8");
-  assert.ok(kept.includes("Acme SEO") && kept.includes('src="https://acme.example/logo.png"') && kept.includes("background:#2563EB"));
+  assert.ok(kept.includes("Acme SEO") && kept.includes('src="https://acme.example/logo.png"') && kept.includes("--brand-accent:#2563eb"));
   assert.doesNotMatch(kept, /x\.example|background:red/);
   // Without flags a saved branded report renders as saved.
   assert.equal(run(cwd, ["render", "valid/report.json", "--output", "as-saved.html", "--lang", "en"]).status, 0);
