@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <!-- 선택한 파일을 밖으로 보낼 수 없게 모든 연결을 막는다. 웹 가져오기 화면(scripts/build-pages.mjs)과 같은 정책이다. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'" />
+  <!-- 선택한 파일을 밖으로 보낼 수 없게 연결을 막는다. 이미지는 https만 허용해 화이트라벨 로고를 미리보기에 보인다(보고서 자체 CSP가 로고가 있을 때만 허용한다). 웹 가져오기 화면(scripts/build-pages.mjs)과 같은 정책이다. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src https:; connect-src 'none'; base-uri 'none'; form-action 'none'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Import &amp; compare · Search Visibility</title>
 </head>

@@ -12,8 +12,10 @@ const ORIGIN = "https://search-visibility.js.org";
 const API_BASE = "https://search-visibility-web.shaul1991.workers.dev";
 const API_CALL = 'fetch("/api/audit?url="';
 
-// 가져온 파일을 밖으로 보낼 수 없게 모든 연결을 막는다. extension/import.html과 같은 정책이다.
-export const IMPORT_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'";
+// 가져온 파일을 밖으로 보낼 수 없게 연결을 막는다. extension/import.html과 같은 정책이다.
+// 미리보기(srcdoc iframe)는 이 정책을 물려받으므로 화이트라벨 로고가 보이도록 https 이미지만 허용한다.
+// 미리보기 문서의 자체 CSP가 함께 적용되어, 로고가 없는 보고서는 여전히 이미지를 요청하지 않는다. 스크립트 정책은 그대로다.
+export const IMPORT_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src https:; connect-src 'none'; base-uri 'none'; form-action 'none'";
 
 const importPage = `<!doctype html>
 <html lang="en">

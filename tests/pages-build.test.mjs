@@ -81,7 +81,7 @@ test("the import folder holds every browser module and loads only its own files"
 test("both import pages forbid uploads and run no inline script", () => {
   const directives = Object.fromEntries(IMPORT_CSP.split("; ").map((entry) => [entry.split(" ")[0], entry.split(" ").slice(1).join(" ")]));
   assert.deepEqual(directives, {
-    "default-src": "'none'", "script-src": "'self'", "style-src": "'unsafe-inline'",
+    "default-src": "'none'", "script-src": "'self'", "style-src": "'unsafe-inline'", "img-src": "https:",
     "connect-src": "'none'", "base-uri": "'none'", "form-action": "'none'",
   });
   for (const [page, script] of [[built("import/index.html"), "main.mjs"], [read("extension/import.html"), "import.mjs"]]) {
