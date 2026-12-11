@@ -1,9 +1,10 @@
+// copiedBadgeTrimmed: 대상 URL의 쿼리·#을 지우고 복사했을 때(배지가 쿼리 없는 주소를 가리킨다는 안내).
 export const BADGE_COPY = {
-  en: { copyBadge: "Copy Badge Markdown", copiedBadge: "Badge Markdown copied!" },
-  ko: { copyBadge: "배지 Markdown 복사", copiedBadge: "배지 Markdown 복사됨!" },
-  ja: { copyBadge: "バッジMarkdownをコピー", copiedBadge: "コピー完了!" },
-  es: { copyBadge: "Copiar insignia Markdown", copiedBadge: "¡Insignia copiada!" },
-  zh: { copyBadge: "复制徽章 Markdown", copiedBadge: "已复制徽章 Markdown!" },
+  en: { copyBadge: "Copy Badge Markdown", copiedBadge: "Badge Markdown copied!", copiedBadgeTrimmed: "Badge copied (query and # removed)" },
+  ko: { copyBadge: "배지 Markdown 복사", copiedBadge: "배지 Markdown 복사됨!", copiedBadgeTrimmed: "배지 복사됨 (쿼리·# 제외)" },
+  ja: { copyBadge: "バッジMarkdownをコピー", copiedBadge: "コピー完了!", copiedBadgeTrimmed: "コピー完了(クエリと#は除外)" },
+  es: { copyBadge: "Copiar insignia Markdown", copiedBadge: "¡Insignia copiada!", copiedBadgeTrimmed: "¡Insignia copiada! (sin consulta ni #)" },
+  zh: { copyBadge: "复制徽章 Markdown", copiedBadge: "已复制徽章 Markdown!", copiedBadgeTrimmed: "已复制徽章(已去除查询参数和 #)" },
 };
 
 export function badgeColorForScore(score) {

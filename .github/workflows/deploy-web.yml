@@ -44,6 +44,7 @@ on:
       # 정적 페이지 빌드와 가져오기 화면이 읽는 모듈 (scripts/browser-modules.mjs)
       - "scripts/build-pages.mjs"
       - "scripts/browser-modules.mjs"
+      - "scripts/check-web-page.mjs"
       - "skills/seo-orchestrator/scripts/cli-entry.mjs"
       - "skills/seo-orchestrator/scripts/report-input.mjs"
       - "skills/seo-orchestrator/scripts/observations.mjs"
@@ -77,6 +78,13 @@ jobs:
         with:
           node-version: 24
       - run: npm test
+      # Worker 번들(release.yml이 배포하는 것과 같은 wrangler 버전)의 화면 스크립트를 main에 들어올 때 미리 실행해 본다.
+      - name: Check the Worker bundle
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx --yes wrangler@4.173.1 deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle" --config web/wrangler.jsonc
+          node scripts/check-web-page.mjs "$RUNNER_TEMP/worker-bundle/worker.js"
 
   deploy-gh-pages:
     needs: test
@@ -107,6 +115,7 @@ jobs:
             echo "::error title=Canonical mismatch::$page must declare https://search-visibility.js.org/ as canonical."
             exit 1
           fi
+          node scripts/check-web-page.mjs "$page"
       - name: Push to gh-pages branch
         run: |
           cd gh-pages-dist

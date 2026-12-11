@@ -28,7 +28,7 @@ const styles = `
   p { margin: .4rem 0; }
   header p { color: #d5e7dd; }
   .sample { font-weight: 700; color: #ffdf96; }
-  header.branded { background: var(--brand-accent); border-top-color: var(--brand-accent); color: var(--brand-ink); }
+  header.branded { background: var(--brand-accent); border-top-color: var(--brand-rule); color: var(--brand-ink); }
   header.branded p, header.branded .sample { color: var(--brand-ink); }
   .powered { margin: 2rem 0 0; font-size: .8rem; color: var(--muted); }
   main.sheet { padding-bottom: 3rem; }
@@ -83,7 +83,7 @@ const styles = `
   @media (max-width: 35rem) { th, td { padding: .4rem .2rem; font-size: .88rem; } details { padding: .65rem; } }
   @page { size: A4; margin: 14mm; }
   @media print { body { background: white; font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; } header { color: black; background: white; padding: .75rem 0; } header p { color: #444; } section { margin-top: 1rem; } nav, .controls, #share-summary, #copy-status, #no-matches { display: none; } .audit-page[hidden], .findings li[hidden] { display: block !important; } .findings li { break-inside: avoid; } summary, h2, h3 { break-after: avoid; } .metrics > div { break-inside: avoid; } }
-  @media print { header .sample { color: #6b4400; } header.branded { background: #fff; color: #000; border-top: .45rem solid var(--brand-accent); } header.branded p, header.branded .sample { color: #444; } }
+  @media print { header .sample { color: #6b4400; } header.branded { background: #fff; color: #000; border-top: .45rem solid var(--brand-rule); } header.branded p, header.branded .sample { color: #444; } }
   td small { display: block; }
   .sample-confidence { display: inline-block; padding: .1rem .4rem; border: 1px solid currentColor; border-radius: .4rem; }
   .rate-bar { display: block; width: 100%; height: .45rem; margin: .25rem 0; }
@@ -745,10 +745,11 @@ function renderLocalizedReport(report) {
   const productLabel = branding?.brandName ? html(branding.brandName) : "Search Visibility";
   // 액센트 배경 위 글자색은 명암비로 고르고, 인쇄할 때는 흰 배경과 액센트 윗선으로 바꾼다(print CSS).
   const palette = branding?.accentColor ? brandPalette(branding.accentColor) : null;
-  const headerAttrs = palette ? ` class="branded" style="--brand-accent:${html(palette.accent)};--brand-ink:${html(palette.onAccent)}"` : "";
+  const headerAttrs = palette ? ` class="branded" style="--brand-accent:${html(palette.accent)};--brand-ink:${html(palette.onAccent)};--brand-rule:${html(palette.rule)}"` : "";
   const logoHtml = branding?.brandLogo ? `<img src="${html(branding.brandLogo)}" alt="${productLabel}" referrerpolicy="no-referrer" style="height:28px;max-width:160px;object-fit:contain;margin-bottom:.4rem;display:block">` : "";
-  // 로고가 있을 때만 그 출처 하나에서 이미지를 받는다.
-  const imgCsp = branding?.brandLogo ? ` img-src ${new URL(branding.brandLogo).origin};` : "";
+  // 로고가 있을 때만 그 출처 하나에서 이미지를 받는다. 호스트 문자는 sanitizeBranding이 CSP 문법으로 제한하고,
+  // meta content 속성이 깨지지 않게 한 번 더 이스케이프한다.
+  const imgCsp = branding?.brandLogo ? ` img-src ${html(new URL(branding.brandLogo).origin)};` : "";
   const powered = branding?.brandName ? `<p class="powered">${t("Search Visibility(MIT)로 생성", "Powered by Search Visibility (MIT)")}</p>` : "";
   return `${REPORT_PREAMBLE}
 <html lang="${currentLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

@@ -356,7 +356,11 @@ export function sanitizeBranding({ brandName = "", brandLogo = "", accentColor =
   if (/^https:\/\//i.test(rawLogo)) {
     try {
       const u = new URL(rawLogo);
-      if (u.protocol === "https:" && !u.username && !u.password) cleanLogo = u.href;
+      // 로고 출처를 CSP img-src에 그대로 넣는다. URL 파서는 호스트에 " ; , * ' 를 허용하므로,
+      // CSP host-source 문법(영문 소문자·숫자·하이픈 라벨을 점으로 이은 것, IDN은 punycode)에 맞는 호스트만 받는다.
+      // 브라우저도 이 문법을 벗어난 출처는 무시하므로 버려지는 로고는 원래 표시되지 않는 것뿐이다.
+      const cspHost = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(u.hostname);
+      if (u.protocol === "https:" && !u.username && !u.password && cspHost) cleanLogo = u.href;
     } catch {}
   }
   const rawAccent = String(accentColor || "").trim();
@@ -385,12 +389,16 @@ export function brandPalette(accentColor = "#1b3a2d") {
   };
   const onAccent = contrast(accent, "#ffffff") >= contrast(accent, "#000000") ? "#ffffff" : "#000000";
   const accentOnWhite = contrast(accent, "#ffffff") >= 4.5 ? accent : "#17231e";
+  // 흰 종이 위 액센트 선. 흰색에 가까운 액센트(명암비 1.1 미만)는 선이 보이지 않으므로 옅은 회녹색으로 바꾼다.
+  // 노랑(#ffeb3b, 1.22:1)처럼 밝아도 색이 보이는 액센트는 브랜드 색을 그대로 둔다.
+  const rule = contrast(accent, "#ffffff") >= 1.1 ? accent : "#c7d5cb";
   return {
     accent,
     onAccent,
     onAccentContrast: Math.round(contrast(accent, onAccent) * 100) / 100,
     accentOnWhite,
     accentOnWhiteContrast: Math.round(contrast(accentOnWhite, "#ffffff") * 100) / 100,
+    rule,
   };
 }
 
@@ -483,7 +491,7 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
     body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Segoe UI",sans-serif;background:#f6f6f2;color:#17231e;margin:0;padding:24px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .wrap{max-width:920px;margin:0 auto}
     .card{background:#fff;border:1px solid #e2e5df;border-radius:12px;padding:18px;margin-bottom:16px;break-inside:avoid}
-    .brand-bar{display:flex;align-items:center;gap:10px;border-top:4px solid ${esc(palette.accent)};padding-top:12px}
+    .brand-bar{display:flex;align-items:center;gap:10px;border-top:4px solid ${esc(palette.rule)};padding-top:12px}
     .brand-logo{height:28px;max-width:160px;object-fit:contain}
     h1{margin:0 0 8px;font-size:22px;color:${esc(palette.accentOnWhite)}}
     h2{margin:0 0 12px;font-size:16px;color:${esc(palette.accentOnWhite)};break-after:avoid}
@@ -495,7 +503,7 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
     th{background:#f6f6f2;font-weight:700}
     .b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
     .b-PASS{background:#e7f5ee;color:#14532d}.b-WARN{background:#fef3c7;color:#92400e}.b-FAIL{background:#fee2e2;color:#991b1b}.b-INFO{background:#e5eef5;color:#1e3a5f}
-    @media print{body{background:#fff;padding:0}.card{background:#fff;border:1px solid #d5dad2;box-shadow:none}.brand-bar{border-top:4px solid ${esc(palette.accent)}}h1,h2{color:${esc(palette.accentOnWhite)}}}
+    @media print{body{background:#fff;padding:0}.card{background:#fff;border:1px solid #d5dad2;box-shadow:none}.brand-bar{border-top:4px solid ${esc(palette.rule)}}h1,h2{color:${esc(palette.accentOnWhite)}}}
   </style>
 </head>
 <body>

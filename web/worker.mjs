@@ -28,6 +28,10 @@ const PAGE_SECURITY_HEADERS = {
   "X-Frame-Options": "DENY",
   "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
 };
+// Response.redirect()의 헤더는 바꿀 수 없으므로 보안 헤더를 붙인 302 응답을 직접 만든다.
+function redirectResponse(location) {
+  return new Response(null, { status: 302, headers: { Location: location, ...SECURITY_HEADERS } });
+}
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -1304,8 +1308,10 @@ function renderHtml(origin) {
         copyButton(e, buildMarkdownReport(data, lang), exp.copiedMd, exp.copyMd));
 
       // 배지 API는 Worker 도메인에만 있다. buildBadgeMarkdown의 기본 apiBase가 Worker이고 URL의 쿼리·토큰은 지운다.
+      // 쿼리·#을 지웠으면 배지가 다른 주소를 가리킬 수 있으므로 복사 문구로 알린다.
       document.getElementById("copy-badge-btn")?.addEventListener("click", (e) =>
-        copyButton(e, buildBadgeMarkdown(data.finalUrl, { lang }), badgeCopy.copiedBadge, badgeCopy.copyBadge));
+        copyButton(e, buildBadgeMarkdown(data.finalUrl, { lang }),
+          /[?#]/.test(String(data.finalUrl || "")) ? badgeCopy.copiedBadgeTrimmed : badgeCopy.copiedBadge, badgeCopy.copyBadge));
 
       document.getElementById("copy-monitor-btn")?.addEventListener("click", (e) =>
         copyButton(e, buildMonitorWorkflow({ url: data.finalUrl, lang }), monitorCopy.copiedMonitor, monitorCopy.copyMonitor));
@@ -1430,6 +1436,7 @@ export default {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
+          ...SECURITY_HEADERS,
         },
       });
     }
@@ -1460,7 +1467,7 @@ export default {
       const target = new URL(`${OFFICIAL_ORIGIN}/import/`);
       const lang = url.searchParams.get("lang");
       if (lang !== null) target.searchParams.set("lang", lang);
-      return Response.redirect(target.href, 302);
+      return redirectResponse(target.href);
     }
 
     if (url.pathname === "/api/badge.svg") {
@@ -1587,7 +1594,7 @@ export default {
     }
 
     if (url.pathname === "/logo.png") {
-      return Response.redirect("https://raw.githubusercontent.com/shaul1991/search-visibility/main/docs/assets/logo.png", 302);
+      return redirectResponse("https://raw.githubusercontent.com/shaul1991/search-visibility/main/docs/assets/logo.png");
     }
 
     if (url.pathname === "/" || url.pathname === "/index.html") {

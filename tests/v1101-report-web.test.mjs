@@ -1,9 +1,14 @@
 // v1.10.1 회귀 테스트: 화이트라벨 보고서(명암비·CSP·제목), 웹 Worker(번들 설정·canonical·보안 헤더·복사 실패 표시), 배지 URL 정리.
 // 외부 네트워크는 쓰지 않는다.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { checkWebPage, fixtureReport, undefinedHelpers } from "../scripts/check-web-page.mjs";
 import { BADGE_COPY, buildBadgeMarkdown } from "../skills/seo-orchestrator/scripts/badge-svg.mjs";
 import { MONITOR_COPY } from "../skills/seo-orchestrator/scripts/monitor-template.mjs";
 import { EXPORT_COPY, brandPalette, buildStandaloneHtmlReport, copyTextWithFeedback, sanitizeBranding } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
@@ -71,6 +76,10 @@ test("COR-1: the brand palette picks header ink with at least 4.5:1 contrast for
   assert.equal(brandPalette("#2563eb").accentOnWhite, "#2563eb");
   assert.equal(brandPalette("#ffeb3b").accentOnWhite, "#17231e");
   assert.equal(brandPalette("#ffffff").accentOnWhite, "#17231e");
+  // RVB-5: 흰 종이 위 액센트 선. 흰색에 가까운 액센트만 옅은 회녹색으로 바꾸고, 노랑처럼 색이 보이는 액센트는 그대로 둔다.
+  assert.deepEqual(ACCENTS.map((accent) => brandPalette(accent).rule), ["#1b3a2d", "#2563eb", "#ffeb3b", "#c7d5cb"]);
+  assert.equal(brandPalette("#f8f8f8").rule, "#c7d5cb");
+  for (const accent of [...ACCENTS, "#f8f8f8", "#fff59d"]) assert.ok(contrast(brandPalette(accent).rule, "#ffffff") >= 1.1, accent);
   // 3자리 색과 잘못된 값도 안전한 6자리 색으로 정리한다.
   assert.equal(brandPalette("#FFF").accent, "#ffffff");
   assert.equal(brandPalette("red;background:url(x)").accent, "#1b3a2d");
@@ -82,6 +91,8 @@ test("COR-1: the branded CLI report header is readable on screen and in print fo
     const header = html.match(/<header([^>]*)>/)[1];
     const accentVar = header.match(/--brand-accent:(#[0-9a-f]{6})/)?.[1];
     const inkVar = header.match(/--brand-ink:(#[0-9a-f]{6})/)?.[1];
+    const ruleVar = header.match(/--brand-rule:(#[0-9a-f]{6})/)?.[1];
+    assert.equal(ruleVar, brandPalette(accent).rule, accent);
     assert.match(header, /class="branded"/, accent);
     assert.equal(accentVar, accent);
     // 화면: 액센트 배경 위 글자색
@@ -89,10 +100,10 @@ test("COR-1: the branded CLI report header is readable on screen and in print fo
     // 인라인 배경은 인쇄 규칙을 덮어쓰므로 쓰지 않는다(v1.10.0의 원인).
     assert.doesNotMatch(header, /background\s*:/, accent);
     const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
-    assert.match(css, /header\.branded \{ background: var\(--brand-accent\); border-top-color: var\(--brand-accent\); color: var\(--brand-ink\); \}/);
+    assert.match(css, /header\.branded \{ background: var\(--brand-accent\); border-top-color: var\(--brand-rule\); color: var\(--brand-ink\); \}/);
     assert.match(css, /header\.branded p, header\.branded \.sample \{ color: var\(--brand-ink\); \}/);
-    // 인쇄: 흰 배경 + 검정 글자 + 액센트 윗선. 같은 선택자의 화면 규칙보다 뒤에 와야 이긴다.
-    const printRule = "@media print { header .sample { color: #6b4400; } header.branded { background: #fff; color: #000; border-top: .45rem solid var(--brand-accent); } header.branded p, header.branded .sample { color: #444; } }";
+    // 인쇄: 흰 배경 + 검정 글자 + 액센트 윗선(흰색 액센트는 옅은 회녹색 선). 같은 선택자의 화면 규칙보다 뒤에 와야 이긴다.
+    const printRule = "@media print { header .sample { color: #6b4400; } header.branded { background: #fff; color: #000; border-top: .45rem solid var(--brand-rule); } header.branded p, header.branded .sample { color: #444; } }";
     assert.ok(css.includes(printRule), accent);
     // 화면에서 --brand-ink를 받는 선택자는 모두 인쇄 규칙에서 같은 선택자로 다시 지정해야 흰 종이 위에 흰 글자가 남지 않는다.
     const inkSelectors = css.match(/\n {2}([^{\n]+)\{ color: var\(--brand-ink\); \}/)[1].split(",").map((s) => s.trim());
@@ -119,7 +130,10 @@ test("COR-1: the standalone HTML export keeps headings readable on screen and in
     const printHeading = print.match(/h1,h2\{color:(#[0-9a-f]{6})\}/)[1];
     for (const color of [h1, h2, printHeading]) assert.ok(contrast(color, "#ffffff") >= 4.5, `${accent}: ${color}`);
     assert.match(print, /\.card\{background:#fff;/);
-    assert.ok(html.includes(`border-top:4px solid ${accent}`), accent);
+    // 브랜드 선은 흰 카드 위에 그려지므로 흰색 액센트는 옅은 회녹색으로 바뀐다(RVB-5).
+    const rule = brandPalette(accent).rule;
+    assert.equal(html.match(/border-top:4px solid (#[0-9a-f]{6})/g).length, 2, accent);
+    assert.ok(html.match(/border-top:4px solid (#[0-9a-f]{6})/g).every((decl) => decl.endsWith(rule)), accent);
     assert.equal(isolatedExport(exportReport, "en", NOW, branding), html, `isolated ${accent}`);
   }
 });
@@ -250,6 +264,22 @@ test("WEB-6: Worker responses send nosniff, a referrer policy and frame-ancestor
     assert.equal(response.headers.get("x-content-type-options"), "nosniff", path);
     assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin", path);
   }
+  // 본문 없는 응답(CORS 사전 요청, 302 리다이렉트)에도 같은 헤더를 붙인다(RVB-6). 리다이렉트 대상과 CORS 헤더는 그대로다.
+  const preflight = await worker.fetch(new Request(`${WORKER_HOST}/api/audit`, { method: "OPTIONS" }), {}, {});
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
+  const redirects = [
+    ["/import?lang=ko", `${OFFICIAL}/import/?lang=ko`],
+    ["/logo.png", "https://raw.githubusercontent.com/shaul1991/search-visibility/main/docs/assets/logo.png"],
+  ];
+  for (const [path, location] of redirects) {
+    const response = await get(path);
+    assert.deepEqual([response.status, response.headers.get("location")], [302, location], path);
+  }
+  for (const response of [preflight, ...await Promise.all(redirects.map(([path]) => get(path)))]) {
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+  }
 });
 
 test("badge Markdown drops credentials, query and fragment, and always uses the Worker as the badge API", () => {
@@ -350,9 +380,11 @@ test("WEB-5: every web copy button shows a localized failure label when the clip
     const written = [];
     const working = await openPage({ language, clipboard: { writeText: async (text) => { written.push(text); } } });
     working.context.renderReport(report);
+    // 대상 URL에 쿼리·#이 있으면 지우고 복사했다는 문구를 보여 준다(RVB-4).
+    assert.match(report.finalUrl, /\?session=SECRET/);
     const success = {
       "copy-md-btn": EXPORT_COPY[language].copiedMd,
-      "copy-badge-btn": BADGE_COPY[language].copiedBadge,
+      "copy-badge-btn": BADGE_COPY[language].copiedBadgeTrimmed,
       "copy-monitor-btn": MONITOR_COPY[language].copiedMonitor,
     };
     for (const id of buttons) {
@@ -365,5 +397,117 @@ test("WEB-5: every web copy button shows a localized failure label when the clip
     const badge = written[buttons.indexOf("copy-badge-btn")];
     assert.match(badge, /\/api\/badge\.svg\?url=https%3A%2F%2Fdemo\.example%2Fdocs\)/);
     assert.doesNotMatch(badge, /SECRET|token/);
+
+    // 쿼리·#이 없는 URL은 기존 성공 문구 그대로다.
+    const plain = await openPage({ language, clipboard: { writeText: async () => {} } });
+    plain.context.renderReport({ ...report, finalUrl: "https://demo.example/docs" });
+    const badgeButton = plain.element("copy-badge-btn");
+    assert.equal(await badgeButton.listeners.click({ currentTarget: badgeButton, target: badgeButton }), true, language);
+    assert.equal(badgeButton.textContent, BADGE_COPY[language].copiedBadge, language);
   }
+  for (const language of LOCALES) {
+    const copy = BADGE_COPY[language];
+    assert.ok(copy.copiedBadgeTrimmed && copy.copiedBadgeTrimmed !== copy.copiedBadge, language);
+  }
+  assert.equal(read("extension/badge-svg.mjs"), read("skills/seo-orchestrator/scripts/badge-svg.mjs"));
+});
+
+test("RVB-1: logo hosts outside the CSP host-source grammar are dropped, so a saved report.json cannot break or extend the CSP", () => {
+  const plainCsp = (html) => html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/)[1];
+  const savedReport = (brandLogo) => ({ ...cliReport({ brandName: "Acme", brandLogo }), site: { pages: [] }, ai: { sampleSize: 0, byEngine: [] } });
+  const baseline = plainCsp(renderSavedReport(savedReport(""), "en"));
+  assert.match(baseline, /^default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-[^']+'; base-uri 'none'; form-action 'none'$/);
+  const isolatedSanitize = isolate(sanitizeBranding);
+  const rejected = [
+    'https://a"b.example/x.png', // meta content 속성을 닫는다
+    "https://a.example;style-src;script-src/x.png", // 앞선 중복 지시어로 스타일·스크립트를 막는다
+    "https://a.example%3Bscript-src/x.png",
+    "https://a'b.example/x.png",
+    "https://*.com/x.png", // 단일 출처보다 넓다
+    "https://a.example,b.example/x.png",
+    "https://a.example&quot;/x.png",
+    "https://[::1]/x.png", // CSP host-source는 IPv6 리터럴을 받지 않는다
+  ];
+  for (const logo of rejected) {
+    assert.equal(sanitizeBranding({ brandLogo: logo }).brandLogo, null, logo);
+    assert.equal(isolatedSanitize({ brandLogo: logo }).brandLogo, null, `isolated ${logo}`);
+    const html = renderSavedReport(savedReport(logo), "en");
+    assert.equal(plainCsp(html), baseline, logo);
+    assert.doesNotMatch(html.match(/<header[\s\S]*?<\/header>/)[0], /<img/, logo);
+    const exported = buildStandaloneHtmlReport(exportReport, "en", NOW, { brandLogo: logo });
+    assert.doesNotMatch(exported, /img-src|<img/, logo);
+  }
+  const accepted = [
+    ["https://bücher.example/logo.png", "https://xn--bcher-kva.example"],
+    ["https://CDN.Acme.example:8443/logo.png?v=1", "https://cdn.acme.example:8443"],
+    ["https://127.0.0.1/logo.png", "https://127.0.0.1"],
+  ];
+  for (const [logo, origin] of accepted) {
+    assert.equal(isolatedSanitize({ brandLogo: logo }).brandLogo, sanitizeBranding({ brandLogo: logo }).brandLogo, logo);
+    const csp = plainCsp(renderSavedReport(savedReport(logo), "en"));
+    assert.equal(csp, baseline.replace("default-src 'none';", `default-src 'none'; img-src ${origin};`), logo);
+  }
+});
+
+test("RVB-3: the page check runs the inline script and catches undefined identifiers that only a bundler leaves behind", async () => {
+  const report = await fixtureReport();
+  assert.match(report.finalUrl, /^https:\/\/demo\.example\/docs\?ref=check$/);
+  assert.ok(report.crawlerMatrix.some((bot) => bot.allowed === false), "the fixture blocks a crawler, so the bot toggles render");
+  const page = await (await worker.fetch(new Request(`${WORKER_HOST}/?lang=en`), {}, {})).text();
+  assert.deepEqual(await checkWebPage(page, { report }), []);
+
+  // v1.6.0~v1.10.0: esbuild keepNames가 함수 소스에 __name(...)을 넣었다. 결과 화면을 그리는 순간 ReferenceError다.
+  const withName = page.replace(/(const renderSnapshotDiff = function renderSnapshotDiff\([^\n]*\) \{)/, '$1\n__name(renderSnapshotDiff, "renderSnapshotDiff");');
+  assert.notEqual(withName, page);
+  assert.deepEqual(undefinedHelpers(withName), ["__name"]);
+  const nameProblems = await checkWebPage(withName, { report });
+  assert.ok(nameProblems.includes("__name(...) is called but never defined"));
+  assert.ok(nameProblems.some((problem) => /^en, clipboard granted: ReferenceError: __name is not defined$/.test(problem)), nameProblems.join("\n"));
+  // 번들러가 이름을 바꾼 모듈 식별자(status2 등)는 grep으로 못 잡는다. 버튼을 눌러야만 도는 경로도 실행해서 잡는다.
+  for (const fn of ["buildBadgeMarkdown", "buildStandaloneHtmlReport", "createSnapshotRecord"]) {
+    const broken = page.replace(new RegExp(`(const ${fn} = function ${fn}\\([^\\n]*\\) \\{)`), "$1 status2;");
+    assert.notEqual(broken, page, fn);
+    assert.deepEqual(undefinedHelpers(broken), [], fn);
+    const problems = await checkWebPage(broken, { report });
+    assert.ok(problems.some((problem) => problem.endsWith("ReferenceError: status2 is not defined")), `${fn}: ${problems.join("\n")}`);
+  }
+
+  // 명령줄: 사용법 오류는 2, 깨진 화면은 1로 끝난다.
+  const script = fileURLToPath(new URL("scripts/check-web-page.mjs", root));
+  assert.equal(spawnSync(process.execPath, [script], { encoding: "utf8" }).status, 2);
+  const dir = mkdtempSync(join(tmpdir(), "sv-page-check-"));
+  try {
+    writeFileSync(join(dir, "broken.html"), withName);
+    const run = spawnSync(process.execPath, [script, join(dir, "broken.html")], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(run.status, 1, run.stderr);
+    assert.match(run.stderr, /::error title=Web page script check failed::__name\(\.\.\.\) is called but never defined/);
+    writeFileSync(join(dir, "page.html"), page);
+    const ok = spawnSync(process.execPath, [script, join(dir, "page.html")], { encoding: "utf8", timeout: 60_000 });
+    assert.equal(ok.status, 0, ok.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("RVB-3: release and web deployment run the page check on the Worker bundle before deploying and on the served page", () => {
+  const release = read(".github/workflows/release.yml");
+  const bundleStep = release.indexOf("- name: Check the Worker bundle before deploying");
+  const deployStep = release.indexOf("- name: Deploy Cloudflare Worker");
+  assert.ok(bundleStep > 0 && bundleStep < deployStep, "the bundle check must run before the deploy");
+  const bundle = release.slice(bundleStep, deployStep);
+  assert.match(bundle, /unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID/);
+  assert.match(bundle, /npx --yes wrangler@4\.173\.1 deploy --dry-run --outdir "\$RUNNER_TEMP\/worker-bundle" --config web\/wrangler\.jsonc/);
+  assert.match(bundle, /node scripts\/check-web-page\.mjs "\$RUNNER_TEMP\/worker-bundle\/worker\.js"/);
+  assert.doesNotMatch(bundle, /if: env\.CLOUDFLARE_API_TOKEN/);
+  const deployed = release.slice(release.indexOf("- name: Check the deployed Worker"));
+  assert.match(deployed, /node scripts\/check-web-page\.mjs "\$page"/);
+  // 배포와 dry-run 번들은 같은 wrangler 버전을 쓴다.
+  assert.deepEqual([...new Set([...release.matchAll(/wrangler@(\d+\.\d+\.\d+)/g)].map((m) => m[1]))], ["4.173.1"]);
+
+  const pages = read(".github/workflows/deploy-web.yml");
+  const testJob = pages.slice(pages.indexOf("  test:"), pages.indexOf("  deploy-gh-pages:"));
+  assert.match(testJob, /npx --yes wrangler@4\.173\.1 deploy --dry-run --outdir "\$RUNNER_TEMP\/worker-bundle" --config web\/wrangler\.jsonc\n\s+node scripts\/check-web-page\.mjs "\$RUNNER_TEMP\/worker-bundle\/worker\.js"/);
+  const built = pages.slice(pages.indexOf("- name: Check the built checklist page"), pages.indexOf("- name: Push to gh-pages branch"));
+  assert.match(built, /node scripts\/check-web-page\.mjs "\$page"/);
+  assert.ok(pages.includes('- "scripts/check-web-page.mjs"'));
 });
