@@ -63,5 +63,5 @@ test("the MCP Registry manifest identifies the matching npm release and stdio co
   assert.equal(npmPackage.runtimeHint, "npx");
   assert.equal(npmPackage.transport.type, "stdio");
   assert.deepEqual(npmPackage.runtimeArguments, [{ type: "named", name: "-y" }]);
-  assert.deepEqual(npmPackage.packageArguments, [{ type: "positional", value: "mcp" }]);
+  assert.deepEqual(npmPackage.packageArguments, [{ type: "positional", value: "mcp" }, { type: "named", name: "--lang", value: "en" }]);
 });
