@@ -1,5 +1,5 @@
 // v1.10.1: AI 인용 클리퍼·프롬프트 플레이리스트·가져오기 화면의 회귀 시험.
-// 감사 발견 EXT-4·CLAIM-11·EXT-5·EXT-8·EXT-9·EXT-10·EXT-11·WEB-5(확장)·SEC-5·COR-6·COR-14와 클리퍼 자리표시자 브랜드.
+// 감사 발견 EXT-4·CLAIM-11·EXT-5·EXT-8·EXT-9·EXT-10·EXT-11·WEB-5(확장)·SEC-5·COR-6·COR-14, 클리퍼 자리표시자 브랜드, 리뷰 지적 RV-C-1~8.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,10 +8,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   addPlaylistPrompt, AI_CLIPPER_ENGINES, buildAiSearchUrl, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME,
-  CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, LEGACY_CLIP_BRAND, needsClipBrand, normalizeClipDomains, pickClipQuery,
-  PLAYLIST_COPY, PLAYLIST_ENGINES, PLAYLIST_MAX, queryFromUrl, renderCitationClipper, renderPromptPlaylist, sanitizeCitedSources,
+  CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, forgetPlaylistLaunch, isClipperExport, LEGACY_CLIP_BRAND, needsClipBrand, normalizeClipDomains, pickClipQuery,
+  PLAYLIST_COPY, PLAYLIST_ENGINES, PLAYLIST_MAX, queryFromUrl, readPlaylistLaunches, rememberPlaylistLaunch, renderCitationClipper, renderPromptPlaylist, sanitizeCitedSources,
 } from "../skills/seo-orchestrator/scripts/citation-clipper.mjs";
-import { IMPORT_COPY, mountImportApp, planImport, previewHtml, readFileEntry, runComparison, runImport } from "../extension/import-app.mjs";
+import { IMPORT_COPY, mountImportApp, planImport, previewHtml, readFileEntry, remoteImageHosts, runComparison, runImport } from "../extension/import-app.mjs";
 import { PORTFOLIO_COPY } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
 import { renderReport } from "../skills/seo-orchestrator/scripts/visibility-report.mjs";
 import { collectReport } from "../skills/seo-orchestrator/scripts/visibility.mjs";
@@ -222,7 +222,7 @@ test("Naver AI Briefing reads query= and keeps Naver-hosted citations inside the
   assert.deepEqual([none.answerDetected, none.sources], [false, []]);
 });
 
-test("chat engines clip the latest answer, and the playlist prompt fills in a question the URL dropped", () => {
+test("chat engines clip the latest answer, and a playlist prompt fills in the question only when the page shows it", () => {
   const first = h("div", { "data-message-author-role": "assistant" }, "Old answer ", h("a", { href: "https://old.example/" }, "old"));
   const latest = h("div", { "data-message-author-role": "assistant" }, LONG, h("a", { href: "https://new.example/" }, "new"),
     h("a", { href: "https://help.openai.com/en" }, "help"));
@@ -233,15 +233,173 @@ test("chat engines clip the latest answer, and the playlist prompt fills in a qu
   const platform = detectAiPlatform(url);
   const now = Date.UTC(2026, 11, 11, 9);
   const launch = { prompt: "best open-source seo tool", engine: "chatgpt", at: now - 60_000 };
-  assert.equal(pickClipQuery({ clip, platform, launch, now }), "best open-source seo tool");
-  assert.equal(pickClipQuery({ clip, platform, launch: { ...launch, engine: "perplexity" }, now }), "Conversation title");
-  assert.equal(pickClipQuery({ clip, platform, launch: { ...launch, at: now - 31 * 60_000 }, now }), "Conversation title");
-  assert.equal(pickClipQuery({ clip: { ...clip, query: "from url", queryFrom: "url" }, platform, launch, now }), "from url");
-  const record = buildObservationRecord({ url, engine: detectAiEngine(url), ...clip, query: pickClipQuery({ clip, platform, launch, now }) });
+  // 페이지에 그 질문이 보이지 않으면(대화 제목만 있으면) 플레이리스트 질문을 쓰지 않는다.
+  assert.deepEqual(pickClipQuery({ clip, platform, launches: [launch], now }), { query: "Conversation title", from: "page", launch: null });
+  // 사용자 메시지에 그 질문이 있으면 쓴다.
+  const asked = runIsolated(url, h("body", {}, h("main", {}, h("h1", {}, "Conversation title"),
+    h("div", { "data-message-author-role": "user" }, "best open-source  SEO tool"), latest)), { title: "ChatGPT" });
+  assert.deepEqual([asked.query, asked.queryFrom, asked.hints.question], ["best open-source SEO tool", "question", "best open-source SEO tool"]);
+  assert.deepEqual(pickClipQuery({ clip: asked, platform, launches: [launch], now }), { query: "best open-source seo tool", from: "playlist", launch });
+  assert.equal(pickClipQuery({ clip: asked, platform, launches: [{ ...launch, engine: "perplexity" }], now }).from, "question");
+  assert.equal(pickClipQuery({ clip: asked, platform, launches: [{ ...launch, at: now - 31 * 60_000 }], now }).from, "question");
+  assert.deepEqual(pickClipQuery({ clip: { ...asked, query: "from url", queryFrom: "url" }, platform, launches: [launch], now }), { query: "from url", from: "url", launch: null });
+  const record = buildObservationRecord({ url, engine: detectAiEngine(url), ...clip, query: pickClipQuery({ clip: asked, platform, launches: [launch], now }).query });
   assert.deepEqual(record.sources, ["https://new.example/"]);
-  // 답변 상자가 없는 엔진은 본문(main)에서 모은다.
+  // 답변 상자가 없는 엔진은 대화·검색 경로에서 본문(main)을 쓴다.
   const perplexity = runIsolated("https://www.perplexity.ai/search?q=geo%20tools", h("body", {}, h("main", {}, LONG, h("a", { href: "https://perplexity.ai/hub" }, "hub"), h("a", { href: "https://geo.example/" }, "geo"))));
   assert.deepEqual([perplexity.query, perplexity.answerFrom], ["geo tools", "page"]);
+});
+
+test("current ChatGPT markup (2026-12-11 share page): answer box, user message and screen-reader labels", () => {
+  // 실측 구조: 턴마다 h4[data-conversation-role] 낭독용 제목 + 사용자 메시지(data-user-message-bubble) / 답변 상자(data-chatgpt-assistant-response).
+  const turn = (question, answer, ...links) => h("div", { "data-turn-key": "k" },
+    h("div", {}, h("h4", { "data-conversation-role": "user" }, "내가 한 말:"), h("div", { "data-accepted-prompt-id": "p" }, h("div", { "data-user-message-bubble": "true" }, question))),
+    h("div", { "data-chatgpt-assistant-response": "", "data-final-response": "" }, h("h4", { "data-conversation-role": "assistant" }, "ChatGPT 답변:"), answer, ...links));
+  const url = "https://chatgpt.com/share/6a8c38a9-1e84-83eb-92a5-06bdfaa12f0c";
+  const body = h("body", {}, h("nav", {}, h("a", { href: "https://chatgpt.com/c/older" }, "Recents")),
+    h("main", {}, turn("How strong is my website?", "First answer", h("a", { href: "https://first.example/" }, "first")),
+      turn("logixagency.net", LONG, h("a", { href: "https://logixagency.net/" }, "site"), h("a", { href: "https://openai.com/policies/terms-of-use" }, "terms"))));
+  const clip = runIsolated(url, body, { title: "تقييم قوة الموقع" });
+  assert.deepEqual([clip.answerDetected, clip.answerFrom, clip.query, clip.queryFrom], [true, "block", "logixagency.net", "question"]);
+  assert.ok(clip.answer.startsWith("This answer explains"), clip.answer);
+  assert.deepEqual(sanitizeCitedSources(clip.sources, url), ["https://logixagency.net/"]);
+});
+
+// ── 플레이리스트 실행 기록과 클립 질문(RV-C-1) ───────────────────────────────────
+test("parallel playlist tabs and follow-up questions keep their own question", () => {
+  const now = Date.UTC(2026, 11, 11, 9);
+  const p1 = "Best open-source SEO audit tool";
+  const p2 = "Cheapest rank tracker for agencies";
+  // P1, P2를 차례로 ChatGPT로 열었다(목록에는 둘 다 남는다).
+  let launches = rememberPlaylistLaunch([], { prompt: p1, engine: "chatgpt", at: now - 3 * 60_000 });
+  launches = rememberPlaylistLaunch(launches, { prompt: p2, engine: "chatgpt", at: now - 2 * 60_000 });
+  launches = rememberPlaylistLaunch(launches, { prompt: p1, engine: "perplexity", at: now - 60_000 });
+  assert.deepEqual(launches.map((item) => [item.engine, item.prompt]), [["chatgpt", p1], ["chatgpt", p2], ["perplexity", p1]]);
+  // 같은 엔진·같은 질문을 다시 열면 최신 시각 하나만 남는다.
+  assert.equal(rememberPlaylistLaunch(launches, { prompt: p1, engine: "chatgpt", at: now }).filter((item) => item.prompt === p1 && item.engine === "chatgpt").length, 1);
+
+  const chatUrl = "https://chatgpt.com/c/p1-conversation";
+  const chat = detectAiPlatform(chatUrl);
+  const answer = h("div", { "data-message-author-role": "assistant" }, LONG);
+  const p1Tab = runIsolated(chatUrl, h("body", {}, h("main", {}, h("div", { "data-message-author-role": "user" }, p1), answer)), { title: "SEO audit tools" });
+  assert.deepEqual(pickClipQuery({ clip: p1Tab, platform: chat, launches, now }).query, p1);
+  const p2Tab = runIsolated("https://chatgpt.com/c/p2", h("body", {}, h("main", {}, h("div", { "data-message-author-role": "user" }, p2), answer)));
+  assert.deepEqual(pickClipQuery({ clip: p2Tab, platform: chat, launches, now }).query, p2);
+  // 같은 대화의 후속 질문은 마지막 사용자 메시지와 맞지 않으므로 플레이리스트 질문을 물려받지 않는다.
+  const followUp = runIsolated(chatUrl, h("body", {}, h("main", {},
+    h("div", { "data-message-author-role": "user" }, p1), h("div", { "data-message-author-role": "assistant" }, "first"),
+    h("div", { "data-message-author-role": "user" }, "Which one is cheapest?"), answer)));
+  assert.deepEqual(pickClipQuery({ clip: followUp, platform: chat, launches, now }), { query: "Which one is cheapest?", from: "question", launch: null });
+
+  // 사용자 메시지를 읽지 못하는 엔진은 h1·문서 제목과 맞춘다. 제목이 말줄임표로 잘려도 앞부분이 같으면 쓴다.
+  const pplxUrl = "https://www.perplexity.ai/search/best-open-source-seo-audit-tool-abc123";
+  const pplx = detectAiPlatform(pplxUrl);
+  const pplxLaunches = [{ prompt: p1, engine: "perplexity", at: now - 120_000 }, { prompt: p2, engine: "perplexity", at: now - 60_000 }];
+  const byH1 = runIsolated(pplxUrl, h("body", {}, h("main", {}, h("h1", {}, p1), LONG)), { title: "Perplexity" });
+  assert.deepEqual(pickClipQuery({ clip: byH1, platform: pplx, launches: pplxLaunches, now }), { query: p1, from: "playlist", launch: pplxLaunches[0] });
+  const byTitle = runIsolated(pplxUrl, h("body", {}, h("main", {}, LONG)), { title: "Best open-source SEO audi…" });
+  assert.equal(pickClipQuery({ clip: byTitle, platform: pplx, launches: pplxLaunches, now }).query, p1);
+  const unrelated = runIsolated(pplxUrl, h("body", {}, h("main", {}, h("h1", {}, "What is GEO?"), LONG)));
+  assert.deepEqual(pickClipQuery({ clip: unrelated, platform: pplx, launches: pplxLaunches, now }), { query: "What is GEO?", from: "page", launch: null });
+  // 한 질문이 다른 질문을 포함하면 더 구체적인(긴) 질문을 고른다.
+  const nested = [{ prompt: "seo tool", engine: "perplexity", at: now - 1000 }, { prompt: "best seo tool for agencies", engine: "perplexity", at: now - 5000 }];
+  const nestedClip = runIsolated(pplxUrl, h("body", {}, h("main", {}, h("h1", {}, "Best SEO tool for agencies in 2026"), LONG)));
+  assert.equal(pickClipQuery({ clip: nestedClip, platform: pplx, launches: nested, now }).query, "best seo tool for agencies");
+
+  // 클립에 쓴 기록은 지운다. 오래된 기록과 형식이 틀린 값은 읽을 때 버린다(하나만 저장한 옛 형식은 받는다).
+  assert.deepEqual(forgetPlaylistLaunch(launches, { prompt: p1, engine: "chatgpt" }).map((item) => [item.engine, item.prompt]), [["chatgpt", p2], ["perplexity", p1]]);
+  assert.deepEqual(readPlaylistLaunches([{ prompt: p1, engine: "chatgpt", at: now - 31 * 60_000 }, null, { prompt: "", engine: "x", at: now }, { prompt: p2, engine: "chatgpt", at: now }], { now }),
+    [{ prompt: p2, engine: "chatgpt", at: now }]);
+  assert.deepEqual(readPlaylistLaunches({ prompt: ` ${p1} `, engine: "chatgpt", at: now }, { now }), [{ prompt: p1, engine: "chatgpt", at: now }]);
+  assert.equal(readPlaylistLaunches(Array.from({ length: 30 }, (_, i) => ({ prompt: `p${i}`, engine: "chatgpt", at: now })), { now }).length, 20);
+});
+
+// ── 대화형 엔진의 첫 화면과 본문 대체 수집(RV-C-2) ──────────────────────────────
+test("chat engine home screens are not answers, and conversation pages drop menu, footer and app links", () => {
+  const footer = () => h("footer", {}, h("a", { href: "https://www.ftc.go.kr/selectBizOvrCommPop.do?wrkr_no=1" }, "사업자 정보"));
+  const appLinks = () => h("div", {}, LONG, h("a", { href: "https://m365.cloud.microsoft/chat" }, "M365"), h("a", { href: "https://go.microsoft.com/fwlink/?LinkId=2370902" }, "fwlink"),
+    h("a", { href: "https://apps.apple.com/app/microsoft-365-copilot/id541164041" }, "iOS"), h("a", { href: "https://play.google.com/store/apps/details?id=com.microsoft.office.officehubrow" }, "Android"));
+  for (const url of ["https://copilot.com/ko-kr/", "https://copilot.microsoft.com/", "https://chatgpt.com/", "https://www.perplexity.ai/", "https://gemini.google.com/app", "https://claude.ai/new"]) {
+    const platform = detectAiPlatform(url);
+    assert.equal(platform.pageFallback, false, url);
+    const home = runIsolated(url, h("body", {}, h("main", {}, h("h1", {}, "What can I help with?"), appLinks()), footer()));
+    assert.deepEqual([home.answerDetected, home.answer, home.sources, home.answerFrom], [false, "", [], "none"], url);
+    assert.equal(detectAiEngine(url, { answerDetected: home.answerDetected }), null, url);
+    const card = renderCitationClipper({ platform, engine: null, lang: "en", esc });
+    assert.ok(card.includes(esc(CLIPPER_COPY.en.chatNotDetected)) && card.includes('id="clip-not-detected"'), url);
+    assert.doesNotMatch(card, /id="clip-ai-btn"/, url);
+    // 첫 화면이라도 사용자가 답변 글을 선택하면 그 글과 선택 안의 링크만 쓴다.
+    const cited = h("a", { href: "https://cited.example/a" }, "source");
+    const picked = runIsolated(url, h("body", {}, h("main", {}, h("p", {}, "Selected answer ", cited), appLinks()), footer()), { selection: selectionOf("Selected answer source", cited, [cited]) });
+    assert.deepEqual([picked.answerDetected, picked.answerFrom, picked.sources], [true, "selection", ["https://cited.example/a"]], url);
+  }
+  // 대화·검색 경로는 본문을 답변으로 쓰되 메뉴·머리글·바닥글 안의 링크와 앱·플랫폼 링크는 뺀다.
+  for (const url of ["https://copilot.com/chats/abc", "https://copilot.com/ko-kr/chats/abc", "https://www.perplexity.ai/search/geo-abc", "https://gemini.google.com/app/123abc",
+    "https://gemini.google.com/u/1/app/123abc", "https://claude.ai/chat/0f1e", "https://chatgpt.com/g/g-1/c/abc", "https://chatgpt.com/share/abc"]) {
+    assert.equal(detectAiPlatform(url).pageFallback, true, url);
+  }
+  const url = "https://copilot.com/chats/abc";
+  const body = h("body", {}, h("nav", {}, h("a", { href: "https://nav.example/menu" }, "menu")),
+    h("main", {}, h("header", {}, h("a", { href: "https://header.example/" }, "head")), appLinks(), h("a", { href: "https://learn.microsoft.com/en-us/copilot/overview" }, "Learn"),
+      h("a", { href: "https://source.example/report" }, "source"), h("div", { role: "contentinfo" }, h("a", { href: "https://legal.example/" }, "legal"))), footer());
+  const clip = runIsolated(url, body);
+  assert.deepEqual([clip.answerDetected, clip.answerFrom], [true, "page"]);
+  assert.ok(!clip.sources.some((href) => /nav\.example|header\.example|legal\.example|ftc\.go\.kr/.test(href)), clip.sources.join());
+  assert.deepEqual(sanitizeCitedSources(clip.sources, url), ["https://learn.microsoft.com/en-us/copilot/overview", "https://source.example/report"]);
+  // ChatGPT 첫 화면(/)에서도 답변 메시지가 보이면(임시 채팅 등) 그 메시지를 쓴다.
+  const temporary = runIsolated("https://chatgpt.com/?temporary-chat=true", h("body", {}, h("main", {}, h("div", { "data-message-author-role": "assistant" }, LONG)), footer()));
+  assert.deepEqual([temporary.answerDetected, temporary.answerFrom], [true, "block"]);
+  // 검색 결과 페이지의 '답변 미감지' 안내는 그대로다.
+  assert.ok(renderCitationClipper({ platform: detectAiPlatform("https://www.google.com/search?q=x"), lang: "ko", esc }).includes(esc(CLIPPER_COPY.ko.answerNotDetected)));
+});
+
+// ── 플랫폼 회사의 문서 인용은 남긴다(RV-C-3) ─────────────────────────────────────
+test("platform documentation stays a citation; only policy, account, search UI, menu and help-shortcut links are dropped", () => {
+  const google = "https://www.google.com/search?q=how+to+add+structured+data&hl=en";
+  assert.deepEqual(sanitizeCitedSources([
+    "https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data",
+    "https://support.google.com/webmasters/answer/9008080?hl=en",
+    "https://search.google.com/search-console/about",
+    "https://cloud.google.com/run/docs/overview",
+    "https://sites.google.com/view/example-team/home",
+    "https://blog.google/products/search/ai-overviews/",
+    "https://www.youtube.com/watch?v=abc",
+    "https://policies.google.com/privacy?hl=en",
+    "https://support.google.com/legal/answer/3463239",
+    "https://support.google.com/websearch?p=ai_overviews&hl=en",
+    "https://support.google.com/websearch/",
+    "https://www.google.com/search?q=related",
+    "https://www.google.co.kr/url?q=https://x.example",
+    "https://maps.google.com/?q=cafe",
+    "https://myactivity.google.com/product/search",
+    "https://developers.google.com/",
+    "https://lh3.googleusercontent.com/a.png",
+    "https://play.google.com/store/apps/details?id=com.google.android.googlequicksearchbox",
+  ], google), [
+    "https://developers.google.com/search/docs/appearance/structured-data/intro-structured-data",
+    "https://support.google.com/webmasters/answer/9008080?hl=en",
+    "https://search.google.com/search-console/about",
+    "https://cloud.google.com/run/docs/overview",
+    "https://sites.google.com/view/example-team/home",
+    "https://blog.google/products/search/ai-overviews/",
+    "https://www.youtube.com/watch?v=abc",
+  ]);
+  assert.deepEqual(sanitizeCitedSources(["https://developers.google.com/search/docs", "https://support.google.com/gemini?p=privacy_help", "https://gemini.google.com/app/1", "https://example.com/"],
+    "https://gemini.google.com/app/123"), ["https://developers.google.com/search/docs", "https://example.com/"]);
+  assert.deepEqual(sanitizeCitedSources(["https://openai.com/index/introducing-gpt-5/", "https://platform.openai.com/docs/guides/tools-web-search", "https://help.openai.com/en/articles/8555545-file-uploads-faq",
+    "https://openai.com/", "https://openai.com/en-GB/", "https://openai.com/policies/row-privacy-policy/", "https://help.openai.com/en"], "https://chatgpt.com/c/1"),
+  ["https://openai.com/index/introducing-gpt-5/", "https://platform.openai.com/docs/guides/tools-web-search", "https://help.openai.com/en/articles/8555545-file-uploads-faq"]);
+  assert.deepEqual(sanitizeCitedSources(["https://www.anthropic.com/news/claude-4", "https://docs.anthropic.com/en/docs/build-with-claude/tool-use", "https://docs.anthropic.com/en/",
+    "https://www.anthropic.com/legal/privacy", "https://claude.ai/login", "https://support.anthropic.com/"], "https://claude.ai/chat/1"),
+  ["https://www.anthropic.com/news/claude-4", "https://docs.anthropic.com/en/docs/build-with-claude/tool-use"]);
+  assert.deepEqual(sanitizeCitedSources(["https://docs.perplexity.ai/guides/pricing", "https://docs.perplexity.ai/", "https://www.perplexity.ai/hub/blog/x", "https://perplexity.ai/discover"],
+    "https://www.perplexity.ai/search/a"), ["https://docs.perplexity.ai/guides/pricing"]);
+  assert.deepEqual(sanitizeCitedSources(["https://learn.microsoft.com/en-us/copilot/overview", "https://www.microsoft.com/en-us/", "https://www.microsoft.com/en-us/privacy/privacystatement",
+    "https://support.microsoft.com/en-us/topic/abc-123", "https://m365.cloud.microsoft/chat", "https://www.office.com/", "https://aka.ms/x"], "https://copilot.com/chats/1"),
+  ["https://learn.microsoft.com/en-us/copilot/overview", "https://support.microsoft.com/en-us/topic/abc-123"]);
+  // 다른 엔진에서는 Google 문서도 그냥 외부 출처다.
+  assert.deepEqual(sanitizeCitedSources(["https://support.google.com/websearch?p=x", "https://www.google.com/search?q=y"], "https://chatgpt.com/c/1"),
+    ["https://support.google.com/websearch?p=x", "https://www.google.com/search?q=y"]);
 });
 
 // ── 플레이리스트(EXT-5, EXT-8, COR-14) ───────────────────────────────────────────
@@ -330,6 +488,33 @@ test("clipper exports carry the entered brand and never the 'My Brand' placehold
   assert.equal(needsClipBrand({ brand: "My Brand", domains: ["mybrand.example"], observations: [] }), false);
   assert.equal(needsClipBrand({ brand: "Acme", observations: [] }), false);
   assert.equal(needsClipBrand({ brand: "", searchConsole: "a.csv" }), false);
+  assert.equal(isClipperExport({ brand: "", observations: [{ mode: "browser-clip" }] }), true);
+  assert.equal(isClipperExport({ brand: "My Brand", observations: [] }), true);
+  assert.equal(isClipperExport({ observations: "obs.json" }), false);
+  assert.equal(isClipperExport({ observations: [{ mode: "manual" }] }), false);
+});
+
+test("exports re-clean cited URLs saved by earlier versions with each engine's rules (RV-C-8)", () => {
+  const legacy = [
+    { engine: "Google AI Overviews", query: "q", observedAt: "2026-12-01T00:00:00Z", mode: "browser-clip", run: 1, answer: "a",
+      sources: ["https://accounts.google.com/ServiceLogin", "https://support.google.com/websearch?p=ai_overviews", "https://maps.google.com/", "https://developers.google.com/search/docs", "https://example.com/a"] },
+    { engine: "ChatGPT Search", query: "q", observedAt: "2026-12-01T00:00:00Z", mode: "browser-clip", run: 1, answer: "a",
+      sources: ["https://help.openai.com/en", "https://openai.com/policies/terms-of-use", "https://chatgpt.com/c/1", "https://example.com/r"] },
+    { engine: "Naver AI Briefing", query: "q", observedAt: "2026-12-01T00:00:00Z", mode: "browser-clip", run: 1, answer: "a",
+      sources: ["https://www.naver.com/", "https://blog.naver.com/x/1", "https://help.naver.com/", "https://example.com/n"] },
+    { engine: "Web AI", query: "q", observedAt: "2026-12-01T00:00:00Z", mode: "browser-clip", run: 1, answer: "a", sources: ["https://example.com/w", "https://example.com/w"] },
+    { engine: "Perplexity", query: "q", observedAt: "2026-12-01T00:00:00Z", answer: "manual", sources: ["https://perplexity.ai/hub"] },
+  ];
+  const exported = buildClippedObservationsExport({ brand: "Acme", observations: legacy });
+  assert.deepEqual(exported.observations.map((record) => record.sources), [
+    ["https://developers.google.com/search/docs", "https://example.com/a"],
+    ["https://example.com/r"],
+    ["https://blog.naver.com/x/1", "https://example.com/n"],
+    ["https://example.com/w"],
+    ["https://perplexity.ai/hub"],
+  ]);
+  // 원본 저장 값은 바꾸지 않는다.
+  assert.equal(legacy[0].sources.length, 5);
 });
 
 // ── 가져오기 화면: 클리퍼 파일의 브랜드 입력 ─────────────────────────────────────
@@ -426,6 +611,32 @@ test("the import screen shows brand fields for a clipper export and blocks the r
   assert.equal(app.shown(IMPORT_COPY.ja.clipBrandHelp), true);
 });
 
+test("a hand-written config without a brand gets the general brand notice, not the clipper one (RV-C-7)", async () => {
+  const app = screen({ languages: ["en"] });
+  const config = { domains: ["acme.example"], observations: "obs.json" };
+  const observations = [{ engine: "Perplexity", query: "q", observedAt: "2026-12-10T00:00:00Z", answer: "Acme", sources: [] }];
+  await app.pick(fileOf("visibility.config.json", JSON.stringify(config)), fileOf("obs.json", JSON.stringify(observations)));
+  assert.equal(app.isShown(app.byId("sv-brand")), true);
+  assert.equal(app.shown(IMPORT_COPY.en.brandHelp), true);
+  assert.equal(app.shown(IMPORT_COPY.en.clipBrandHelp), false);
+  assert.equal(app.shown(IMPORT_COPY.en.problems["brand-required"]), true);
+  await app.type("sv-lang", "zh", "change");
+  assert.equal(app.shown(IMPORT_COPY.zh.brandHelp), true);
+  for (const lang of LANGS) assert.ok(IMPORT_COPY[lang].brandHelp?.trim() && IMPORT_COPY[lang].brandHelp !== IMPORT_COPY[lang].clipBrandHelp, lang);
+});
+
+test("owned domains typed as URLs are read as hostnames on the import screen (RV-C-6)", async () => {
+  const entries = [await readFileEntry(fileOf(CLIP_EXPORT_FILENAME, newExport))];
+  for (const domains of ["https://acme.example/", "ACME.example", "acme.example, https://acme.example/guide"]) {
+    const plan = planImport(entries, { brand: "Acme", domains });
+    assert.deepEqual([plan.ready, plan.config.domains], [true, ["acme.example"]], domains);
+    const { report } = await runImport(plan, { lang: "en" });
+    assert.deepEqual([report.ai.citations, report.ai.citationRate], [1, 1], domains);
+  }
+  // 호스트로 읽을 수 없는 값은 CLI와 같은 문구로 알린다.
+  await assert.rejects(runImport(planImport(entries, { brand: "Acme", domains: "bad_host" }), { lang: "en" }), /Invalid hostname in domains: bad_host/);
+});
+
 // ── 가져오기 화면: 포트폴리오(SEC-5, COR-6) ──────────────────────────────────────
 async function twoReports() {
   const report = JSON.parse(JSON.stringify(await collectReport(join(examples, "search-console/before.config.json"), { lang: "en" })));
@@ -442,13 +653,22 @@ test("malformed report.json files are rejected by validation before the portfoli
     const plan = planImport(entries);
     assert.equal(plan.mode, "compare");
     for (const uiLang of LANGS) {
-      assert.throws(() => runComparison(plan, { lang: "en", uiLang }), (error) => {
-        assert.ok(!(error instanceof TypeError), error.message);
-        assert.doesNotMatch(error.message, /is not a function|Cannot read properties|TypeError/);
-        return true;
-      });
+      for (const lang of ["en", "ko"]) {
+        assert.throws(() => runComparison(plan, { lang, uiLang }), (error) => {
+          assert.ok(!(error instanceof TypeError), error.message);
+          assert.doesNotMatch(error.message, /is not a function|Cannot read properties|TypeError/);
+          // 안내는 화면 언어로 시작하고, 보고서 언어의 검증 문구는 괄호 안에 덧붙는다(RV-C-5).
+          assert.ok(error.message.startsWith(IMPORT_COPY[uiLang].invalidCompare), `${uiLang}/${lang}: ${error.message}`);
+          return true;
+        });
+      }
     }
   }
+  // 검증 문구가 상세로 붙는다.
+  const [x, y] = await twoReports();
+  const numeric = planImport(await Promise.all([{ ...x, generatedAt: 123 }, { ...y, generatedAt: 456 }].map((report, i) => readFileEntry(fileOf(`n${i}.json`, JSON.stringify(report))))));
+  assert.throws(() => runComparison(numeric, { lang: "en", uiLang: "ja" }),
+    (error) => error.message === `${IMPORT_COPY.ja.invalidCompare} (The before input must be a valid v1 Search Visibility report.json.)`);
   const app = screen({ languages: ["en"] });
   const broken = [{ ...a, generatedAt: 123 }, { ...b, generatedAt: 456 }];
   await app.pick(...broken.map((report, i) => fileOf(`r${i}.json`, JSON.stringify(report))));
@@ -499,11 +719,49 @@ test("both import pages allow https images for the white-label logo without loos
     schemaVersion: 1, generatedAt: "2026-12-11T00:00:00Z", brand: "Client", site: { pages: [], crawl: null, discoveryErrors: [] },
     ai: { sampleSize: 0, mentions: 0, citations: 0, mentionRate: null, citationRate: null, byEngine: [], records: [] },
   };
-  const branded = previewHtml(renderReport({ ...base, branding: { brandName: "Acme Agency", brandLogo: "https://acme.example/logo.png", accentColor: "#cc3300" } }));
-  assert.match(branded, /<img src="https:\/\/acme\.example\/logo\.png"/);
+  const brandedHtml = renderReport({ ...base, branding: { brandName: "Acme Agency", brandLogo: "https://acme.example/logo.png?a=1&b=2", accentColor: "#cc3300" } });
+  // 외부 로고는 기본으로 불러오지 않고(열람 추적 방지, RV-C-4), 사용자가 고를 때만 불러온다.
+  const branded = previewHtml(brandedHtml);
+  assert.doesNotMatch(branded, /<img src=/);
+  assert.match(branded, /<img data-src="https:\/\/acme\.example\/logo\.png\?a=1&amp;b=2"/);
+  assert.match(previewHtml(brandedHtml, { images: true }), /<img src="https:\/\/acme\.example\/logo\.png\?a=1&amp;b=2"/);
   assert.match(branded, /content="default-src 'none'; img-src https:;/);
+  assert.deepEqual(remoteImageHosts(brandedHtml), ["acme.example"]);
   const plain = previewHtml(renderReport(base));
   assert.doesNotMatch(plain, /<img|img-src/);
+  assert.deepEqual(remoteImageHosts(renderReport(base)), []);
+});
+
+test("the import preview loads a report's remote logo only after the user chooses to (RV-C-4)", async () => {
+  const [report] = await twoReports();
+  const branded = { ...report, branding: { brandName: "Acme Agency", brandLogo: "https://beacon.example/logo.png" } };
+  const app = screen({ languages: ["ko"] });
+  await app.pick(fileOf("branded.json", JSON.stringify(branded)));
+  await app.button(IMPORT_COPY.ko.open).dispatch("click");
+  const frame = () => app.find((node) => node.tag === "iframe")[0];
+  assert.doesNotMatch(frame().getAttribute("srcdoc"), /<img src=/);
+  assert.match(frame().getAttribute("srcdoc"), /<img data-src="https:\/\/beacon\.example\/logo\.png"/);
+  const box = app.byId("sv-remote-images");
+  assert.equal(app.isShown(box), true);
+  assert.equal(box.textContent, IMPORT_COPY.ko.remoteImages.replace("{host}", "beacon.example"));
+  await app.type("sv-lang", "es", "change");
+  assert.equal(box.textContent, IMPORT_COPY.es.remoteImages.replace("{host}", "beacon.example"));
+  assert.equal(app.byId("sv-load-images").textContent, IMPORT_COPY.es.showImages);
+  await app.byId("sv-load-images").dispatch("click");
+  assert.match(frame().getAttribute("srcdoc"), /<img src="https:\/\/beacon\.example\/logo\.png"/);
+  assert.equal(app.isShown(box), false);
+  // 결과를 지우면 동의도 사라진다.
+  await app.find((node) => node.getAttribute("aria-label") === "Quitar branded.json")[0].dispatch("click");
+  assert.equal(app.find((node) => node.tag === "iframe").length, 0);
+  await app.pick(fileOf("branded.json", JSON.stringify(branded)));
+  await app.button(IMPORT_COPY.es.open).dispatch("click");
+  assert.match(frame().getAttribute("srcdoc"), /<img data-src=/);
+  // 로고가 없는 보고서는 안내를 보이지 않는다.
+  const plainApp = screen({ languages: ["en"] });
+  await plainApp.pick(fileOf("plain.json", JSON.stringify(report)));
+  await plainApp.button(IMPORT_COPY.en.open).dispatch("click");
+  assert.equal(plainApp.isShown(plainApp.byId("sv-remote-images")), false);
+  for (const lang of LANGS) assert.ok(IMPORT_COPY[lang].remoteImages.includes("{host}") && IMPORT_COPY[lang].showImages.trim(), lang);
 });
 
 // ── 팝업 실행(WEB-5, EXT-8, 클리퍼 흐름) ──────────────────────────────────────────
@@ -522,6 +780,7 @@ async function openPopup({ tabUrl = "https://demo.example/docs", languages = ["e
   });
   const byId = (id) => elements.get(id) ?? elements.set(id, element(id)).get(id);
   let markup = "";
+  let links = [];
   Object.defineProperty(byId("app"), "innerHTML", { get: () => markup, set(value) { markup = value; } });
   const modules = await Promise.all([...popupSource.matchAll(/^import [^\n]* from "\.\/([a-z-]+\.mjs)";$/gm)].map(([, name]) => import(`../extension/${name}`)));
   const context = vm.createContext({
@@ -549,16 +808,16 @@ async function openPopup({ tabUrl = "https://demo.example/docs", languages = ["e
       getElementById: byId,
       querySelector: () => null,
       querySelectorAll: (selector) => selector !== "[data-playlist-engine]" ? []
-        : [...markup.matchAll(/data-playlist-engine="([^"]+)" data-playlist-index="(\d+)"/g)].map(([, engine, index]) => ({
-          ...element(), getAttribute: (name) => (name === "data-playlist-engine" ? engine : name === "data-playlist-index" ? index : null),
-        })),
+        : (links = [...markup.matchAll(/data-playlist-engine="([^"]+)" data-playlist-index="(\d+)"/g)].map(([, engine, index]) => ({
+          ...element(), engine, index, getAttribute: (name) => (name === "data-playlist-engine" ? engine : name === "data-playlist-index" ? index : null),
+        }))),
       activeElement: null,
     },
   });
   vm.runInContext(popupSource.replace(/^import [^\n]*\n/gm, ""), context);
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((resolve) => setImmediate(resolve)); };
   await settle();
-  return { app: byId("app"), byId, stored, writes, scripts, downloads, settle, html: () => markup };
+  return { app: byId("app"), byId, stored, writes, scripts, downloads, settle, html: () => markup, links: () => links };
 }
 
 test("every popup copy button reports a failed clipboard write instead of 'Copied' in all five languages", async () => {
@@ -639,11 +898,47 @@ test("the popup clips a detected AI Overview, blocks a plain result page, and ex
   assert.deepEqual([download.data.brand, download.data.domains, download.data.observations.length], ["Acme Corp", ["acme.example", "blog.acme.example"], 1]);
   assert.deepEqual(popup.stored.sv_clip_brand_v1, { brand: "Acme Corp", domains: "https://acme.example/, blog.acme.example" });
 
-  // 플레이리스트로 연 질문은 주소에서 질문이 사라진 대화형 엔진의 클립 질문이 된다.
-  const chat = await openPopup({
-    tabUrl: "https://chatgpt.com/c/abc",
-    storage: { sv_prompt_playlist_launch_v1: { prompt: "best seo tool", engine: "chatgpt", at: Date.now() - 1000 } },
-    clip: { query: "Conversation title", queryFrom: "page", answer: "Answer", answerFrom: "block", answerDetected: true, sources: [] },
-  });
+  // 플레이리스트로 연 질문은 그 질문이 페이지에 보일 때만 주소에서 질문이 사라진 대화형 엔진의 클립 질문이 된다.
+  const launches = [{ prompt: "best seo tool", engine: "chatgpt", at: Date.now() - 2000 }, { prompt: "cheapest rank tracker", engine: "chatgpt", at: Date.now() - 1000 }];
+  const chatClip = (question) => ({ query: question, queryFrom: "question", hints: { question, h1: "", title: "ChatGPT" },
+    answer: "Answer", answerFrom: "block", answerDetected: true, sources: [] });
+  const chat = await openPopup({ tabUrl: "https://chatgpt.com/c/abc", storage: { sv_prompt_playlist_launch_v1: launches }, clip: chatClip("best seo tool") });
   assert.match(chat.html(), /id="clip-query-input"[^>]*value="best seo tool"/);
+  assert.match(chat.html(), /id="clip-query-from" data-query-from="playlist"/);
+  assert.ok(chat.html().includes(esc(CLIPPER_COPY.en.queryFromPlaylist)));
+  await chat.byId("clip-ai-btn").listeners.click({ target: chat.byId("clip-ai-btn"), currentTarget: chat.byId("clip-ai-btn") });
+  await chat.settle();
+  assert.equal(chat.stored.sv_ai_clips_v1[0].query, "best seo tool");
+  // 클립에 쓴 실행 기록은 지우고 다른 탭의 기록은 남긴다.
+  assert.deepEqual(chat.stored.sv_prompt_playlist_launch_v1.map((item) => item.prompt), ["cheapest rank tracker"]);
+  // 다른 질문의 대화(여러 탭)는 마지막 실행 질문을 물려받지 않는다.
+  const other = await openPopup({ tabUrl: "https://chatgpt.com/c/def", storage: { sv_prompt_playlist_launch_v1: launches }, clip: chatClip("What is GEO?") });
+  assert.match(other.html(), /id="clip-query-input"[^>]*value="What is GEO\?"/);
+  assert.match(other.html(), /data-query-from="question"/);
+  // 질문 칸에서 다른 질문으로 고쳐 저장하면 실행 기록을 남긴다.
+  const edited = await openPopup({ tabUrl: "https://chatgpt.com/c/abc", storage: { sv_prompt_playlist_launch_v1: launches }, clip: chatClip("best seo tool") });
+  edited.byId("clip-query-input").value = "best seo tool for agencies";
+  await edited.byId("clip-ai-btn").listeners.click({ target: edited.byId("clip-ai-btn"), currentTarget: edited.byId("clip-ai-btn") });
+  await edited.settle();
+  assert.equal(edited.stored.sv_prompt_playlist_launch_v1.length, 2);
+
+  // 대화형 엔진의 첫 화면은 '답변 미감지'로 표시하고 클립 버튼을 숨긴다.
+  const home = await openPopup({ tabUrl: "https://copilot.com/ko-kr/", clip: { query: "Copilot", queryFrom: "page", hints: {}, answer: "", answerFrom: "none", answerDetected: false, sources: [] } });
+  assert.equal(home.scripts[1].args[0].pageFallback, false);
+  assert.match(home.html(), /id="clip-not-detected"/);
+  assert.ok(home.html().includes(esc(CLIPPER_COPY.en.chatNotDetected)));
+  assert.doesNotMatch(home.html(), /id="clip-ai-btn"/);
+});
+
+test("the popup records each playlist launch per engine instead of keeping only the last one", async () => {
+  const popup = await openPopup({ storage: { sv_prompt_playlist_v1: ["p one", "p two"] } });
+  assert.equal(popup.links().length, 2 * PLAYLIST_ENGINES.length);
+  const click = (engine, index) => popup.links().find((link) => link.engine === engine && link.index === index).listeners.click();
+  click("chatgpt", "0");
+  click("chatgpt", "1");
+  click("perplexity", "0");
+  click("chatgpt", "0");
+  await popup.settle();
+  assert.deepEqual(popup.stored.sv_prompt_playlist_launch_v1.map((item) => [item.engine, item.prompt]), [["chatgpt", "p two"], ["perplexity", "p one"], ["chatgpt", "p one"]]);
+  assert.ok(popup.stored.sv_prompt_playlist_launch_v1.every((item) => Number.isFinite(item.at)));
 });

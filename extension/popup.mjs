@@ -8,7 +8,7 @@ import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 import { renderSocialPreview } from "./social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "./popup-export.mjs";
 import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "./bot-view-gap.mjs";
-import { addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, pickClipQuery, PLAYLIST_MAX, renderCitationClipper, renderPromptPlaylist } from "./citation-clipper.mjs";
+import { addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, forgetPlaylistLaunch, pickClipQuery, PLAYLIST_MAX, readPlaylistLaunches, rememberPlaylistLaunch, renderCitationClipper, renderPromptPlaylist } from "./citation-clipper.mjs";
 import { BADGE_COPY, buildBadgeMarkdown } from "./badge-svg.mjs";
 import { buildMonitorWorkflow, MONITOR_COPY } from "./monitor-template.mjs";
 
@@ -348,7 +348,7 @@ let savedSnapshots = {};
 let pinnedHosts = [];
 let aiClips = [];
 let promptPlaylist = [];
-let playlistLaunch = null;
+let playlistLaunches = [];
 let clipBrand = { brand: "", domains: "" };
 let botViewGap = null;
 const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
@@ -382,8 +382,7 @@ async function loadLocalState() {
   pinnedHosts = Array.isArray(data[PINNED_HOSTS_KEY]) ? data[PINNED_HOSTS_KEY] : [];
   aiClips = Array.isArray(data[AI_CLIPS_KEY]) ? data[AI_CLIPS_KEY] : [];
   promptPlaylist = Array.isArray(data[PLAYLIST_KEY]) ? data[PLAYLIST_KEY].filter((item) => typeof item === "string") : [];
-  const launch = data[PLAYLIST_LAUNCH_KEY];
-  playlistLaunch = launch && typeof launch === "object" && typeof launch.prompt === "string" ? launch : null;
+  playlistLaunches = readPlaylistLaunches(data[PLAYLIST_LAUNCH_KEY]);
   const savedBrand = data[CLIP_BRAND_KEY];
   clipBrand = {
     brand: typeof savedBrand?.brand === "string" ? savedBrand.brand : "",
@@ -536,9 +535,9 @@ function render() {
   const clipRecord = (query) => buildObservationRecord({
     url: report.url, engine: aiEngine, query, answer: aiClip.answer, sources: aiClip.sources, locale: lang,
   });
-  const clipCandidate = aiEngine && aiClip
-    ? clipRecord(pickClipQuery({ clip: aiClip, platform: aiPlatform, launch: playlistLaunch }))
-    : null;
+  // 질문 칸: 주소의 질문, 이 페이지에 보이는 플레이리스트 질문, 마지막 사용자 메시지, 페이지 제목 순서.
+  const pickedQuery = aiEngine && aiClip ? pickClipQuery({ clip: aiClip, platform: aiPlatform, launches: playlistLaunches }) : null;
+  const clipCandidate = pickedQuery ? clipRecord(pickedQuery.query) : null;
   const snapKey = normalizeSnapshotKey(report.url);
   const currentSnap = createSnapshotRecord(report);
   const diff = !report.pageAccess && savedSnapshots[snapKey] ? diffSnapshots(savedSnapshots[snapKey], currentSnap) : null;
@@ -594,7 +593,7 @@ function render() {
     </section>
 
     ${mode === "tab" ? renderBotViewGap(botViewGap, lang, esc) : ""}
-    ${renderCitationClipper({ engine: aiEngine, platform: aiPlatform, candidate: clipCandidate, savedCount: aiClips.length, lang, esc, brand: clipBrand.brand, domains: clipBrand.domains })}
+    ${renderCitationClipper({ engine: aiEngine, platform: aiPlatform, candidate: clipCandidate, savedCount: aiClips.length, lang, esc, brand: clipBrand.brand, domains: clipBrand.domains, queryFrom: pickedQuery?.from })}
     ${renderPromptPlaylist({ prompts: promptPlaylist, lang, esc, max: PLAYLIST_MAX })}
     ${renderSnapshotDiff(diff, lang, esc)}
     ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
@@ -681,8 +680,9 @@ function render() {
     link.addEventListener("click", () => {
       const prompt = promptPlaylist[Number(link.getAttribute("data-playlist-index"))];
       if (typeof prompt !== "string") return;
-      playlistLaunch = { prompt, engine: link.getAttribute("data-playlist-engine"), at: Date.now() };
-      storageSet({ [PLAYLIST_LAUNCH_KEY]: playlistLaunch });
+      // 엔진별 최근 실행 목록에 더한다. 클립할 때 그 페이지에 실제로 보이는 질문만 골라 쓴다.
+      playlistLaunches = rememberPlaylistLaunch(playlistLaunches, { prompt, engine: link.getAttribute("data-playlist-engine"), at: Date.now() });
+      storageSet({ [PLAYLIST_LAUNCH_KEY]: playlistLaunches });
     });
   });
 
@@ -716,7 +716,13 @@ function render() {
     const edited = String(document.getElementById("clip-query-input")?.value ?? "").trim();
     const record = edited && edited !== clipCandidate.query ? clipRecord(edited) ?? clipCandidate : clipCandidate;
     aiClips = [...aiClips, record].slice(-MAX_AI_CLIPS);
-    await storageSet({ [AI_CLIPS_KEY]: aiClips });
+    const writes = { [AI_CLIPS_KEY]: aiClips };
+    // 플레이리스트 질문으로 저장했으면 그 실행 기록을 지워 후속 질문·다른 탭이 같은 질문을 물려받지 않게 한다.
+    if (pickedQuery?.launch && record.query === pickedQuery.launch.prompt) {
+      playlistLaunches = forgetPlaylistLaunch(playlistLaunches, pickedQuery.launch);
+      writes[PLAYLIST_LAUNCH_KEY] = playlistLaunches;
+    }
+    await storageSet(writes);
     (e.currentTarget || e.target).textContent = clipCopy.clipped;
     setTimeout(() => { render(); }, 400);
   });

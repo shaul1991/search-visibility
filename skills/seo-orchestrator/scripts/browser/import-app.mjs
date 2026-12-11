@@ -9,7 +9,7 @@ import { parseSearchPerformance } from "./search-performance.mjs";
 import { compareHistory, compareReports, MAX_HISTORY_REPORTS, renderComparison, renderHistory } from "./visibility-comparison.mjs";
 import { html as escHtml, renderReport, renderSavedReport } from "./visibility-report.mjs";
 import { buildPortfolioSummary, PORTFOLIO_COPY, renderPortfolioTable } from "./popup-export.mjs";
-import { needsClipBrand } from "./citation-clipper.mjs";
+import { isClipperExport, needsClipBrand, normalizeClipDomains } from "./citation-clipper.mjs";
 
 // CLI와 같은 파일당 상한.
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -42,6 +42,7 @@ export const IMPORT_COPY = {
     manualHelp: "Search query conditions, brand aliases, owned URL prefixes and competitors need a CLI config file. Without query conditions, comparisons withhold Search Console changes.",
     configHelp: "The config file provides the brand, domains and query conditions. Files are matched to it by name.",
     clipBrandHelp: "This file came from the AI Citation Clipper without a brand (or with the placeholder “My Brand”). Enter the brand and owned domains to measure before creating the report.",
+    brandHelp: "This config has AI answer observations but no brand. Enter the brand name and owned domains to measure before creating the report.",
     reportLang: "Report language",
     reportLangHelp: "Reports are available in Korean and English.",
     runTitle: "Run",
@@ -67,6 +68,8 @@ export const IMPORT_COPY = {
     jsonError: "Not valid JSON: {message}",
     preview: "Report preview",
     previewNote: "The preview runs without scripts and its external links are disabled. Open the downloaded HTML to use its interactive controls.",
+    remoteImages: "This report shows a logo from {host}. The preview does not load it until you choose to, because loading it lets that site see when the report is opened.",
+    showImages: "Load logo",
     download: "Download {file}",
     types: {
       config: "CLI config (JSON)",
@@ -121,6 +124,7 @@ export const IMPORT_COPY = {
     manualHelp: "검색 실적의 조회 조건, 브랜드 별칭, 소유 URL 경로, 경쟁사는 CLI 설정 파일이 필요합니다. 조회 조건이 없으면 비교에서 Search Console 증감을 보류합니다.",
     configHelp: "브랜드·도메인·조회 조건은 설정 파일의 값을 씁니다. 파일은 이름으로 설정과 연결합니다.",
     clipBrandHelp: "AI 인용 클리퍼에서 브랜드 없이(또는 자리표시자 ‘My Brand’로) 내보낸 파일입니다. 보고서를 만들기 전에 분석할 브랜드 이름과 소유 도메인을 입력하세요.",
+    brandHelp: "이 설정에는 AI 답변 관측 기록은 있지만 브랜드가 없습니다. 보고서를 만들기 전에 분석할 브랜드 이름과 소유 도메인을 입력하세요.",
     reportLang: "보고서 언어",
     reportLangHelp: "보고서는 한국어와 영어로 만듭니다.",
     runTitle: "실행",
@@ -146,6 +150,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON 형식 오류: {message}",
     preview: "보고서 미리보기",
     previewNote: "미리보기는 스크립트 없이 표시하며 외부 링크는 열리지 않습니다. 조작 기능은 내려받은 HTML에서 사용하세요.",
+    remoteImages: "이 보고서에는 {host}의 로고가 있습니다. 로고를 불러오면 그 사이트가 보고서를 연 사실을 알 수 있으므로, 미리보기는 직접 선택할 때만 불러옵니다.",
+    showImages: "로고 불러오기",
     download: "{file} 내려받기",
     types: {
       config: "CLI 설정(JSON)",
@@ -200,6 +206,7 @@ export const IMPORT_COPY = {
     manualHelp: "検索実績の取得条件、ブランドの別名、所有 URL プレフィックス、競合の指定には CLI 設定ファイルが必要です。取得条件がない場合、比較では Search Console の増減を保留します。",
     configHelp: "ブランド・ドメイン・取得条件は設定ファイルの値を使います。ファイルは名前で設定と対応付けます。",
     clipBrandHelp: "このファイルはAI引用クリッパーからブランドなし（またはプレースホルダー「My Brand」）で出力されました。レポートを作成する前に、分析するブランド名と所有ドメインを入力してください。",
+    brandHelp: "この設定にはAI回答の観測記録がありますが、ブランドがありません。レポートを作成する前に、分析するブランド名と所有ドメインを入力してください。",
     reportLang: "レポートの言語",
     reportLangHelp: "レポートは韓国語と英語で作成できます。",
     runTitle: "実行",
@@ -225,6 +232,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON の形式エラー: {message}",
     preview: "レポートのプレビュー",
     previewNote: "プレビューはスクリプトなしで表示し、外部リンクは開きません。操作機能はダウンロードした HTML で使えます。",
+    remoteImages: "このレポートには {host} のロゴがあります。読み込むとそのサイトにレポートを開いたことが伝わるため、プレビューでは選択したときだけ読み込みます。",
+    showImages: "ロゴを読み込む",
     download: "{file} をダウンロード",
     types: {
       config: "CLI 設定（JSON）",
@@ -279,6 +288,7 @@ export const IMPORT_COPY = {
     manualHelp: "Las condiciones de consulta, los alias de marca, los prefijos de URL propios y los competidores requieren un archivo de configuración de la CLI. Sin condiciones de consulta, la comparación no calcula cambios de Search Console.",
     configHelp: "La marca, los dominios y las condiciones de consulta salen del archivo de configuración. Los archivos se asocian por su nombre.",
     clipBrandHelp: "Este archivo viene del Capturador de citas IA sin marca (o con el marcador «My Brand»). Introduce la marca y los dominios propios que quieres medir antes de crear el informe.",
+    brandHelp: "Esta configuración tiene observaciones de respuestas de IA pero no tiene marca. Introduce la marca y los dominios propios que quieres medir antes de crear el informe.",
     reportLang: "Idioma del informe",
     reportLangHelp: "Los informes están disponibles en coreano e inglés.",
     runTitle: "Ejecutar",
@@ -304,6 +314,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON no válido: {message}",
     preview: "Vista previa del informe",
     previewNote: "La vista previa se muestra sin scripts y sus enlaces externos están desactivados. Abre el HTML descargado para usar sus controles interactivos.",
+    remoteImages: "Este informe muestra un logotipo de {host}. La vista previa no lo carga hasta que lo elijas, porque al cargarlo ese sitio puede saber cuándo se abre el informe.",
+    showImages: "Cargar logotipo",
     download: "Descargar {file}",
     types: {
       config: "Configuración de la CLI (JSON)",
@@ -358,6 +370,7 @@ export const IMPORT_COPY = {
     manualHelp: "搜索效果的查询条件、品牌别名、自有 URL 前缀和竞争对手需要 CLI 配置文件。缺少查询条件时，对比中暂不计算 Search Console 的增减。",
     configHelp: "品牌、域名和查询条件取自配置文件。文件按名称与配置对应。",
     clipBrandHelp: "此文件由 AI 引用采集器导出，未填写品牌（或为占位名“My Brand”）。生成报告前，请输入要分析的品牌名称和自有域名。",
+    brandHelp: "此配置包含 AI 回答观测记录，但没有品牌。生成报告前，请输入要分析的品牌名称和自有域名。",
     reportLang: "报告语言",
     reportLangHelp: "报告支持韩语和英语。",
     runTitle: "运行",
@@ -383,6 +396,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON 格式错误：{message}",
     preview: "报告预览",
     previewNote: "预览不运行脚本，外部链接不可打开。交互功能请在下载的 HTML 中使用。",
+    remoteImages: "此报告包含来自 {host} 的徽标。加载后该网站可得知报告被打开，因此预览仅在你选择时才加载。",
+    showImages: "加载徽标",
     download: "下载 {file}",
     types: {
       config: "CLI 配置（JSON）",
@@ -548,7 +563,10 @@ export function resolveReferences(config, entries) {
 }
 
 /** 설정 파일이 없을 때 고른 종류대로 CLI와 같은 설정 객체를 만든다. 이름이 같은 파일은 번호로 구분한다. */
-const splitHosts = (domains) => String(domains ?? "").split(/[\s,;、，]+/).filter(Boolean);
+// 주소 형식(https://example.org/)이나 대문자로 적어도 호스트 이름으로 맞춘다. 호스트로 읽을 수 없는 값은 그대로 두어
+// 보고서를 만들 때 CLI와 같은 오류 문구로 알린다.
+const splitHosts = (domains) => [...new Set(String(domains ?? "").split(/[\s,;、，]+/).filter(Boolean)
+  .map((token) => normalizeClipDomains([token])[0] ?? token))];
 
 export function buildFileConfig(entries, { brand = "", domains = "" } = {}) {
   const config = {};
@@ -588,14 +606,16 @@ function configPlan(entries, configs, { brand = "", domains = "" } = {}) {
   const pagesOnly = unaudited && !configFileReferences(config).length && !config.observations;
   const problems = pagesOnly ? [...resolved.problems, { code: "pages-only", name: configEntry.name }] : [...resolved.problems];
   // AI 인용 클리퍼 내보내기는 브랜드가 비어 있거나 v1.10.0의 자리표시자("My Brand")다. 화면에서 받은 브랜드로 채운다.
+  // 클리퍼가 만든 파일이 아니어도 관측 기록이 있는데 브랜드가 없으면 같은 칸으로 받되 안내 문구는 일반 문구를 쓴다.
   const needsBrand = needsClipBrand(config);
+  const brandHelp = needsBrand ? (isClipperExport(config) ? "clipBrandHelp" : "brandHelp") : "";
   if (needsBrand) {
     const name = String(brand ?? "").trim();
     const hosts = splitHosts(domains);
     if (name) config = { ...config, brand: name, ...(hosts.length ? { domains: hosts } : {}) };
     else problems.push({ code: "brand-required" });
   }
-  return planned({ ...plan, ...resolved, config, configEntry, unaudited, needsBrand, problems });
+  return planned({ ...plan, ...resolved, config, configEntry, unaudited, needsBrand, brandHelp, problems });
 }
 
 function savedReportPlan(assigned, problems, swap) {
@@ -717,11 +737,11 @@ export function runComparison(plan, { lang = "ko", uiLang = lang } = {}) {
         result = { kind: "comparison", report, html: renderComparison(report) };
       }
     } catch (error) {
-      // 검증이 잡지 못한 형식 오류(TypeError 등)는 원문 대신 화면 언어의 안내로 바꾼다.
-      if (error instanceof TypeError || error instanceof RangeError) {
-        throw new Error((IMPORT_COPY[uiLang] ?? IMPORT_COPY.en).invalidCompare);
-      }
-      throw error;
+      // 비교할 수 없는 보고서는 화면 언어의 안내로 알린다. 검증 문구(보고서 언어)는 덧붙이고,
+      // 검증이 잡지 못한 형식 오류(TypeError 등)의 원문은 보이지 않는다.
+      const detail = error instanceof TypeError || error instanceof RangeError ? "" : String(error?.message ?? "").trim();
+      const words = IMPORT_COPY[uiLang] ?? IMPORT_COPY.en;
+      throw new Error(detail ? `${words.invalidCompare} (${detail})` : words.invalidCompare);
     }
     const portfolio = portfolioRows(reports);
     return { ...result, portfolio, portfolioHtml: renderPortfolioTable(portfolio, uiLang, escHtml) };
@@ -731,8 +751,22 @@ export function runComparison(plan, { lang = "ko", uiLang = lang } = {}) {
 // 미리보기는 스크립트 없이 격리한다. 섹션 링크는 미리보기 안에서 이동하게 하고, 외부 링크는 주소를 지워
 // 어떤 클릭으로도 열리거나 요청되지 않게 한다. 내려받는 HTML은 바꾸지 않는다.
 // 보고서의 외부 입력은 이스케이프되므로 아래 형태는 보고서가 만든 링크에만 있다.
-export function previewHtml(html) {
-  return html.replace(/<a href="#/g, '<a href="about:srcdoc#').replace(/<a href="(?=https?:)/g, '<a data-href="');
+// 외부 이미지(화이트라벨 로고)는 열람 사실을 그 사이트에 알리므로 기본으로 불러오지 않는다. 사용자가 고르면 images: true로 다시 그린다.
+export function previewHtml(html, { images = false } = {}) {
+  const out = html.replace(/<a href="#/g, '<a href="about:srcdoc#').replace(/<a href="(?=https?:)/g, '<a data-href="');
+  return images ? out : out.replace(/<img src="(?=https?:)/g, '<img data-src="');
+}
+
+/** 보고서 HTML이 불러오는 외부 이미지의 호스트 이름. */
+export function remoteImageHosts(html) {
+  const hosts = [];
+  for (const [, raw] of String(html ?? "").matchAll(/<img src="(https?:[^"]+)"/g)) {
+    try {
+      const host = new URL(raw.replace(/&amp;/g, "&")).hostname;
+      if (host && !hosts.includes(host)) hosts.push(host);
+    } catch { /* 주소로 읽을 수 없으면 건너뛴다. */ }
+  }
+  return hosts;
 }
 
 const LANGUAGE_NAMES = { en: "English", ko: "한국어", ja: "日本語", es: "Español", zh: "简体中文" };
@@ -796,7 +830,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   const view = doc.defaultView ?? globalThis;
   let lang = UI_LANGS.includes(requested) ? requested
     : detectUiLang(search ?? view.location?.search, languages ?? view.navigator?.languages ?? [view.navigator?.language]);
-  const state = { entries: [], swap: false, reportLang: null, busy: false, reading: 0, done: false, failure: null, revision: 0, urls: [], downloads: [], portfolio: null };
+  const state = { entries: [], swap: false, reportLang: null, busy: false, reading: 0, done: false, failure: null, revision: 0, urls: [], downloads: [], portfolio: null, previewSource: null, images: false };
   const notes = new Map();
 
   // 파일 이름과 해석 오류 같은 외부 값은 textContent와 속성으로만 넣는다.
@@ -874,7 +908,12 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   // 비교한 보고서가 둘 이상이면 사이트별 요약 표를 보여 준다. 결과가 지워지거나 화면 언어가 바뀌면 다시 그린다.
   const portfolioHost = make("section", { id: "portfolio-host", class: "card" });
   portfolioHost.hidden = true;
-  const resultCard = make("section", { class: "card", "aria-labelledby": "sv-preview-title" }, previewTitle, downloads, portfolioHost, previewNote, preview);
+  // 외부 로고는 사용자가 고를 때만 미리보기에 불러온다.
+  const imagesNote = make("p", { class: "notice", id: "sv-remote-images" });
+  const imagesButton = make("button", { type: "button", class: "secondary", id: "sv-load-images" });
+  const imagesBox = make("div", {}, imagesNote, imagesButton);
+  imagesBox.hidden = true;
+  const resultCard = make("section", { class: "card", "aria-labelledby": "sv-preview-title" }, previewTitle, downloads, portfolioHost, previewNote, imagesBox, preview);
 
   const copy = () => IMPORT_COPY[lang] ?? IMPORT_COPY.en;
   const currentPlan = () => planImport(state.entries, { brand: brand.value, domains: domains.value, swap: state.swap });
@@ -907,6 +946,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     manual.hidden = plan.mode !== "files" && !plan.needsBrand;
     manualHelp.hidden = plan.mode !== "files";
     clipBrandHelp.hidden = !plan.needsBrand;
+    clipBrandHelp.textContent = copy()[plan.brandHelp || "clipBrandHelp"];
     configHelp.hidden = plan.mode !== "config" || Boolean(plan.needsBrand);
     reportLang.value = state.reportLang ?? defaultReportLang(plan, lang);
     const ordered = plan.mode === "compare" && plan.reports.length === 2;
@@ -947,12 +987,24 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     portfolioHost.replaceChildren(text(make("h3"), pc.title), make("table", {}, make("thead", {}, htr), tbody));
   }
 
+  // 미리보기 문서를 그린다. 외부 로고가 있으면 불러오기 전에 안내와 버튼을 보인다.
+  function renderPreview() {
+    const hosts = state.previewSource === null ? [] : remoteImageHosts(state.previewSource);
+    imagesBox.hidden = !hosts.length || state.images;
+    imagesNote.textContent = hosts.length ? fill(copy().remoteImages, { host: hosts.join(", ") }) : "";
+    imagesButton.textContent = copy().showImages;
+    for (const frame of preview.children) frame.setAttribute("srcdoc", previewHtml(state.previewSource ?? "", { images: state.images }));
+  }
+
   function clearResult() {
     for (const url of state.urls.splice(0)) view.URL.revokeObjectURL(url);
     state.done = false;
     state.failure = null;
     state.downloads = [];
     state.portfolio = null;
+    state.previewSource = null;
+    state.images = false;
+    imagesBox.hidden = true;
     downloads.replaceChildren();
     preview.replaceChildren();
     renderPortfolio();
@@ -1033,8 +1085,10 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     downloads.replaceChildren(...state.downloads.map(({ link }) => link));
     // 빈 sandbox: 스크립트·동일 출처·팝업을 모두 막는다. 문서를 넣기 전에 지정한다.
     const frame = make("iframe", { sandbox: "", title: copy().preview });
-    frame.setAttribute("srcdoc", previewHtml(html));
     preview.replaceChildren(frame);
+    state.previewSource = html;
+    state.images = false;
+    renderPreview();
     state.done = true;
     state.portfolio = Array.isArray(portfolio) ? portfolio : null;
     renderPortfolio();
@@ -1075,9 +1129,11 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     }
     for (const [node, key] of [[languageText, "language"], [title, "title"], [intro, "intro"], [privacy, "privacy"],
       [filesTitle, "filesTitle"], [filesLabel, "filesLabel"], [filesHelp, "filesHelp"], [selectedTitle, "selected"], [empty, "none"], [clear, "clear"],
-      [settingsTitle, "settingsTitle"], [brandLabel, "brand"], [domainsLabel, "domains"], [domainsHelp, "domainsHelp"], [manualHelp, "manualHelp"], [configHelp, "configHelp"], [clipBrandHelp, "clipBrandHelp"],
+      [settingsTitle, "settingsTitle"], [brandLabel, "brand"], [domainsLabel, "domains"], [domainsHelp, "domainsHelp"], [manualHelp, "manualHelp"], [configHelp, "configHelp"],
       [reportLabel, "reportLang"], [reportHelp, "reportLangHelp"], [runTitle, "runTitle"], [beforeTerm, "before"], [afterTerm, "after"], [swap, "swap"], [pages, "pages"],
       [previewTitle, "preview"], [previewNote, "previewNote"]]) node.textContent = words[key];
+    imagesButton.textContent = words.showImages;
+    if (state.previewSource !== null) imagesNote.textContent = fill(words.remoteImages, { host: remoteImageHosts(state.previewSource).join(", ") });
     for (const { file, link } of state.downloads) link.textContent = fill(words.download, { file });
     for (const frame of preview.children) frame.setAttribute("title", words.preview);
     renderPortfolio();
@@ -1116,6 +1172,11 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     changed();
   });
   run.addEventListener("click", execute);
+  imagesButton.addEventListener("click", () => {
+    if (state.previewSource === null) return;
+    state.images = true;
+    renderPreview();
+  });
   language.addEventListener("change", () => {
     if (!UI_LANGS.includes(language.value)) return;
     // 보고서를 만든 뒤에는 선택 칸이 표시 중인 보고서의 언어를 유지한다.

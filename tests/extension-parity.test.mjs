@@ -13,7 +13,7 @@ import { ROADMAP_COPY, renderDrafts } from "../extension/roadmap-copy.mjs";
 import { renderSocialPreview } from "../extension/social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "../extension/popup-export.mjs";
 import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "../extension/bot-view-gap.mjs";
-import { addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, pickClipQuery, PLAYLIST_MAX, renderCitationClipper, renderPromptPlaylist } from "../extension/citation-clipper.mjs";
+import { addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, forgetPlaylistLaunch, pickClipQuery, PLAYLIST_MAX, readPlaylistLaunches, rememberPlaylistLaunch, renderCitationClipper, renderPromptPlaylist } from "../extension/citation-clipper.mjs";
 import { BADGE_COPY, buildBadgeMarkdown } from "../extension/badge-svg.mjs";
 import { buildMonitorWorkflow, MONITOR_COPY } from "../extension/monitor-template.mjs";
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
@@ -428,7 +428,7 @@ async function openPopup({ tabUrl = `${origin}/docs`, languages = ["en"], snapsh
     ROADMAP_COPY, renderDrafts, downloadJson: (data, name) => { page.download = { data, name }; },
     renderSocialPreview, EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff,
     BOT_VIEW_COPY, compareBotView, renderBotViewGap,
-    addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, pickClipQuery, PLAYLIST_MAX, renderCitationClipper, renderPromptPlaylist,
+    addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, forgetPlaylistLaunch, pickClipQuery, PLAYLIST_MAX, readPlaylistLaunches, rememberPlaylistLaunch, renderCitationClipper, renderPromptPlaylist,
     BADGE_COPY, buildBadgeMarkdown,
     buildMonitorWorkflow, MONITOR_COPY,
     URL, AbortSignal, setTimeout,
