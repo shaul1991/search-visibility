@@ -290,8 +290,10 @@ test("parser errors reach the caller in the report language", async () => {
   await assert.rejects(runImport(json, { lang: "ko" }), /JSON 형식 오류 \(ai\.json\)/);
   const unknown = planImport(await entriesOf([config({ serchConsole: "x.csv", sample: true })]));
   await assert.rejects(runImport(unknown, { lang: "en" }), /Unknown config setting: serchConsole/);
-  const domains = planImport(await entriesOf([csv()]), { domains: "https://example.org" });
-  await assert.rejects(runImport(domains, { lang: "en" }), /brand must be a nonempty string|Use hostnames/);
+  // 주소 형식은 호스트 이름으로 맞추고(v1.10.1), 호스트로 읽을 수 없는 값은 CLI와 같은 문구로 거부한다.
+  assert.deepEqual(planImport(await entriesOf([csv()]), { domains: "https://Example.org/" }).config.domains, ["example.org"]);
+  const domains = planImport(await entriesOf([csv()]), { domains: "bad_host" });
+  await assert.rejects(runImport(domains, { lang: "en" }), /Invalid hostname in domains: bad_host/);
 });
 
 test("the report language follows the config, then the interface language", () => {
