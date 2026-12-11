@@ -1,7 +1,7 @@
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { currentLocale, t } from "./locale.mjs";
+import { VERSION } from "./version.mjs";
 import { analyzeObservations } from "./observations.mjs";
 import { buildReport } from "./report-input.mjs";
 import { run } from "./seo-check.mjs";
@@ -238,7 +238,8 @@ function rpcError(code, message) {
 }
 
 export async function serveMcp() {
-  const { version } = JSON.parse(await readFile(new URL("../../../package.json", import.meta.url), "utf8"));
+  // 스킬 폴더만 따로 설치하면 package.json이 없다. --version과 같은 version.mjs 값을 쓴다.
+  const version = VERSION;
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   let initialized = false;
   let negotiated;

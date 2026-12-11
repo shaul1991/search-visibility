@@ -2,7 +2,7 @@
 // 외부 네트워크는 쓰지 않는다.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -291,6 +291,14 @@ test("badge Markdown drops credentials, query and fragment, and always uses the 
   assert.doesNotMatch(buildBadgeMarkdown("hxxp://u:p@bad host/?t=1"), /u%3Ap|t%3D1/);
   // 고립 평가(웹 화면 주입과 같은 조건)에서도 같은 결과다.
   assert.equal(isolate(buildBadgeMarkdown)("https://user:pw@shop.example.com/account?session=SESSIONTOKEN123#access_token=OAUTH456", { lang: "en" }), md);
+  // SEC-7: 대상 URL의 괄호가 Markdown 링크 주소를 일찍 끝내지 않는다. 이미지·링크 주소에는 괄호가 남지 않는다.
+  const parens = "https://a.example/x)](https://evil.example/phish)";
+  for (const badge of [buildBadgeMarkdown(parens), isolate(buildBadgeMarkdown)(parens), buildBadgeMarkdown("https://en.wikipedia.org/wiki/Foo_(bar)")]) {
+    const [, image, link] = badge.match(/^\[!\[Search & AI Visibility\]\(([^()\s]+)\)\]\(([^()\s]+)\)$/) ?? [];
+    assert.ok(image && link, badge);
+    assert.ok(new URL(image).searchParams.get("url").includes(")"), badge);
+  }
+  assert.match(buildBadgeMarkdown("https://en.wikipedia.org/wiki/Foo_(bar)"), /url=https%3A%2F%2Fen\.wikipedia\.org%2Fwiki%2FFoo_%28bar%29\)/);
 
   // js.org(GitHub Pages)에는 /api/가 없다. 웹과 확장 모두 Worker를 배지 API로 쓴다.
   assert.match(buildBadgeMarkdown("https://example.org/"), new RegExp(`^\\[!\\[[^\\]]+\\]\\(${WORKER_HOST.replace(/\./g, "\\.")}/api/badge\\.svg`));
@@ -489,16 +497,91 @@ test("RVB-3: the page check runs the inline script and catches undefined identif
   }
 });
 
+test("SEC-1: the deployed page runs in a job without Cloudflare secrets and its errors cannot inject workflow commands", (t) => {
+  const release = read(".github/workflows/release.yml");
+  const jobStart = release.indexOf("\n  deploy-worker:");
+  const checkStart = release.indexOf("\n  check-worker:");
+  assert.ok(jobStart > 0 && checkStart > jobStart, "the deployed page check is a separate job after deploy-worker");
+  const deployJob = release.slice(jobStart, checkStart);
+  const checkJob = release.slice(checkStart);
+  // 시크릿 값은 'Deploy Cloudflare Worker' 단계 env에만 넘긴다. job env에는 토큰이 있는지만 둔다.
+  const deployStep = deployJob.slice(deployJob.indexOf("- name: Deploy Cloudflare Worker"));
+  const secretValues = [...release.matchAll(/\$\{\{\s*secrets\.CLOUDFLARE_[A-Z_]+\s*\}\}/g)].map((m) => m[0]);
+  assert.equal(secretValues.length, 2, secretValues.join(", "));
+  for (const value of secretValues) assert.ok(deployStep.includes(value), value);
+  assert.match(deployJob, /HAS_CLOUDFLARE_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN != '' \}\}/);
+  assert.match(deployJob, /deployed: \$\{\{ steps\.deploy\.outcome == 'success' \}\}/);
+  assert.doesNotMatch(checkJob, /secrets\./);
+  assert.match(checkJob, /needs: deploy-worker\n\s+if: needs\.deploy-worker\.outputs\.deployed == 'true'/);
+  assert.match(checkJob, /persist-credentials: false/);
+  assert.match(checkJob, /env -i PATH="\$PATH" HOME="\$HOME" node scripts\/check-web-page\.mjs "\$page"/);
+
+  // 페이지가 던진 오류 메시지의 줄바꿈은 %0A로 바뀌어 새 워크플로 명령이 되지 않는다.
+  const dir = mkdtempSync(join(tmpdir(), "sv-page-inject-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const page = "<!doctype html><html><body>\n  <script>\nfunction renderReport() { throw new Error(\"bad 100%\\n::warning title=injected::x\\r\\n::add-mask::y\"); }\n  </script>\n</body></html>";
+  writeFileSync(join(dir, "inject.html"), page);
+  const run = spawnSync(process.execPath, [fileURLToPath(new URL("scripts/check-web-page.mjs", root)), join(dir, "inject.html")], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(run.status, 1, run.stderr);
+  const lines = `${run.stdout}${run.stderr}`.split(/\r?\n/).filter(Boolean);
+  assert.ok(lines.length > 0);
+  for (const line of lines) assert.match(line, /^::error title=Web page script check failed::/, line);
+  assert.ok(lines.some((line) => line.includes("bad 100%25%0A::warning title=injected::x%0D%0A::add-mask::y")), lines.join("\n"));
+});
+
+test("SEC-6: wait-for-npm.sh accepts only a plain attempt count and never evaluates it as code", { skip: process.platform === "win32" }, (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sv-npm-wait-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { version } = JSON.parse(read("package.json"));
+  // 가짜 npm은 지금 버전을 돌려준다. 네트워크를 쓰지 않는다.
+  writeFileSync(join(dir, "npm"), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+  const script = fileURLToPath(new URL(".github/scripts/wait-for-npm.sh", root));
+  const wait = (attempts) => spawnSync("bash", [script], {
+    cwd: fileURLToPath(root), encoding: "utf8", timeout: 30_000,
+    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...(attempts === undefined ? {} : { NPM_WAIT_ATTEMPTS: attempts }) },
+  });
+  const proof = join(dir, "proof");
+  for (const bad of [`i[$(touch ${proof})]+1`, "abc", "0", "08", "1+1", ""]) {
+    const run = wait(bad);
+    assert.equal(run.status, bad === "" ? 0 : 2, `${JSON.stringify(bad)}: ${run.stdout}${run.stderr}`);
+  }
+  assert.equal(readdirSync(dir).includes("proof"), false);
+  for (const ok of [undefined, "1", "90"]) assert.equal(wait(ok).status, 0, String(ok));
+});
+
+test("REL-1/REL-2: a finished Release redeploys GitHub Pages, and overlapping Pages deploys never push out of order", () => {
+  const pages = read(".github/workflows/deploy-web.yml");
+  // merge 뒤 태그가 늦어 npm 대기가 끝나 버려도 Release가 끝나면 main을 다시 배포한다.
+  assert.match(pages, /\n  workflow_run:\n    workflows: \[Release\]\n    types: \[completed\]\n/);
+  const testJob = pages.slice(pages.indexOf("  test:"), pages.indexOf("  deploy-gh-pages:"));
+  assert.match(testJob, /github\.event_name != 'workflow_run' \|\| \(github\.event\.workflow_run\.conclusion == 'success'/);
+  assert.match(testJob, /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/);
+  assert.match(testJob, /github\.event\.workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'/);
+  const deployJob = pages.slice(pages.indexOf("  deploy-gh-pages:"));
+  assert.match(deployJob, /needs: test\n/);
+  assert.match(deployJob, /concurrency:\n\s+group: deploy-gh-pages\n\s+cancel-in-progress: true/);
+  assert.ok(deployJob.indexOf("Wait for the npm package") < deployJob.indexOf("git push -f origin gh-pages"));
+  // Release의 이름이 바뀌면 workflow_run이 조용히 멈춘다.
+  assert.match(read(".github/workflows/release.yml"), /^name: Release$/m);
+  // 릴리스 체크리스트가 대기 조건과 재배포를 안내한다.
+  const agents = read("AGENTS.md");
+  assert.match(agents, /waits up to about 15 minutes/);
+  assert.match(agents, /A successful Release run redeploys GitHub Pages from `main` again/);
+  for (const path of ["skills/seo-orchestrator/scripts/version.mjs", "skills/seo-orchestrator/scripts/monitor-template.mjs", "npm run sync:extension", "`APP_VERSION` in `web/worker.mjs`"]) {
+    assert.ok(agents.includes(path), path);
+  }
+});
+
 test("RVB-3: release and web deployment run the page check on the Worker bundle before deploying and on the served page", () => {
   const release = read(".github/workflows/release.yml");
   const bundleStep = release.indexOf("- name: Check the Worker bundle before deploying");
   const deployStep = release.indexOf("- name: Deploy Cloudflare Worker");
   assert.ok(bundleStep > 0 && bundleStep < deployStep, "the bundle check must run before the deploy");
   const bundle = release.slice(bundleStep, deployStep);
-  assert.match(bundle, /unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID/);
   assert.match(bundle, /npx --yes wrangler@4\.173\.1 deploy --dry-run --outdir "\$RUNNER_TEMP\/worker-bundle" --config web\/wrangler\.jsonc/);
   assert.match(bundle, /node scripts\/check-web-page\.mjs "\$RUNNER_TEMP\/worker-bundle\/worker\.js"/);
-  assert.doesNotMatch(bundle, /if: env\.CLOUDFLARE_API_TOKEN/);
+  // 토큰이 없어도 번들 검사는 돈다.
+  assert.doesNotMatch(bundle, /\bif:/);
   const deployed = release.slice(release.indexOf("- name: Check the deployed Worker"));
   assert.match(deployed, /node scripts\/check-web-page\.mjs "\$page"/);
   // 배포와 dry-run 번들은 같은 wrangler 버전을 쓴다.

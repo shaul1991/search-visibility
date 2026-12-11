@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -293,6 +293,8 @@ test("--help documents --version, --init-monitor --url and the white-label optio
       `search-visibility@${VERSION}`, "npx -y search-visibility https://example.com"]) {
       assert.ok(stdout.includes(text), `${lang}: ${text}`);
     }
+    // The --url form accepts the white-label options too (COR2-5).
+    assert.match(stdout, /search-visibility --url <URL> [^\n]*\[--brand-name <[^>]+>\] \[--brand-logo <https URL>\] \[--accent-color <#hex>\]/, lang);
     assert.doesNotMatch(stdout, /node visibility\.mjs/);
   }
   // Without --lang, --help follows LC_ALL > LC_MESSAGES > LANG like a run without input.
@@ -467,9 +469,24 @@ test("white-label flags warn about invalid values and store only sanitized brand
   assert.deepEqual(JSON.parse(readFileSync(join(cwd, "valid/report.json"), "utf8")).branding,
     { brandName: "Acme SEO", brandLogo: "https://acme.example/logo.png", accentColor: "#2563EB" });
 
-  // init does not accept branding.
-  assert.equal(run(cwd, ["init", "starter.json", "--brand-name", "Acme", "--lang", "en"]).status, 2);
+  // init does not accept branding and says why instead of printing the whole usage.
+  const init = run(cwd, ["init", "starter.json", "--brand-name", "Acme", "--lang", "en"]);
+  assert.equal(init.status, 2);
+  assert.match(init.stderr, /init does not support --brand-name\. Apply branding when you audit or render a report\./);
+  assert.doesNotMatch(init.stderr, /^Usage:/m);
   assert.ok(!existsSync(join(cwd, "starter.json")));
+  const initKo = run(cwd, ["init", "starter.json", "--brand-logo", "https://acme.example/l.png", "--accent-color", "#000", "--lang", "ko"]);
+  assert.equal(initKo.status, 2);
+  assert.match(initKo.stderr, /init은 --brand-logo, --accent-color을 지원하지 않습니다/);
+  assert.ok(!existsSync(join(cwd, "starter.json")));
+  // A logo whose host is not a plain domain or IPv4 address is refused with the reason (COR2-4).
+  for (const [lang, pattern] of [["en", /Warning: --brand-logo needs an https:\/\/ image URL without credentials whose host is a domain name or an IPv4 address \(no IPv6 or special characters\)/],
+    ["ko", /경고: --brand-logo에는 .*호스트는 도메인 이름이나 IPv4 주소여야 합니다\(IPv6·특수 문자 불가\)/]]) {
+    const ipv6 = run(cwd, ["render", "valid/report.json", "--output", `ipv6-${lang}.html`, "--brand-logo", "https://[::1]/logo.png", "--lang", lang]);
+    assert.equal(ipv6.status, 0, ipv6.stderr);
+    assert.match(ipv6.stderr, pattern);
+    assert.ok(readFileSync(join(cwd, `ipv6-${lang}.html`), "utf8").includes('src="https://acme.example/logo.png"'));
+  }
 });
 
 test("compare refuses white-label flags and names a history of three or more reports", t => {
@@ -496,6 +513,24 @@ test("compare refuses white-label flags and names a history of three or more rep
   assert.equal(history.status, 0, history.stderr);
   assert.match(history.stdout, /^Created report history \(trend\) from 3 reports\./);
   assert.match(run(cwd, ["compare", "r0.json", "r1.json", "a/report.json", "--out", "history-ko", "--lang", "ko"]).stdout, /^보고서 3개로 추이\(이력\) 보고서를 생성했습니다\./);
+});
+
+test("the MCP server starts from a skill folder installed without package.json (REL-4)", t => {
+  const dir = tempDir(t, "sv-skill-only-");
+  const skill = join(dir, "a", "b", "seo-orchestrator");
+  cpSync(join(root, "skills/seo-orchestrator"), skill, { recursive: true });
+  assert.ok(!existsSync(join(dir, "a", "package.json")));
+  const input = [
+    { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 2, method: "tools/list" },
+  ].map(message => JSON.stringify(message)).join("\n") + "\n";
+  const result = spawnSync(process.execPath, [join(skill, "scripts/visibility.mjs"), "mcp", "--lang", "en"], { cwd: dir, input, encoding: "utf8", timeout: 30000, env: cleanEnv({}) });
+  assert.equal(result.status, 0, result.stderr);
+  const [init, list] = result.stdout.trim().split("\n").map(line => JSON.parse(line));
+  assert.deepEqual(init.result.serverInfo, { name: "search-visibility", version: pkg.version });
+  assert.ok(list.result.tools.length > 0);
+  assert.doesNotMatch(readFileSync(join(root, "skills/seo-orchestrator/scripts/mcp.mjs"), "utf8"), /\.\.\/\.\.\/\.\.\/package\.json/);
 });
 
 test("the MCP Registry entry starts the server with English output", t => {

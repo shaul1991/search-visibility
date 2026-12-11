@@ -167,7 +167,7 @@ npx -y search-visibility render before/report.json --output client.html --brand-
 - `--brand-name <名称>` 在顶部显示品牌名称。标题和主标题改用中性标签“SEO & AI Visibility Report”代替产品名，页脚保留一行小字“Powered by Search Visibility (MIT)”。
 - `--brand-logo <https URL>` 添加徽标。报告的 CSP 只允许加载该徽标所在源的图片，打开报告时会向徽标服务器请求图片。
 - `--accent-color <#hex>` 设置页眉颜色。页眉文字会在白色和黑色之间自动选择，使屏幕上的对比度不低于 4.5:1。
-- 无效值（非 `https://` 或包含凭据的徽标、非 hex 颜色、空名称）会显示警告并被忽略。`report.json` 只保存经过校验的品牌设置。对已带品牌的报告执行 `render` 或重新导出时，只更改指定的选项，已保存的名称、徽标和颜色保持不变。
+- 无效值（非 `https://`、包含凭据或主机不是域名或 IPv4 地址（如 IPv6）的徽标、非 hex 颜色、空名称）会显示警告并被忽略。`report.json` 只保存经过校验的品牌设置。对已带品牌的报告执行 `render` 或重新导出时，只更改指定的选项，已保存的名称、徽标和颜色保持不变。
 - 如需 A4 PDF，请在浏览器中打开 HTML，选择“打印 → 另存为 PDF”。打印时页眉为白色背景、深色文字和强调色上边框。
 - `compare` 和 `--compare` 不支持品牌设置。带品牌选项时会以退出码 2 结束，且不生成文件。请在审计或 `render` 每份报告时应用品牌。
 - 网页检查清单和 Chrome 扩展的 HTML 导出没有品牌选项。它们的导入页面会显示 CLI `report.json` 中保存的品牌，预览中的外部徽标只有在你选择加载后才会显示。

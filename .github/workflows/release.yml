@@ -135,22 +135,26 @@ jobs:
   # npm에 게시한 뒤 Worker를 배포한다. 웹·확장의 프롬프트가 새 CLI 옵션을 안내하므로 순서를 지킨다.
   # 토큰이 없으면 배포하지 않고 경고를 남긴다. 그때는 `npx wrangler@4.173.1 deploy --config web/wrangler.jsonc`로 직접 배포한다.
   # wrangler 버전을 고정한다. web/wrangler.jsonc의 keep_names 같은 번들 설정의 의미가 버전마다 바뀌지 않게 한다.
+  # Cloudflare 시크릿은 'Deploy Cloudflare Worker' 단계에만 넘긴다. job env에는 토큰이 있는지만 둔다.
   deploy-worker:
     needs: publish
     if: github.event_name == 'push' || inputs.deploy_worker
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      deployed: ${{ steps.deploy.outcome == 'success' }}
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      HAS_CLOUDFLARE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24
       - name: Warn that the Worker was not deployed
-        if: env.CLOUDFLARE_API_TOKEN == ''
+        if: env.HAS_CLOUDFLARE_TOKEN != 'true'
         run: |
           echo "::warning title=Worker not deployed::CLOUDFLARE_API_TOKEN is not set. Run: npx wrangler@4.173.1 deploy --config web/wrangler.jsonc"
           {
@@ -158,7 +162,7 @@ jobs:
             echo "The \`CLOUDFLARE_API_TOKEN\` secret is not set. Deploy it yourself with \`npx wrangler@4.173.1 deploy --config web/wrangler.jsonc\` and check the live API."
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Wait for the npm package
-        if: env.CLOUDFLARE_API_TOKEN != '' && (github.event_name == 'push' || inputs.publish_npm)
+        if: env.HAS_CLOUDFLARE_TOKEN == 'true' && (github.event_name == 'push' || inputs.publish_npm)
         run: bash .github/scripts/wait-for-npm.sh
       # 배포할 번들을 먼저 만들어 화면 스크립트를 실제로 실행해 본다(scripts/check-web-page.mjs).
       # 번들러가 함수 소스에 정의 없는 식별자를 남기면(__name, 이름이 바뀐 상수 등) 배포하지 않는다. 자격 증명은 쓰지 않는다.
@@ -166,17 +170,35 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: |
-          unset CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
           npx --yes wrangler@4.173.1 deploy --dry-run --outdir "$RUNNER_TEMP/worker-bundle" --config web/wrangler.jsonc
           node scripts/check-web-page.mjs "$RUNNER_TEMP/worker-bundle/worker.js"
       - name: Deploy Cloudflare Worker
-        if: env.CLOUDFLARE_API_TOKEN != ''
+        id: deploy
+        if: env.HAS_CLOUDFLARE_TOKEN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           # 계정이 여러 개일 때만 계정 ID가 필요하다. 비어 있으면 wrangler가 토큰의 계정을 사용한다.
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || unset CLOUDFLARE_ACCOUNT_ID
           npx --yes wrangler@4.173.1 deploy --config web/wrangler.jsonc
+
+  # 배포된 화면을 받아 그 스크립트를 실행해 본다. 받은 HTML은 원격 입력이고 node:vm은 보안 경계가 아니다.
+  # 그래서 Cloudflare 시크릿이 한 번도 없었던 별도 job(새 러너)에서, git 자격 증명을 남기지 않고 환경 변수를 비운 node로 실행한다.
+  check-worker:
+    needs: deploy-worker
+    if: needs.deploy-worker.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
       - name: Check the deployed Worker
-        if: env.CLOUDFLARE_API_TOKEN != ''
         env:
           WORKER_ORIGIN: https://search-visibility-web.shaul1991.workers.dev
         run: |
@@ -204,4 +226,4 @@ jobs:
             exit 1
           fi
           # 배포된 화면의 스크립트도 실제로 실행해 결과 화면과 버튼이 동작하는지 확인한다.
-          node scripts/check-web-page.mjs "$page"
+          env -i PATH="$PATH" HOME="$HOME" node scripts/check-web-page.mjs "$page"

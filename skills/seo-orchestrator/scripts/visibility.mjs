@@ -33,7 +33,7 @@ import { existsSync } from "node:fs";
 const BRAND_OPTIONS = ["brand-name", "brand-logo", "accent-color"];
 
 const help = () => (currentLocale() === "en" ? `Usage: search-visibility <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
-       search-visibility --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+       search-visibility --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
        search-visibility --ai-referrals <file> [--out <new folder>] [--lang en|ko]
        search-visibility init [config.json] [--lang en|ko]
        search-visibility compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
@@ -68,7 +68,7 @@ Language: --lang overrides the config locale; reports default to ko. Without --l
 The default output is a new folder under visibility-reports/ in the current directory.
 --version (-v) prints the installed version (${VERSION}).
 Exit codes: 0 completed, 1 gate violation, 2 input, collection, write or unverified gate.` : `사용법: search-visibility <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
-        search-visibility --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--lang en|ko]
+        search-visibility --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
         search-visibility --ai-referrals <파일> [--out <새 폴더>] [--lang en|ko]
         search-visibility init [설정.json] [--lang en|ko]
         search-visibility compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
@@ -151,8 +151,8 @@ function brandingOption(values) {
     const { brandLogo } = sanitizeBranding({ brandLogo: values["brand-logo"] });
     if (brandLogo) overrides.brandLogo = brandLogo;
     else {
-      warn(["--brand-logo에는 계정 정보가 없는 https:// 이미지 URL이 필요합니다. 로고를 넣지 않았습니다.",
-        "--brand-logo needs an https:// image URL without credentials. The logo was ignored."]);
+      warn(["--brand-logo에는 계정 정보가 없는 https:// 이미지 URL이 필요하고, 호스트는 도메인 이름이나 IPv4 주소여야 합니다(IPv6·특수 문자 불가). 로고를 넣지 않았습니다.",
+        "--brand-logo needs an https:// image URL without credentials whose host is a domain name or an IPv4 address (no IPv6 or special characters). The logo was ignored."]);
     }
   }
   const accent = values["accent-color"]?.trim();
@@ -562,6 +562,11 @@ async function main() {
       // Comparison and history pages have no white-label header; refuse instead of dropping the flags.
       throw new Error(t(`compare는 ${brandOptions.map(name => `--${name}`).join(", ")}을 지원하지 않습니다. 브랜딩은 점검하거나 render할 때 각 보고서에 적용하세요.`,
         `compare does not support ${brandOptions.map(name => `--${name}`).join(", ")}. Apply branding when you audit or render each report.`));
+    }
+    if (input === "init" && brandOptions.length) {
+      // A config file stores no branding; say so instead of printing the whole usage.
+      throw new Error(t(`init은 ${brandOptions.map(name => `--${name}`).join(", ")}을 지원하지 않습니다. 브랜딩은 점검하거나 render할 때 지정하세요.`,
+        `init does not support ${brandOptions.map(name => `--${name}`).join(", ")}. Apply branding when you audit or render a report.`));
     }
     if (input === "render") {
       requireMode(tokens, ["output", "html", ...BRAND_OPTIONS]);

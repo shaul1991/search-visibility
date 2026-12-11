@@ -69,7 +69,9 @@ export function buildBadgeMarkdown(targetUrl, { apiBase = "https://search-visibi
   } catch {
     publicUrl = publicUrl.replace(/[?#][\s\S]*$/, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
   }
-  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encodeURIComponent(publicUrl)}`;
-  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encodeURIComponent(publicUrl)}&lang=${encodeURIComponent(lang)}`;
+  // encodeURIComponent는 ( )를 남긴다. Markdown 링크 주소가 첫 ')'에서 끝나지 않게 %28·%29로 바꾼다.
+  const encoded = encodeURIComponent(publicUrl).replace(/[()]/g, (c) => (c === "(" ? "%28" : "%29"));
+  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encoded}`;
+  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encoded}&lang=${encodeURIComponent(lang)}`;
   return `[![${label}](${badgeUrl})](${reportUrl})`;
 }

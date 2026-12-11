@@ -3,6 +3,8 @@
 // (v1.6.0~v1.10.0의 __name, 이름이 바뀐 모듈 상수 등)를 남기면 grep으로는 다 잡을 수 없으므로,
 // 5개 로케일에서 결과 화면을 그리고 복사·내려받기·스냅샷·CI 게이트 버튼을 눌러 예외가 없는지 확인한다.
 // 사용법: node scripts/check-web-page.mjs <wrangler deploy --dry-run --outdir로 만든 worker.js | 받은·빌드한 index.html>
+// node:vm은 보안 경계가 아니다. 대역 객체를 거쳐 호스트의 process에 닿을 수 있으므로, 배포된 페이지처럼 원격에서 받은
+// HTML은 시크릿이 없는 환경에서 실행한다(release.yml check-worker job, env -i).
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -134,6 +136,11 @@ export async function checkWebPage(html, { report } = {}) {
   return problems;
 }
 
+// GitHub Actions 워크플로 명령의 메시지 이스케이프(%, CR, LF).
+export function workflowCommandData(text) {
+  return String(text).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
+
 export async function loadPage(path) {
   if (/\.html?$/i.test(path)) return readFile(path, "utf8");
   const worker = (await import(pathToFileURL(resolve(path)).href)).default;
@@ -150,7 +157,8 @@ if (isCliEntry(import.meta.url)) {
   }
   const problems = await checkWebPage(await loadPage(path));
   if (problems.length) {
-    for (const problem of [...new Set(problems)].slice(0, 20)) console.error(`::error title=Web page script check failed::${problem}`);
+    // 문제 문구에는 페이지가 던진 오류 메시지가 들어간다. 줄바꿈으로 다른 워크플로 명령을 만들지 못하게 이스케이프한다.
+    for (const problem of [...new Set(problems)].slice(0, 20)) console.error(`::error title=Web page script check failed::${workflowCommandData(problem)}`);
     process.exit(1);
   }
   console.log(`OK: the inline page script rendered a report and ran every button in ${PAGE_LOCALES.length} locales (${path}).`);

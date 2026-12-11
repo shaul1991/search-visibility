@@ -65,6 +65,11 @@ on:
       - "docs/assets/logo.png"
       - ".github/workflows/deploy-web.yml"
       - ".github/scripts/wait-for-npm.sh"
+  # 버전을 올린 커밋을 merge한 뒤 태그를 늦게 밀면 위 push 실행은 npm 대기(최대 약 15분)에서 실패한다.
+  # 그래서 Release 워크플로가 끝나면 main을 다시 배포한다. 이 저장소의 태그 푸시·수동 실행만 받는다.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -72,6 +77,10 @@ permissions:
 
 jobs:
   test:
+    if: >-
+      github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -90,6 +99,10 @@ jobs:
   deploy-gh-pages:
     needs: test
     runs-on: ubuntu-latest
+    # 실행이 겹치면(npm 대기 중 main 푸시, Release 뒤 재배포) 가장 최근 실행만 gh-pages에 올린다.
+    concurrency:
+      group: deploy-gh-pages
+      cancel-in-progress: true
     permissions:
       contents: write
     steps:
