@@ -9,16 +9,16 @@ export const MONITOR_COPY = {
 // The web checklist inlines this function with toString() and the extension runs a copy of
 // this module, so it must stay self-contained: no module-scope identifiers, no imports and no
 // named inner functions (bundlers wrap those with helpers that the page does not define).
-// Release checklist: keep both "1.10.0" literals equal to package.json "version"
+// Release checklist: keep both "1.10.1" literals equal to package.json "version"
 // (tests/v1101-monitor-cli.test.mjs fails until they match). The web checklist publishes this
 // pinned version as soon as the bump reaches main, so push the version bump together with its
 // release tag and confirm `npm view search-visibility@<version>` before the web deploy lands.
-export function buildMonitorWorkflow({ url = "", schedule = "0 0 * * 1", lang = "en", version = "1.10.0" } = {}) {
+export function buildMonitorWorkflow({ url = "", schedule = "0 0 * * 1", lang = "en", version = "1.10.1" } = {}) {
   const ko = lang === "ko";
   const safeLang = ko ? "ko" : "en";
   const cron = String(schedule || "").trim();
   const safeCron = /^[0-9*,\/-]+(?: [0-9*,\/-]+){4}$/.test(cron) && cron.length <= 60 ? cron : "0 0 * * 1";
-  const pinned = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(String(version)) ? String(version) : "1.10.0";
+  const pinned = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(String(version)) ? String(version) : "1.10.1";
   const cli = `npx --yes search-visibility@${pinned}`;
 
   // Only origin + path of an http(s) URL, and only when every character is inert in a

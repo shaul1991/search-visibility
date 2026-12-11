@@ -14,7 +14,7 @@ import { MONITOR_COPY, buildMonitorWorkflow } from "../skills/seo-orchestrator/s
 import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
-const APP_VERSION = "1.10.0";
+const APP_VERSION = "1.10.1";
 // 공식 도메인. Worker가 workers.dev 같은 다른 호스트로 열려도 canonical·og:url·sitemap은 여기를 가리킨다.
 // API(/api/audit, /api/badge.svg)는 Worker에만 있으므로 요청한 호스트를 그대로 쓴다.
 const OFFICIAL_ORIGIN = "https://search-visibility.js.org";
