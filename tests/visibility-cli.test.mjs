@@ -150,7 +150,8 @@ test("language precedence localizes output while preserving measurements and inp
 test("language help and validation work before collecting inputs", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "visibility-language-validation-"));
   t.after(() => rm(cwd, {recursive: true, force: true}));
-  assert.match(run(cwd, "--help").stdout, /사용법/);
+  // Without --lang, --help follows the environment locale (LC_ALL first).
+  assert.match(spawnSync(process.execPath, [cli, "--help"], {cwd, encoding:"utf8", timeout:15000, env:{...process.env, LC_ALL:"ko_KR.UTF-8"}}).stdout, /사용법/);
   assert.match(run(cwd, "--help", "--lang", "en").stdout, /Usage:/);
   assert.equal(run(cwd, "--help", "--lang", "de").status, 2);
   await writeFile(join(cwd, "config.json"), JSON.stringify({locale: null}));

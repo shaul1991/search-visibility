@@ -10,11 +10,11 @@ Search Visibility 是用于审计 AI 搜索可见性（GEO、AEO）和技术 SEO
 
 ## 1 分钟快速开始
 
-需要 Node.js 18 或更高版本。`npx` 运行发布在 npm 上的 CLI。请将示例网址换成要审计的页面。
+需要 Node.js 18 或更高版本。`npx -y` 无需确认安装即可运行发布在 npm 上的 CLI。请将示例网址换成要审计的页面。CLI 输出英文（`--lang en`）或韩文；未指定 `--lang` 时，报告为韩文（或配置文件中的 `locale`）。
 
 ```sh
 # 审计单个 URL（自动发现同源 sitemap）
-npx search-visibility https://example.org/ --lang en
+npx -y search-visibility https://example.com --lang en
 ```
 
 要在 Claude Code 中使用相同的审计工具，请注册本地 MCP 服务器。
@@ -24,6 +24,8 @@ claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 [Codex 和 Cursor 设置](#本地-mcp-服务器)
+
+`npx -y search-visibility --version` 输出已安装的版本。不带 URL 运行 `npx -y search-visibility` 会显示快速开始说明（审计、`mcp`、`--init-monitor`、`--help`、`--version` 示例），并以退出码 2 结束。未指定 `--lang` 时，快速开始和 `--help` 的语言由 `LC_ALL`、`LC_MESSAGES`、`LANG` 中第一个已设置的值决定：以 `ko` 开头时显示韩文，否则显示英文。
 
 ```sh
 # 站内链接 BFS 爬取（检测死链、重定向链与孤立页面）
@@ -43,13 +45,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
 | `llms.txt` 检测 | 检查两个可选文件，即 Markdown 索引 `/llms.txt` 和完整文档合集 `/llms-full.txt`（含 `s`）。直接返回 HTTP 404 或 410 时标记为 INFO，HTTP 200 返回 HTML 时标记为 FAIL，HTTP 403 表示文件是否存在尚未确认。Google 搜索及其 AI 功能均不使用这些文件。 [索引提案](https://llmstxt.org/) · [文档合集约定](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn#mythbusting) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
-| CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则 |
+| CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则（PR 门禁用 `--init-ci`；基于 GitHub Actions 的每周审计、历史记录、趋势看板、可选告警和可选 BYOK 探测用 `--init-monitor`，参见[每周监控](#每周监控---init-monitor)） |
 | 搜索与 AI 爬虫 robots.txt 检查 | 涵盖主流及区域搜索引擎（`Googlebot`、`Bingbot`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`Yeti`）与 AI 爬虫（`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Kimi-SearchBot`、`GPTBot`）规则，及 `baidu-site-verification`、`yandex-verification` 等站长验证标签 |
 | 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、Hatena (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
 | AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
-| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、一键导出白标 HTML/PDF 与快照对比、实时爬虫视图（原始 SSR vs DOM）对比、AI 引用采集器与零 API 提问播放列表、一键复制定期监控 YAML 与实时 SVG 徽章、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词（加载 [`extension/`](extension/) 目录） |
+| 白标 HTML 报告（CLI） | 在审计、`render` 或已保存报告的 `--output` 中使用 `--brand-name`、`--brand-logo`、`--accent-color`，再通过浏览器打印保存为 A4 PDF。[详情](#白标报告) |
+| Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、Markdown 复制与适合 A4 打印的 HTML 导出（不含白标）、快照对比、实时爬虫视图（原始 SSR vs DOM）对比、AI 引用采集器（仅在检测到 AI 回答时采集，无需 API 即可导出 `observations.config.json`）与提问播放列表（Perplexity、ChatGPT、Google、Naver）、一键复制定期监控 YAML（`--init-monitor`）与实时 SVG 徽章、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词。[通过 GitHub Release ZIP 安装](#安装-chrome-扩展) |
 | 浏览器与 MCP 报告导入 | 在浏览器或通过 MCP 的 `build_report` 用实测数据生成报告。在[网页导入页面](https://search-visibility.js.org/import/)或扩展中打开一份已保存的报告或最多对比十份。文件在浏览器内处理 |
 
 ```sh
@@ -58,6 +61,21 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## 安装 Chrome 扩展
+
+请从 GitHub Release 的 ZIP 安装最新版扩展。
+
+1. 下载 [`search-visibility-chrome-extension.zip`](https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip)，解压到一个新文件夹。`manifest.json` 位于该文件夹顶层。
+2. 打开 `chrome://extensions`，开启**开发者模式**。
+3. 点击**加载已解压的扩展程序**（Load unpacked），选择解压后的文件夹。
+
+通过 ZIP 安装的扩展不会自动更新。GitHub 上有新版本时，弹窗会显示更新链接。请下载新的 ZIP 替换文件夹内容，然后在扩展卡片上点击重新加载按钮。Chrome 应用商店中的版本需经过商店审核后才会更新，因此可能晚于最新版本。
+
+- **提问播放列表。** 在弹窗中最多保存 30 个问题，并在新标签页中用 Perplexity、ChatGPT、Google 或 Naver 打开。Google 链接是普通搜索，不一定会出现 AI 概览。
+- **AI 引用采集器。** 识别 ChatGPT Search、Perplexity、Gemini、Claude、Microsoft Copilot、Google AI Mode、Google AI Overviews 和 Naver AI Briefing。只有在页面上检测到 AI 回答区域时才能采集；未检测到时会提示未找到 AI 回答，并且不显示采集按钮。引用 URL 只收集回答区域内的链接，排除平台自身的应用、登录、政策和广告链接，每次采集最多保存 40 个。在没有回答的对话式 AI 页面上，只采集你选中的回答文字及其中的链接。
+- **导出。** 导出按钮会下载 `observations.config.json`，其中包含你在弹窗中填写的品牌名称和自有域名（仅保存在此浏览器中）。可以在[导入页面](https://search-visibility.js.org/import/)打开（品牌为空时会要求填写），或运行 `npx -y search-visibility observations.config.json --lang en` 进行分析。CLI 要求文件中包含品牌。
+- **实时 SVG 徽章。** 从网页检查清单或扩展复制的徽章 Markdown 使用 Worker API `https://search-visibility-web.shaul1991.workers.dev/api/badge.svg?url=<编码后的 URL>`，并去除 URL 中的凭据、查询参数和 `#` 片段。`search-visibility.js.org` 是静态网站，没有 `/api/` 路径。审计 API（`/api/audit?url=`）同样位于 Worker 上。
 
 ## 按规则运行 CI 门禁
 
@@ -74,7 +92,7 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 在配置中添加 `"failOn": ["noindex", "blocked-ai-bots"]` 即可在 CLI 和 MCP 的 `build_report` 中复用同一策略，也可通过 `--fail-on` 指定本次运行的策略。
 
-可在网页清单或 Chrome 扩展的 CI 门禁面板中选择相同的规则。网页审计 API（`/api/audit`）接受查询参数 `failOn=noindex,blocked-ai-bots`。MCP 的 `audit_url` 和 `audit_site` 接受可选的 `failOn` 数组。用 `audit_url` 检查应被索引页面的 `noindex` 时，还需指定 `expectIndexable: true`。
+可在网页清单或 Chrome 扩展的 CI 门禁面板中选择相同的规则。网页审计 API（`https://search-visibility-web.shaul1991.workers.dev/api/audit`）接受查询参数 `failOn=noindex,blocked-ai-bots`。MCP 的 `audit_url` 和 `audit_site` 接受可选的 `failOn` 数组。用 `audit_url` 检查应被索引页面的 `noindex` 时，还需指定 `expectIndexable: true`。
 
 浏览器导入页面无法获取配置中指定的目标页面，请使用 CLI 或 MCP 在这些页面上验证策略。robots.txt 无法读取、HTML 被截断或响应头不可观测时，选中的检查可能无法验证。扩展可确认当前标签页 DOM 中的屏蔽指令。确认响应头没有排除指令需要审计 HTTP 响应。 [各渠道的覆盖范围和限制](docs/channel-parity.md)
 
@@ -85,6 +103,25 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 `--ci --fail-on warning --ci-format github-annotations` 同时检查严重级别和分数。部署策略默认阈值为 80，遇到错误即失败。也可选择 `text` 或 `json` 输出。`--init-ci` 创建 `.github/workflows/search-visibility.yml`，保留已有文件。在仓库变量 `SEARCH_VISIBILITY_URL` 中设置要审核的 URL。
 
 使用 `--crawl` 时，CI 规则和评分按最终 URL 统计，每个成功检查的 HTML 页面只计入一次。再次检查本地目录时，CLI 会跳过先前生成的 HTML 报告。
+
+## 每周监控 (`--init-monitor`)
+
+在仓库根目录运行，即可创建每周审计一次的 GitHub Actions 工作流。不会覆盖已有文件。
+
+```sh
+npx -y search-visibility --init-monitor --url https://example.com --lang en
+```
+
+该命令创建 `.github/workflows/search-visibility-monitor.yml`，stdout 只输出该路径。后续步骤输出到 stderr；如果当前文件夹没有 `.git`，还会给出警告，因为 GitHub 只运行仓库根目录中的工作流。网页检查清单和 Chrome 扩展的“复制监控 YAML”也会以所审计的 URL 生成相同的工作流。
+
+- **审计 URL。** `--url` 写入默认 URL `SEARCH_VISIBILITY_DEFAULT_URL`，只保留源和路径，去除凭据、查询参数和 `#` 片段。若设置了仓库变量 `SEARCH_VISIBILITY_URL`（Settings → Secrets and variables → Actions → Variables），则以该变量为准。两者都没有时，审计步骤会提示该设置位置并以退出码 2 失败。
+- **可选 Secrets。** `SLACK_WEBHOOK_URL` 和 `DISCORD_WEBHOOK_URL` 用于审计步骤发送告警。`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`PERPLEXITY_API_KEY` 只传给 AI 探测步骤，该步骤仅在仓库根目录存在 `prompts.json`（`--probe` 格式）时运行。探测失败不会中止整个运行。调用服务商 API 可能产生费用。
+- **权限。** `audit` 作业为只读（`contents: read`，checkout 不保留凭据），负责审计、可选探测和看板，并将 `reports/` 作为保留 1 天的 artifact 交给 `commit` 作业。只有提交报告的 `commit` 作业拥有 `contents: write`。如果推送因 403 失败，请在 Settings → Actions → General → Workflow permissions 中允许 Read and write permissions，并检查分支保护规则。
+- **固定版本。** 所有 `npx` 调用都固定为生成该文件的版本，例如 `search-visibility@1.10.1`。升级时请替换文件中所有 `@<版本>`。
+- **运行时间。** 每周一 00:00 UTC（`cron: "0 0 * * 1"`）使用 `--crawl` 审计。如需立即运行，请使用 Actions → Search Visibility Monitor → Run workflow，或运行 `gh workflow run search-visibility-monitor.yml`。
+- **查看结果。** 每次运行都会提交 `reports/history/<日期>/` 和看板 `reports/dashboard/index.html`。第 1 次运行复制当次报告，第 2 次为两次运行的前后对比，从第 3 次起显示最近最多 10 次的趋势报告。看板是提交到仓库的静态 HTML，可在本地打开，或通过 GitHub Pages 发布后查看。
+- **报告语言。** 仅支持 `--lang en` 和 `--lang ko`。未指定 `--lang` 时，由 `LC_ALL`、`LC_MESSAGES`、`LANG` 中第一个已设置的值决定：以 `ko` 开头为韩文，否则为英文。从网页或扩展的日文、西班牙文、中文界面复制的工作流会生成英文报告。
+- **费用。** 在公开仓库中使用标准 GitHub 托管运行器时，GitHub Actions 免费。私有仓库会计入你所用套餐的包含用量。[GitHub Actions 计费](https://docs.github.com/en/billing/concepts/product-billing/github-actions)（英文）
 
 ## 导出报告与采集更多数据
 
@@ -116,6 +153,24 @@ npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-ru
 npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
 npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
 ```
+
+## 白标报告
+
+CLI 可以为审计结果、`render` 以及用 `--output` 重新导出的已保存报告的 HTML 加上品牌。
+
+```sh
+npx -y search-visibility https://example.com --lang en \
+  --brand-name "Acme Agency" --brand-logo https://acme.example/logo.png --accent-color "#2563eb"
+npx -y search-visibility render before/report.json --output client.html --brand-name "Acme Agency" --lang en
+```
+
+- `--brand-name <名称>` 在顶部显示品牌名称。标题和主标题改用中性标签“SEO & AI Visibility Report”代替产品名，页脚保留一行小字“Powered by Search Visibility (MIT)”。
+- `--brand-logo <https URL>` 添加徽标。报告的 CSP 只允许加载该徽标所在源的图片，打开报告时会向徽标服务器请求图片。
+- `--accent-color <#hex>` 设置页眉颜色。页眉文字会在白色和黑色之间自动选择，使屏幕上的对比度不低于 4.5:1。
+- 无效值（非 `https://`、包含凭据或主机不是域名或 IPv4 地址（如 IPv6）的徽标、非 hex 颜色、空名称）会显示警告并被忽略。`report.json` 只保存经过校验的品牌设置。对已带品牌的报告执行 `render` 或重新导出时，只更改指定的选项，已保存的名称、徽标和颜色保持不变。
+- 如需 A4 PDF，请在浏览器中打开 HTML，选择“打印 → 另存为 PDF”。打印时页眉为白色背景、深色文字和强调色上边框。
+- `compare` 和 `--compare` 不支持品牌设置。带品牌选项时会以退出码 2 结束，且不生成文件。请在审计或 `render` 每份报告时应用品牌。
+- 网页检查清单和 Chrome 扩展的 HTML 导出没有品牌选项。它们的导入页面会显示 CLI `report.json` 中保存的品牌，预览中的外部徽标只有在你选择加载后才会显示。
 
 ## MCP 生态集成方案
 

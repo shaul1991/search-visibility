@@ -8,7 +8,7 @@ import { ROADMAP_COPY, downloadJson, renderDrafts } from "./roadmap-copy.mjs";
 import { renderSocialPreview } from "./social-preview.mjs";
 import { buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, EXPORT_COPY, normalizeSnapshotKey, renderSnapshotDiff } from "./popup-export.mjs";
 import { BOT_VIEW_COPY, compareBotView, renderBotViewGap } from "./bot-view-gap.mjs";
-import { buildClippedObservationsExport, buildObservationRecord, CLIPPER_COPY, detectAiEngine, renderCitationClipper, renderPromptPlaylist } from "./citation-clipper.mjs";
+import { addPlaylistPrompt, buildClippedObservationsExport, buildObservationRecord, CLIP_EXPORT_FILENAME, CLIPPER_COPY, collectAiClip, detectAiEngine, detectAiPlatform, forgetPlaylistLaunch, pickClipQuery, PLAYLIST_MAX, readPlaylistLaunches, rememberPlaylistLaunch, renderCitationClipper, renderPromptPlaylist } from "./citation-clipper.mjs";
 import { BADGE_COPY, buildBadgeMarkdown } from "./badge-svg.mjs";
 import { buildMonitorWorkflow, MONITOR_COPY } from "./monitor-template.mjs";
 
@@ -23,9 +23,12 @@ const PINNED_HOSTS_KEY = "sv_pinned_hosts";
 const HOST_BADGES_KEY = "sv_host_badges";
 const AI_CLIPS_KEY = "sv_ai_clips_v1";
 const PLAYLIST_KEY = "sv_prompt_playlist_v1";
+// 플레이리스트 링크로 마지막에 연 질문. 제출 뒤 주소에서 질문이 사라지는 엔진의 클립 질문 기본값으로 쓴다.
+const PLAYLIST_LAUNCH_KEY = "sv_prompt_playlist_launch_v1";
+// 클리퍼 내보내기에 넣을 브랜드·소유 도메인.
+const CLIP_BRAND_KEY = "sv_clip_brand_v1";
 const MAX_SNAPSHOTS = 50;
 const MAX_AI_CLIPS = 100;
-const MAX_PLAYLIST = 30;
 
 const UPDATE_LABELS = {
   en: "Update",
@@ -56,6 +59,7 @@ const UI = {
     switchToSelected: "Audit selected URL",
     copyPrompt: "Copy AI Fix Prompt",
     copied: "Copied!",
+    copyFailed: "Copy failed — try again",
     openWeb: "Open Web Report ↗",
     botsTitle: "Crawlers (robots.txt) — Toggle for AI Prompt",
     reset: "Reset",
@@ -90,6 +94,7 @@ const UI = {
     switchToSelected: "선택한 URL 점검하기",
     copyPrompt: "🤖 AI 수정 프롬프트 복사",
     copied: "복사됨!",
+    copyFailed: "복사 실패 — 다시 시도",
     openWeb: "웹 보고서 열기 ↗",
     botsTitle: "크롤러 (robots.txt) — 토글로 AI 프롬프트 수정",
     reset: "원래대로",
@@ -124,6 +129,7 @@ const UI = {
     switchToSelected: "選択URLを診断",
     copyPrompt: "🤖 AI修正プロンプトをコピー",
     copied: "コピー完了!",
+    copyFailed: "コピー失敗 — 再試行",
     openWeb: "Webレポートを開く ↗",
     botsTitle: "クローラー (robots.txt) — トグルでAIプロンプト更新",
     reset: "リセット",
@@ -158,6 +164,7 @@ const UI = {
     switchToSelected: "Auditar URL seleccionada",
     copyPrompt: "🤖 Copiar Prompt IA",
     copied: "¡Copiado!",
+    copyFailed: "Error al copiar — reintenta",
     openWeb: "Abrir en la web ↗",
     botsTitle: "Rastreadores (robots.txt) — Activar/desactivar",
     reset: "Restablecer",
@@ -192,6 +199,7 @@ const UI = {
     switchToSelected: "检测选中的 URL",
     copyPrompt: "🤖 复制 AI 修复提示词",
     copied: "已复制!",
+    copyFailed: "复制失败，请重试",
     openWeb: "在网页打开 ↗",
     botsTitle: "爬虫权限 (robots.txt) — 开关同步至提示词",
     reset: "重置",
@@ -300,9 +308,6 @@ async function collectInPage(draftsOnly = false) {
   const selectedText = window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "";
   const bodyEl = document.querySelector("main, article, [role=main]") ?? document.body;
   const visibleBodyText = bodyEl?.innerText?.trim() || "";
-  let queryParam = "";
-  try { queryParam = new URL(location.href).searchParams.get("q") || ""; } catch {}
-  const citedHrefs = [...document.querySelectorAll('a[href^="http"]')].map((a) => a.getAttribute("href")).filter(Boolean).slice(0, 80);
 
   return {
     url: location.href,
@@ -323,11 +328,6 @@ async function collectInPage(draftsOnly = false) {
     jsonLd,
     domHints,
     visibleBodyChars: visibleBodyText.replace(/\s+/gu, " ").length,
-    aiClip: {
-      query: queryParam || h1s[0]?.textContent?.trim() || title,
-      answer: selectedText || visibleBodyText.slice(0, 8000),
-      sources: citedHrefs,
-    },
     robots,
     llmsTxt,
     llmsFullTxt,
@@ -348,6 +348,8 @@ let savedSnapshots = {};
 let pinnedHosts = [];
 let aiClips = [];
 let promptPlaylist = [];
+let playlistLaunches = [];
+let clipBrand = { brand: "", domains: "" };
 let botViewGap = null;
 const draftTargets = ["llms.txt", "llms-full.txt", "json-ld"];
 
@@ -375,11 +377,30 @@ async function storageSet(values) {
 }
 
 async function loadLocalState() {
-  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY, AI_CLIPS_KEY, PLAYLIST_KEY]);
+  const data = await storageGet([SNAPSHOTS_KEY, PINNED_HOSTS_KEY, AI_CLIPS_KEY, PLAYLIST_KEY, PLAYLIST_LAUNCH_KEY, CLIP_BRAND_KEY]);
   savedSnapshots = data[SNAPSHOTS_KEY] && typeof data[SNAPSHOTS_KEY] === "object" ? data[SNAPSHOTS_KEY] : {};
   pinnedHosts = Array.isArray(data[PINNED_HOSTS_KEY]) ? data[PINNED_HOSTS_KEY] : [];
   aiClips = Array.isArray(data[AI_CLIPS_KEY]) ? data[AI_CLIPS_KEY] : [];
-  promptPlaylist = Array.isArray(data[PLAYLIST_KEY]) ? data[PLAYLIST_KEY] : [];
+  promptPlaylist = Array.isArray(data[PLAYLIST_KEY]) ? data[PLAYLIST_KEY].filter((item) => typeof item === "string") : [];
+  playlistLaunches = readPlaylistLaunches(data[PLAYLIST_LAUNCH_KEY]);
+  const savedBrand = data[CLIP_BRAND_KEY];
+  clipBrand = {
+    brand: typeof savedBrand?.brand === "string" ? savedBrand.brand : "",
+    domains: typeof savedBrand?.domains === "string" ? savedBrand.domains : "",
+  };
+}
+
+// 클립보드 쓰기가 실패하면 '복사됨' 대신 실패 문구를 보여 준다.
+async function copyWithFeedback(button, text, copiedLabel, idleLabel) {
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {}
+  if (!button) return copied;
+  button.textContent = copied ? copiedLabel : (UI[lang] || UI.en).copyFailed;
+  setTimeout(() => { button.textContent = idleLabel; }, copied ? 1400 : 2400);
+  return copied;
 }
 
 async function updateTabBadgeForReport(report) {
@@ -507,10 +528,16 @@ function render() {
   const badgeCopy = BADGE_COPY[lang] || BADGE_COPY.en;
   const monitorCopy = MONITOR_COPY[lang] || MONITOR_COPY.en;
   const clipCopy = CLIPPER_COPY[lang] || CLIPPER_COPY.en;
-  const aiEngine = mode === "tab" ? detectAiEngine(report.url) : null;
-  const clipCandidate = aiEngine && rawSnapshot?.aiClip
-    ? buildObservationRecord({ url: report.url, engine: aiEngine, ...rawSnapshot.aiClip, locale: lang })
-    : null;
+  // 검색 결과 페이지(Google·네이버)는 답변 영역을 찾았을 때만 AI 엔진으로 표시하고 클립을 허용한다.
+  const aiPlatform = mode === "tab" ? detectAiPlatform(report.url) : null;
+  const aiClip = aiPlatform && rawSnapshot?.aiClip && typeof rawSnapshot.aiClip === "object" ? rawSnapshot.aiClip : null;
+  const aiEngine = aiPlatform ? detectAiEngine(report.url, { answerDetected: aiClip?.answerDetected === true }) : null;
+  const clipRecord = (query) => buildObservationRecord({
+    url: report.url, engine: aiEngine, query, answer: aiClip.answer, sources: aiClip.sources, locale: lang,
+  });
+  // 질문 칸: 주소의 질문, 이 페이지에 보이는 플레이리스트 질문, 마지막 사용자 메시지, 페이지 제목 순서.
+  const pickedQuery = aiEngine && aiClip ? pickClipQuery({ clip: aiClip, platform: aiPlatform, launches: playlistLaunches }) : null;
+  const clipCandidate = pickedQuery ? clipRecord(pickedQuery.query) : null;
   const snapKey = normalizeSnapshotKey(report.url);
   const currentSnap = createSnapshotRecord(report);
   const diff = !report.pageAccess && savedSnapshots[snapKey] ? diffSnapshots(savedSnapshots[snapKey], currentSnap) : null;
@@ -566,8 +593,8 @@ function render() {
     </section>
 
     ${mode === "tab" ? renderBotViewGap(botViewGap, lang, esc) : ""}
-    ${renderCitationClipper({ engine: aiEngine, candidate: clipCandidate, savedCount: aiClips.length, lang, esc })}
-    ${renderPromptPlaylist({ prompts: promptPlaylist, lang, esc })}
+    ${renderCitationClipper({ engine: aiEngine, platform: aiPlatform, candidate: clipCandidate, savedCount: aiClips.length, lang, esc, brand: clipBrand.brand, domains: clipBrand.domains, queryFrom: pickedQuery?.from })}
+    ${renderPromptPlaylist({ prompts: promptPlaylist, lang, esc, max: PLAYLIST_MAX })}
     ${renderSnapshotDiff(diff, lang, esc)}
     ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
 
@@ -620,37 +647,43 @@ function render() {
     render();
   });
 
-  document.getElementById("copy-prompt").addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(prompt).catch(() => {});
-    e.target.textContent = t.copied;
-    setTimeout(() => { e.target.textContent = t.copyPrompt; }, 1400);
-  });
+  document.getElementById("copy-prompt").addEventListener("click", (e) =>
+    copyWithFeedback(e.currentTarget || e.target, prompt, t.copied, t.copyPrompt));
 
-  document.getElementById("copy-md-btn")?.addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(buildMarkdownReport(report, lang)).catch(() => {});
-    e.target.textContent = exp.copiedMd;
-    setTimeout(() => { e.target.textContent = exp.copyMd; }, 1400);
-  });
+  document.getElementById("copy-md-btn")?.addEventListener("click", (e) =>
+    copyWithFeedback(e.currentTarget || e.target, buildMarkdownReport(report, lang), exp.copiedMd, exp.copyMd));
 
-  document.getElementById("copy-badge-btn")?.addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(buildBadgeMarkdown(report.url, { apiBase: API_BASE, lang })).catch(() => {});
-    e.target.textContent = badgeCopy.copiedBadge;
-    setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1400);
-  });
+  document.getElementById("copy-badge-btn")?.addEventListener("click", (e) =>
+    copyWithFeedback(e.currentTarget || e.target, buildBadgeMarkdown(report.url, { apiBase: API_BASE, lang }), badgeCopy.copiedBadge, badgeCopy.copyBadge));
 
-  document.getElementById("copy-monitor-btn")?.addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(buildMonitorWorkflow({ url: report.url, lang })).catch(() => {});
-    e.target.textContent = monitorCopy.copiedMonitor;
-    setTimeout(() => { e.target.textContent = monitorCopy.copyMonitor; }, 1400);
-  });
+  document.getElementById("copy-monitor-btn")?.addEventListener("click", (e) =>
+    copyWithFeedback(e.currentTarget || e.target, buildMonitorWorkflow({ url: report.url, lang }), monitorCopy.copiedMonitor, monitorCopy.copyMonitor));
 
-  document.getElementById("playlist-add-btn")?.addEventListener("click", async () => {
+  const addPrompt = async () => {
     const input = document.getElementById("playlist-input");
-    const q = String(input?.value || "").trim().slice(0, 300);
-    if (!q || promptPlaylist.includes(q)) return;
-    promptPlaylist = [...promptPlaylist, q].slice(-MAX_PLAYLIST);
+    const next = addPlaylistPrompt(promptPlaylist, input?.value, PLAYLIST_MAX);
+    if (!next.added) return;
+    promptPlaylist = next.prompts;
     await storageSet({ [PLAYLIST_KEY]: promptPlaylist });
     render();
+    document.getElementById("playlist-input")?.focus?.();
+  };
+  document.getElementById("playlist-add-btn")?.addEventListener("click", addPrompt);
+  document.getElementById("playlist-input")?.addEventListener("keydown", (event) => {
+    // 한글 등 입력기 조합 중의 Enter는 글자를 확정할 뿐이다.
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault?.();
+    addPrompt();
+  });
+
+  document.querySelectorAll("[data-playlist-engine]").forEach((link) => {
+    link.addEventListener("click", () => {
+      const prompt = promptPlaylist[Number(link.getAttribute("data-playlist-index"))];
+      if (typeof prompt !== "string") return;
+      // 엔진별 최근 실행 목록에 더한다. 클립할 때 그 페이지에 실제로 보이는 질문만 골라 쓴다.
+      playlistLaunches = rememberPlaylistLaunch(playlistLaunches, { prompt, engine: link.getAttribute("data-playlist-engine"), at: Date.now() });
+      storageSet({ [PLAYLIST_LAUNCH_KEY]: playlistLaunches });
+    });
   });
 
   document.querySelectorAll("[data-remove-prompt]").forEach((btn) => {
@@ -679,14 +712,36 @@ function render() {
 
   document.getElementById("clip-ai-btn")?.addEventListener("click", async (e) => {
     if (!clipCandidate) return;
-    aiClips = [...aiClips, clipCandidate].slice(-MAX_AI_CLIPS);
-    await storageSet({ [AI_CLIPS_KEY]: aiClips });
-    e.target.textContent = clipCopy.clipped;
+    // 질문 칸에서 고친 질문이 있으면 그 질문으로 저장한다.
+    const edited = String(document.getElementById("clip-query-input")?.value ?? "").trim();
+    const record = edited && edited !== clipCandidate.query ? clipRecord(edited) ?? clipCandidate : clipCandidate;
+    aiClips = [...aiClips, record].slice(-MAX_AI_CLIPS);
+    const writes = { [AI_CLIPS_KEY]: aiClips };
+    // 플레이리스트 질문으로 저장했으면 그 실행 기록을 지워 후속 질문·다른 탭이 같은 질문을 물려받지 않게 한다.
+    if (pickedQuery?.launch && record.query === pickedQuery.launch.prompt) {
+      playlistLaunches = forgetPlaylistLaunch(playlistLaunches, pickedQuery.launch);
+      writes[PLAYLIST_LAUNCH_KEY] = playlistLaunches;
+    }
+    await storageSet(writes);
+    (e.currentTarget || e.target).textContent = clipCopy.clipped;
     setTimeout(() => { render(); }, 400);
   });
 
+  const readClipBrand = () => ({
+    brand: String(document.getElementById("clip-brand-input")?.value ?? clipBrand.brand).trim(),
+    domains: String(document.getElementById("clip-domains-input")?.value ?? clipBrand.domains).trim(),
+  });
+  for (const id of ["clip-brand-input", "clip-domains-input"]) {
+    document.getElementById(id)?.addEventListener("change", () => {
+      clipBrand = readClipBrand();
+      storageSet({ [CLIP_BRAND_KEY]: clipBrand });
+    });
+  }
+
   document.getElementById("export-clips-btn")?.addEventListener("click", () => {
-    downloadJson(buildClippedObservationsExport({ observations: aiClips }), "observations.config.json", document);
+    clipBrand = readClipBrand();
+    storageSet({ [CLIP_BRAND_KEY]: clipBrand });
+    downloadJson(buildClippedObservationsExport({ ...clipBrand, observations: aiClips }), CLIP_EXPORT_FILENAME, document);
   });
 
   document.getElementById("clear-clips-btn")?.addEventListener("click", async () => {
@@ -878,6 +933,16 @@ async function init() {
       func: collectInPage,
     });
     rawSnapshot = result;
+    // AI 답변 페이지면 답변 영역·질문·인용 링크를 따로 모은다. 수집 함수는 페이지 안에서 단독으로 실행된다.
+    const aiPlatform = detectAiPlatform(result.url);
+    if (aiPlatform) {
+      try {
+        const [{ result: clip }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: collectAiClip, args: [aiPlatform] });
+        rawSnapshot.aiClip = clip && typeof clip === "object" ? clip : null;
+      } catch {
+        rawSnapshot.aiClip = null;
+      }
+    }
     const candidate = extractUrlFromSelection(result.selectedText);
     if (candidate && isPublicHttpUrl(candidate) && candidate !== result.url) {
       selectedUrl = candidate;

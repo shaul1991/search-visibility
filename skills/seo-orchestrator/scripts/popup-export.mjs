@@ -28,6 +28,9 @@ export const EXPORT_COPY = {
     blocked: "Blocked",
     unverified: "Unverified",
     generatedAt: "Generated at",
+    copyFailed: "Copy failed — allow clipboard access",
+    brandedReportTitle: "SEO & AI Visibility Audit Report",
+    poweredBy: "Powered by Search Visibility (MIT)",
   },
   ko: {
     copyMd: "Markdown 복사",
@@ -58,6 +61,9 @@ export const EXPORT_COPY = {
     blocked: "차단",
     unverified: "미확인",
     generatedAt: "생성 시각",
+    copyFailed: "복사 실패 — 클립보드 권한을 확인하세요",
+    brandedReportTitle: "검색·AI 가시성 점검 리포트",
+    poweredBy: "Search Visibility(MIT)로 생성",
   },
   ja: {
     copyMd: "Markdownをコピー",
@@ -88,6 +94,9 @@ export const EXPORT_COPY = {
     blocked: "ブロック",
     unverified: "未確認",
     generatedAt: "生成日時",
+    copyFailed: "コピー失敗 — クリップボードの許可を確認",
+    brandedReportTitle: "SEO・AI 可視性診断レポート",
+    poweredBy: "Search Visibility (MIT) で作成",
   },
   es: {
     copyMd: "Copiar Markdown",
@@ -118,6 +127,9 @@ export const EXPORT_COPY = {
     blocked: "Bloqueado",
     unverified: "Sin verificar",
     generatedAt: "Generado",
+    copyFailed: "No se pudo copiar: permite el portapapeles",
+    brandedReportTitle: "Informe de auditoría de visibilidad SEO e IA",
+    poweredBy: "Generado con Search Visibility (MIT)",
   },
   zh: {
     copyMd: "复制 Markdown",
@@ -148,6 +160,9 @@ export const EXPORT_COPY = {
     blocked: "禁止",
     unverified: "未确认",
     generatedAt: "生成时间",
+    copyFailed: "复制失败 — 请允许剪贴板权限",
+    brandedReportTitle: "SEO 与 AI 可见性审计报告",
+    poweredBy: "由 Search Visibility (MIT) 生成",
   },
 };
 
@@ -341,12 +356,66 @@ export function sanitizeBranding({ brandName = "", brandLogo = "", accentColor =
   if (/^https:\/\//i.test(rawLogo)) {
     try {
       const u = new URL(rawLogo);
-      if (u.protocol === "https:" && !u.username && !u.password) cleanLogo = u.href;
+      // 로고 출처를 CSP img-src에 그대로 넣는다. URL 파서는 호스트에 " ; , * ' 를 허용하므로,
+      // CSP host-source 문법(영문 소문자·숫자·하이픈 라벨을 점으로 이은 것, IDN은 punycode)에 맞는 호스트만 받는다.
+      // 브라우저도 이 문법을 벗어난 출처는 무시하므로 버려지는 로고는 원래 표시되지 않는 것뿐이다.
+      const cspHost = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/.test(u.hostname);
+      if (u.protocol === "https:" && !u.username && !u.password && cspHost) cleanLogo = u.href;
     } catch {}
   }
   const rawAccent = String(accentColor || "").trim();
   const cleanAccent = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(rawAccent) ? rawAccent : "#1b3a2d";
   return { brandName: cleanName, brandLogo: cleanLogo, accentColor: cleanAccent };
+}
+
+// 액센트 색 위·흰 종이 위에 쓸 글자색을 WCAG 2 상대 휘도로 고른다(명암비 4.5:1 이상).
+// 웹 화면에 fn.toString()으로 주입되므로 바깥 식별자를 쓰지 않는다.
+export function brandPalette(accentColor = "#1b3a2d") {
+  const fallback = "#1b3a2d";
+  const raw = String(accentColor || "").trim();
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(raw);
+  const hex = short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : raw;
+  const accent = (/^#[0-9a-f]{6}$/i.test(hex) ? hex : fallback).toLowerCase();
+  const luminance = (color) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(color.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a, b) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const onAccent = contrast(accent, "#ffffff") >= contrast(accent, "#000000") ? "#ffffff" : "#000000";
+  const accentOnWhite = contrast(accent, "#ffffff") >= 4.5 ? accent : "#17231e";
+  // 흰 종이 위 액센트 선. 흰색에 가까운 액센트(명암비 1.1 미만)는 선이 보이지 않으므로 옅은 회녹색으로 바꾼다.
+  // 노랑(#ffeb3b, 1.22:1)처럼 밝아도 색이 보이는 액센트는 브랜드 색을 그대로 둔다.
+  const rule = contrast(accent, "#ffffff") >= 1.1 ? accent : "#c7d5cb";
+  return {
+    accent,
+    onAccent,
+    onAccentContrast: Math.round(contrast(accent, onAccent) * 100) / 100,
+    accentOnWhite,
+    accentOnWhiteContrast: Math.round(contrast(accentOnWhite, "#ffffff") * 100) / 100,
+    rule,
+  };
+}
+
+// 클립보드 쓰기가 실패하면 '복사됨' 대신 실패 문구를 보여 준다. 웹 화면에 fn.toString()으로 주입된다.
+export async function copyTextWithFeedback(button, text, labels = {}, clipboard = globalThis.navigator?.clipboard) {
+  let copied = false;
+  try {
+    await clipboard.writeText(String(text ?? ""));
+    copied = true;
+  } catch {
+    copied = false;
+  }
+  if (button) {
+    button.textContent = copied ? labels.copied : labels.failed;
+    if (labels.idle !== undefined) setTimeout(() => { button.textContent = labels.idle; }, copied ? 1600 : 4000);
+  }
+  return copied;
 }
 
 export const PORTFOLIO_COPY = {
@@ -390,7 +459,12 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
   const copy = EXPORT_COPY[lang] || EXPORT_COPY.en;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const brand = sanitizeBranding(branding || report?.branding || {});
-  const heading = brand.brandName ? `${brand.brandName} — ${copy.reportTitle}` : copy.reportTitle;
+  const palette = brandPalette(brand.accentColor);
+  // 화이트라벨이면 제목에서 제품명을 빼고 브랜드를 앞세운다. 제품 표기는 바닥글에 작게 남긴다.
+  const heading = brand.brandName ? `${brand.brandName} — ${copy.brandedReportTitle || copy.reportTitle}` : copy.reportTitle;
+  let logoOrigin = "";
+  try { logoOrigin = brand.brandLogo ? new URL(brand.brandLogo).origin : ""; } catch { logoOrigin = ""; }
+  const csp = `default-src 'none'; style-src 'unsafe-inline';${logoOrigin ? ` img-src ${logoOrigin};` : ""} base-uri 'none'; form-action 'none'`;
   const url = report.finalUrl || report.url || "";
   const scoreText = report.score == null ? "—" : `${report.score} / 100`;
   const order = { FAIL: 0, WARN: 1, PASS: 2, INFO: 3 };
@@ -410,16 +484,18 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="${esc(csp)}" />
   <title>${esc(heading)} — ${esc(url)}</title>
   <style>
     @page{size:A4;margin:14mm}
     body{font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Segoe UI",sans-serif;background:#f6f6f2;color:#17231e;margin:0;padding:24px;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     .wrap{max-width:920px;margin:0 auto}
     .card{background:#fff;border:1px solid #e2e5df;border-radius:12px;padding:18px;margin-bottom:16px;break-inside:avoid}
-    .brand-bar{display:flex;align-items:center;gap:10px;border-top:4px solid ${esc(brand.accentColor)};padding-top:12px}
+    .brand-bar{display:flex;align-items:center;gap:10px;border-top:4px solid ${esc(palette.rule)};padding-top:12px}
     .brand-logo{height:28px;max-width:160px;object-fit:contain}
-    h1{margin:0 0 8px;font-size:22px;color:${esc(brand.accentColor)}}
-    h2{margin:0 0 12px;font-size:16px;color:${esc(brand.accentColor)};break-after:avoid}
+    h1{margin:0 0 8px;font-size:22px;color:${esc(palette.accentOnWhite)}}
+    h2{margin:0 0 12px;font-size:16px;color:${esc(palette.accentOnWhite)};break-after:avoid}
+    .powered{margin:8px 0 0;font-size:11px;color:#56635c;text-align:center}
     .meta{font-size:13px;color:#56635c;word-break:break-all}
     .score{font-size:32px;font-weight:800;margin:8px 0}
     table{width:100%;border-collapse:collapse;font-size:13px}
@@ -427,7 +503,7 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
     th{background:#f6f6f2;font-weight:700}
     .b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
     .b-PASS{background:#e7f5ee;color:#14532d}.b-WARN{background:#fef3c7;color:#92400e}.b-FAIL{background:#fee2e2;color:#991b1b}.b-INFO{background:#e5eef5;color:#1e3a5f}
-    @media print{body{background:#fff;padding:0}.card{border:1px solid #d5dad2;box-shadow:none}}
+    @media print{body{background:#fff;padding:0}.card{background:#fff;border:1px solid #d5dad2;box-shadow:none}.brand-bar{border-top:4px solid ${esc(palette.rule)}}h1,h2{color:${esc(palette.accentOnWhite)}}}
   </style>
 </head>
 <body>
@@ -453,6 +529,7 @@ export function buildStandaloneHtmlReport(report, lang = "en", now = new Date(),
       <table><thead><tr><th>${esc(copy.level)}</th><th>${esc(copy.item)}</th><th>${esc(copy.detail)}</th></tr></thead><tbody>${rows}</tbody></table>
     </section>
     ${botRows ? `<section class="card"><h2>${esc(copy.crawlers)}</h2><table><thead><tr><th>Bot</th><th>${esc(copy.status)}</th></tr></thead><tbody>${botRows}</tbody></table></section>` : ""}
+    ${brand.brandName ? `<p class="powered">${esc(copy.poweredBy || "Powered by Search Visibility (MIT)")}</p>` : ""}
   </div>
 </body>
 </html>`;

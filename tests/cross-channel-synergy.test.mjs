@@ -65,9 +65,12 @@ test("AI citation clipper detects engines, sanitizes sources, and produces valid
   assert.equal(detectAiEngine("https://www.perplexity.ai/search/test"), "Perplexity");
   assert.equal(detectAiEngine("https://gemini.google.com/app"), "Gemini");
   assert.equal(detectAiEngine("https://claude.ai/chat/abc"), "Claude");
-  assert.equal(detectAiEngine("https://www.google.com/search?q=seo"), "Google AI Overviews");
+  // 검색 결과 페이지는 답변 영역을 감지했을 때만 AI 엔진 이름을 붙인다(v1.10.1).
+  assert.equal(detectAiEngine("https://www.google.com/search?q=seo"), null);
+  assert.equal(detectAiEngine("https://www.google.com/search?q=seo", { answerDetected: true }), "Google AI Overviews");
   assert.equal(detectAiEngine("https://www.google.com/about"), null);
-  assert.equal(detectAiEngine("https://search.naver.com/search.naver?query=seo"), "Naver AI Briefing");
+  assert.equal(detectAiEngine("https://search.naver.com/search.naver?query=seo"), null);
+  assert.equal(detectAiEngine("https://search.naver.com/search.naver?query=seo", { answerDetected: true }), "Naver AI Briefing");
   assert.equal(detectAiEngine("https://example.org/blog"), null);
 
   const sources = sanitizeCitedSources([

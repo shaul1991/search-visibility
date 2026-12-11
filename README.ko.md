@@ -10,10 +10,10 @@ Search Visibility는 AI 검색 가시성(GEO·AEO)과 기술 SEO를 점검하는
 
 ## 1분 퀵스타트
 
-Node.js 18 이상이 필요합니다. `npx`는 npm에 게시된 CLI를 실행합니다. 예시 URL을 점검할 페이지로 바꾸세요.
+Node.js 18 이상이 필요합니다. `npx -y`는 설치 확인 없이 npm에 게시된 CLI를 실행합니다. 예시 URL을 점검할 페이지로 바꾸세요. `--lang`을 생략하면 보고서는 한국어(또는 설정 파일의 `locale`)로 작성되며, 영어 보고서는 `--lang en`으로 만듭니다.
 
 ```sh
-npx search-visibility https://example.org/ --lang ko
+npx -y search-visibility https://example.com --lang ko
 ```
 
 Claude Code에서도 같은 점검 도구를 사용하려면 로컬 MCP 서버를 등록하세요.
@@ -23,6 +23,8 @@ claude mcp add search-visibility -- npx -y search-visibility mcp --lang ko
 ```
 
 [Codex·Cursor 설정 방법](#로컬-mcp-서버-사용)
+
+`npx -y search-visibility --version`은 설치된 버전을 출력합니다. URL 없이 `npx -y search-visibility`만 실행하면 점검·`mcp`·`--init-monitor`·`--help`·`--version` 예시를 담은 빠른 시작 안내를 보여 주고 종료 코드 2로 끝납니다. `--lang`이 없으면 빠른 시작과 `--help`는 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어로 나옵니다.
 
 출력 경로의 `index.html`을 열고 우선순위가 높은 FAIL·WARN부터 확인하세요. 같은 설정으로 반복 점검하려면 새 작업 폴더에서 스타터를 만들고 `targets`를 편집합니다.
 
@@ -71,13 +73,14 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 | 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
 | `llms.txt` 감사 | 선택 파일인 마크다운 인덱스 `/llms.txt`와 전체 문서 묶음 `/llms-full.txt`(`s` 포함)를 검사합니다. 직접 반환된 HTTP 404·410은 INFO, HTTP 200의 HTML 응답은 FAIL, HTTP 403은 파일 존재 여부 미확인입니다. Google 검색은 AI 기능을 포함해 이 파일을 사용하지 않습니다. [인덱스 제안](https://llmstxt.org/) · [문서 묶음 관례](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko#mythbusting) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
-| CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인 |
+| CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인(PR 게이트는 `--init-ci`, 주간 GitHub Actions 점검·이력·추이 대시보드·선택 알림·선택 BYOK 프로브는 `--init-monitor`, [주간 모니터링](#주간-모니터링---init-monitor) 참고) |
 | 검색 · AI 크롤러 robots.txt 점검 | 글로벌·지역 검색(`Googlebot`·Yahoo! JAPAN, `Bingbot`, `Yeti`, `Daum`, `Baiduspider`, `360Spider`, `YisouSpider`, `YandexBot`, `Qwantbot`)과 AI 검색(`Kimi-SearchBot` 등)·사용자 요청(`Kimi-User`)·학습용(`GPTBot`, `KimiBot`) 규칙 및 `google`/`naver`/`msvalidate.01`/`baidu`/`yandex` 소유 확인 메타 |
 | SNS · 메신저 공유 미리보기 | 텔레그램(`TelegramBot`), 디스코드(`Discordbot` · `theme-color`), Threads/Meta, X, Slack, LinkedIn, 카카오톡(HTTPS `og:image`), LINE(`Linespider`), Hatena(`HatenaBookmark`), WhatsApp, Bluesky(`Bluesky Cardyb`) 크롤러 및 미리보기 점검 |
 | Google 검색 실적 & AI 유입 | Search Console CSV(클릭·노출·CTR) + GA4/서버 로그 AI 엔진 리퍼러 유입 집계 |
 | AI 답변 관측 & 경쟁사 비교 | 엔진별 브랜드 언급·소유 출처 인용·경쟁사 Share of Voice(SoV)·Citation Gap·Wilson 95% 신뢰구간 |
 | Webhook 알림 & 로컬 MCP 서버 | Discord·Telegram·Slack 알림(`--notify-*`), 전후 비교(`compare`), Claude·Cursor·Codex용 stdio MCP(`mcp`) |
-| Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 소셜 카드 비주얼 미리보기(X·LinkedIn·Slack·Discord·카카오톡) · 화이트라벨 HTML/PDF 내보내기·스냅샷 비교 · 봇 뷰(원본 SSR vs DOM) 실시간 대조 · AI 인용 클리퍼 및 프롬프트 플레이리스트(API 키 0원) · 주간 모니터링 YAML(`--init-monitor`) 및 실시간 SVG 배지 복사 · 로컬/고정 도메인 배지 알림 · 크롤러 On/Off 토글 · 프레임워크별 AI 수정 프롬프트 복사 ([`extension/`](extension/) 폴더 로드) |
+| 화이트라벨 HTML 보고서 (CLI) | 점검·`render`·저장 보고서 `--output`에 `--brand-name`·`--brand-logo`·`--accent-color` 적용, 브라우저 인쇄로 A4 PDF 저장. [자세히](#화이트라벨-보고서) |
+| Chrome 익스텐션 (MV3) | 현재 탭(`localhost` 포함) 또는 **드래그 선택한 URL · 링크 우클릭** 1클릭 점검 · 소셜 카드 비주얼 미리보기(X·LinkedIn·Slack·Discord·카카오톡) · Markdown 복사·A4 인쇄용 HTML 내보내기(화이트라벨 브랜딩 없음)·스냅샷 비교 · 봇 뷰(원본 SSR vs DOM) 실시간 대조 · AI 인용 클리퍼(AI 답변을 감지할 때만 클립, API 키 없이 `observations.config.json` 내보내기) 및 프롬프트 플레이리스트(Perplexity·ChatGPT·Google·Naver) · 주간 모니터링 YAML(`--init-monitor`) 및 실시간 SVG 배지 복사 · 로컬/고정 도메인 배지 알림 · 크롤러 On/Off 토글 · 프레임워크별 AI 수정 프롬프트 복사. [GitHub Release ZIP으로 설치](#chrome-확장-설치) |
 | 브라우저·MCP 보고서 가져오기 | 브라우저 또는 MCP `build_report`에서 실측 보고서 생성. [웹 가져오기 화면](https://search-visibility.js.org/import/)과 확장에서 저장한 보고서 한 개 열기 또는 최대 열 개 비교. 브라우저에서 고른 파일은 기기 안에서 처리 |
 
 ### Discord · Telegram · Slack 알림 전송
@@ -87,6 +90,21 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang ko
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang ko
 ```
+
+## Chrome 확장 설치
+
+최신 확장은 GitHub Release의 ZIP으로 설치합니다.
+
+1. [`search-visibility-chrome-extension.zip`](https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip)을 내려받아 새 폴더에 압축을 풉니다. 폴더 최상위에 `manifest.json`이 있습니다.
+2. `chrome://extensions`를 열고 **개발자 모드**를 켭니다.
+3. **압축해제된 확장 프로그램을 로드합니다**를 누르고 압축을 푼 폴더를 선택합니다.
+
+ZIP으로 설치한 확장은 자동으로 업데이트되지 않습니다. 새 GitHub 릴리스가 있으면 팝업에 업데이트 링크가 나타납니다. 새 ZIP으로 폴더 내용을 바꾼 뒤 확장 카드의 새로고침 버튼을 누르세요. Chrome 웹 스토어 등록본은 스토어 심사를 거쳐 반영되므로 최신 릴리스보다 늦게 갱신될 수 있습니다.
+
+- **프롬프트 플레이리스트.** 팝업에 질문을 최대 30개 저장하고 Perplexity, ChatGPT, Google, Naver에서 새 탭으로 엽니다. Google 링크는 일반 검색이라 AI 개요가 항상 나오지는 않습니다.
+- **AI 인용 클리퍼.** ChatGPT Search, Perplexity, Gemini, Claude, Microsoft Copilot, Google AI Mode, Google AI Overviews, Naver AI Briefing을 인식합니다. 페이지에서 AI 답변 영역을 감지할 때만 클립하며, 감지하지 못하면 'AI 답변 미감지'를 표시하고 클립 버튼을 보여 주지 않습니다. 인용 URL은 답변 영역 안의 링크만 모으고, 플랫폼 자체의 앱·로그인·정책·광고 링크는 빼고 클립당 최대 40개를 저장합니다. 답변이 없는 대화형 AI 화면에서는 직접 선택한 답변 글과 그 안의 링크만 클립합니다.
+- **내보내기.** 내보내기 버튼은 팝업에 입력한 브랜드 이름과 소유 도메인(이 브라우저에만 저장)을 담은 `observations.config.json`을 내려받습니다. [가져오기 화면](https://search-visibility.js.org/import/)에서 열거나(브랜드가 비어 있으면 입력을 요청) `npx -y search-visibility observations.config.json --lang ko`로 분석합니다. CLI는 파일에 브랜드가 있어야 실행됩니다.
+- **실시간 SVG 배지.** 웹 체크리스트와 확장에서 복사한 배지 Markdown은 Worker API `https://search-visibility-web.shaul1991.workers.dev/api/badge.svg?url=<인코딩한 URL>`을 쓰며, URL의 계정 정보·쿼리·`#` 조각은 지웁니다. `search-visibility.js.org`는 정적 사이트라 `/api/` 경로가 없습니다. 점검 API(`/api/audit?url=`)도 Worker 주소에 있습니다.
 
 ## 규칙별 CI 게이트 실행
 
@@ -103,7 +121,7 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 설정 파일에 `"failOn": ["noindex", "blocked-ai-bots"]`를 지정하면 CLI나 MCP `build_report`에서 정책을 재사용할 수 있습니다. 명령줄의 `--fail-on`으로 해당 실행에서 적용할 정책을 선택합니다.
 
-웹 체크리스트와 Chrome 확장의 CI 게이트에서 같은 규칙을 선택할 수 있습니다. 웹 점검 API(`/api/audit`)는 쿼리 매개변수 `failOn=noindex,blocked-ai-bots`를 받습니다. MCP의 `audit_url`·`audit_site`는 선택 인수 `failOn` 배열을 받습니다. `audit_url`에서 색인 대상 페이지의 `noindex`를 확인하려면 `expectIndexable: true`도 지정합니다.
+웹 체크리스트와 Chrome 확장의 CI 게이트에서 같은 규칙을 선택할 수 있습니다. 웹 점검 API(`https://search-visibility-web.shaul1991.workers.dev/api/audit`)는 쿼리 매개변수 `failOn=noindex,blocked-ai-bots`를 받습니다. MCP의 `audit_url`·`audit_site`는 선택 인수 `failOn` 배열을 받습니다. `audit_url`에서 색인 대상 페이지의 `noindex`를 확인하려면 `expectIndexable: true`도 지정합니다.
 
 브라우저 가져오기 화면은 설정의 대상 페이지를 가져올 수 없으므로 대상 페이지의 정책 검증은 CLI나 MCP에서 실행합니다. robots.txt를 읽지 못했거나 HTML이 잘렸거나 응답 헤더를 관측하지 못하면 선택한 검사 결과가 미확인으로 남을 수 있습니다. 확장의 현재 탭에서는 DOM의 차단 지시를 확인할 수 있으며, 헤더 지시의 부재를 확인하려면 HTTP 응답을 점검해야 합니다. [채널별 지원 범위와 제한](docs/channel-parity.md)
 
@@ -114,6 +132,25 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 `--ci --fail-on warning --ci-format github-annotations`는 심각도와 점수 기준을 함께 적용합니다. 배포 정책의 기본값은 80점과 오류 기준입니다. 출력 형식은 `text` 또는 `json`으로도 지정할 수 있습니다. `--init-ci`로 기존 파일을 덮어쓰지 않고 `.github/workflows/search-visibility.yml`을 생성합니다. 감사할 URL은 저장소 변수 `SEARCH_VISIBILITY_URL`에 지정합니다.
 
 `--crawl`을 사용하면 CI 규칙과 점수에 크롤링으로 확인한 HTML 페이지를 최종 URL별로 한 번씩 반영합니다. 로컬 디렉터리를 다시 검사할 때는 CLI가 앞서 생성한 HTML 보고서를 건너뜁니다.
+
+## 주간 모니터링 (`--init-monitor`)
+
+저장소 최상위에서 실행하면 매주 점검하는 GitHub Actions 워크플로를 만듭니다. 이미 있는 파일은 덮어쓰지 않습니다.
+
+```sh
+npx -y search-visibility --init-monitor --url https://example.com --lang ko
+```
+
+명령은 `.github/workflows/search-visibility-monitor.yml`을 만들고 stdout에는 그 경로 한 줄만 출력합니다. 다음 단계 안내는 stderr로 나오며, 현재 폴더에 `.git`이 없으면 경고합니다. GitHub는 저장소 최상위의 워크플로만 실행하기 때문입니다. 웹 체크리스트와 Chrome 확장의 '모니터링 YAML 복사'도 점검한 URL로 같은 워크플로를 만듭니다.
+
+- **점검 URL.** `--url` 값은 기본 URL `SEARCH_VISIBILITY_DEFAULT_URL`로 들어가며 출처와 경로만 남습니다. 계정 정보·쿼리·`#` 조각은 빠집니다. 저장소 변수 `SEARCH_VISIBILITY_URL`(Settings → Secrets and variables → Actions → Variables)이 있으면 그 값이 우선합니다. 둘 다 없으면 점검 단계가 이 설정 위치를 안내하고 종료 코드 2로 실패합니다.
+- **선택 시크릿.** `SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK_URL`은 점검 단계의 알림에 쓰입니다. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`는 AI 프로브 단계에만 전달되며, 이 단계는 저장소 최상위에 `prompts.json`(`--probe` 형식)이 있을 때만 실행됩니다. 프로브가 실패해도 실행은 계속됩니다. 공급자 API 호출에는 비용이 발생할 수 있습니다.
+- **권한.** `audit` job은 읽기 전용입니다(`contents: read`, 자격 증명을 남기지 않는 checkout). 점검·선택 프로브·대시보드를 실행하고 `reports/`를 1일 보관 artifact로 `commit` job에 넘깁니다. `contents: write` 권한은 보고서를 커밋하는 `commit` job에만 있습니다. push가 403으로 실패하면 Settings → Actions → General → Workflow permissions에서 Read and write permissions를 허용하고 브랜치 보호 규칙을 확인하세요.
+- **버전 고정.** 모든 `npx` 호출은 파일을 만든 릴리스로 고정됩니다(예: `search-visibility@1.10.1`). 올리려면 파일 안의 `@<버전>`을 모두 바꿉니다.
+- **일정.** 매주 월요일 00:00 UTC(`cron: "0 0 * * 1"`)에 `--crawl`로 점검합니다. 바로 실행하려면 Actions → Search Visibility Monitor → Run workflow 또는 `gh workflow run search-visibility-monitor.yml`을 사용합니다.
+- **결과 보기.** 실행마다 `reports/history/<날짜>/`와 대시보드 `reports/dashboard/index.html`을 커밋합니다. 첫 실행은 그 회차 보고서를 복사하고, 2회차는 두 실행의 전후 비교, 3회차부터는 최근 최대 10회의 추이 보고서가 됩니다. 저장소에 커밋되는 정적 HTML이므로 로컬에서 열거나 GitHub Pages로 게시해서 봅니다.
+- **보고서 언어.** `--lang en`과 `--lang ko`만 지원합니다. `--lang`이 없으면 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어입니다. 웹·확장의 일본어·스페인어·중국어 화면에서 복사한 워크플로는 영어 보고서를 만듭니다.
+- **비용.** 공개 저장소에서 표준 GitHub 호스팅 러너로 실행하는 GitHub Actions는 무료입니다. 비공개 저장소에서는 요금제에 포함된 사용량에서 차감됩니다. [GitHub Actions 요금 안내](https://docs.github.com/en/billing/concepts/product-billing/github-actions)(영문)
 
 ## 보고서 내보내기와 추가 근거 수집
 
@@ -145,6 +182,24 @@ npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-ru
 npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
 npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
 ```
+
+## 화이트라벨 보고서
+
+CLI는 점검 결과, `render`, `--output`으로 다시 출력하는 저장 보고서의 HTML에 브랜드를 입힐 수 있습니다.
+
+```sh
+npx -y search-visibility https://example.com --lang ko \
+  --brand-name "Acme Agency" --brand-logo https://acme.example/logo.png --accent-color "#2563eb"
+npx -y search-visibility render before/report.json --output client.html --brand-name "Acme Agency" --lang ko
+```
+
+- `--brand-name <이름>`은 상단에 브랜드명을 표시합니다. 제목과 큰 제목에는 제품명 대신 '검색·AI 가시성 보고서'가 쓰이고, 맨 아래에는 작은 'Search Visibility(MIT)로 생성' 문구가 남습니다.
+- `--brand-logo <https URL>`은 로고를 넣습니다. 보고서 CSP는 그 로고 출처의 이미지만 허용하며, 보고서를 열면 로고 서버에 이미지 요청이 갑니다.
+- `--accent-color <#hex>`는 헤더 색을 지정합니다. 헤더 글자는 화면에서 명암비 4.5:1 이상이 되도록 흰색 또는 검은색으로 정해집니다.
+- 잘못된 값(https가 아니거나 계정 정보가 들었거나 호스트가 도메인 이름·IPv4 주소가 아닌(IPv6 등) 로고, hex가 아닌 색, 빈 이름)은 경고를 출력하고 무시합니다. `report.json`에는 정제된 브랜딩만 저장합니다. 브랜딩된 보고서를 `render`하거나 다시 출력하면 지정한 옵션만 바뀌고 저장된 이름·로고·색은 유지됩니다.
+- A4 PDF는 HTML을 브라우저에서 열고 인쇄 → PDF로 저장을 선택해 만듭니다. 인쇄할 때 헤더는 흰 배경, 어두운 글자, 액센트 색 윗선으로 바뀝니다.
+- `compare`와 `--compare`는 브랜딩을 지원하지 않습니다. 브랜딩 옵션을 주면 파일을 만들지 않고 종료 코드 2로 끝납니다. 브랜딩은 각 보고서를 점검하거나 `render`할 때 적용하세요.
+- 웹 체크리스트와 Chrome 확장의 HTML 내보내기에는 브랜딩 옵션이 없습니다. 두 채널의 가져오기 화면은 CLI `report.json`에 저장된 브랜딩을 표시하며, 미리보기의 외부 로고는 사용자가 불러오기를 선택할 때만 표시합니다.
 
 ## MCP 생태계 레시피
 
@@ -331,7 +386,7 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 
 **몇 페이지를 검사하고 언어는 어떻게 바꾸나요?**
 
-기본 최대 25페이지를 한 번에 4개씩 점검합니다. 사이트맵을 설정하면 해당 사이트맵을 쓰며, 생략하면 최종 URL의 같은 출처 `robots.txt`에 선언된 사이트맵을 찾습니다. 한국어가 기본이며 `--lang en|ko`가 설정 파일의 `locale`보다 우선합니다.
+기본 최대 25페이지를 한 번에 4개씩 점검합니다. 사이트맵을 설정하면 해당 사이트맵을 쓰며, 생략하면 최종 URL의 같은 출처 `robots.txt`에 선언된 사이트맵을 찾습니다. 보고서는 한국어가 기본이며 `--lang en|ko`가 설정 파일의 `locale`보다 우선합니다. `--lang`이 없으면 `--help`, `--init-ci`, `--init-monitor`와 입력 없는 실행은 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어로 나옵니다.
 
 **로컬 페이지도 진단할 수 있나요?**
 

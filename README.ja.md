@@ -10,11 +10,11 @@ Search Visibility は、AI検索での可視性（GEO・AEO）と技術SEOを監
 
 ## 1分クイックスタート
 
-Node.js 18以降が必要です。`npx` はnpmで公開されているCLIを実行します。URLを監査対象のページに置き換えてください。
+Node.js 18以降が必要です。`npx -y` はインストールの確認なしで npm に公開されている CLI を実行します。URLを監査対象のページに置き換えてください。CLI の出力は英語（`--lang en`）と韓国語に対応し、`--lang` を省略したレポートは韓国語（または設定ファイルの `locale`）になります。
 
 ```sh
 # 単一URLまたはサイトマップ自動検出で診断
-npx search-visibility https://example.org/ --lang en
+npx -y search-visibility https://example.com --lang en
 ```
 
 Claude Codeで同じ監査ツールを使うには、ローカルMCPサーバーを登録します。
@@ -24,6 +24,8 @@ claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 [Codex・Cursorの設定](#ローカルmcpサーバー設定)
+
+`npx -y search-visibility --version` はインストールされたバージョンを表示します。URL を付けずに `npx -y search-visibility` を実行すると、診断・`mcp`・`--init-monitor`・`--help`・`--version` の例をまとめたクイックスタートを表示し、終了コード 2 で終わります。`--lang` がない場合、クイックスタートと `--help` は `LC_ALL`、`LC_MESSAGES`、`LANG` のうち最初に設定されている値が `ko` で始まれば韓国語、それ以外は英語で表示されます。
 
 ```sh
 # 内部リンクBFSクロール（リンク切れ・リダイレクトチェーン・孤立ページ検出）
@@ -43,13 +45,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
 | `llms.txt` 監査 | 任意の Markdown インデックス `/llms.txt` と、ドキュメントをまとめた任意の `/llms-full.txt`（`s` を含む）を確認します。直接の HTTP 404・410 は INFO、HTTP 200 で HTML を返す場合は FAIL、HTTP 403 ではファイルの有無は未確認です。Google 検索は AI 機能を含め、これらのファイルを使用しません。 [インデックスの提案](https://llmstxt.org/) · [ドキュメントの一括公開](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja#mythbusting) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
-| CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認 |
+| CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認（PR ゲートは `--init-ci`、GitHub Actions の週次診断・履歴・推移ダッシュボード・任意の通知と BYOK プローブは `--init-monitor`。[週次モニタリング](#週次モニタリング---init-monitor)を参照） |
 | 検索・AIクローラーのrobots.txtチェック | `Googlebot`（Yahoo! JAPAN含む）、`Bingbot`、`Yeti`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot` などの規則と `baidu-site-verification`・`yandex-verification` を含む所有確認メタ |
 | SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、はてなブックマーク (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) のクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
 | AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
-| Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・ホワイトラベルPDF/HTML出力とスナップショット差分・ボットビュー（生SSR vs DOM）比較・AI引用クリッパー＆プロンプトプレイリスト（APIキー不要）・監視YAML＆ライブSVGバッジコピー・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト（[`extension/`](extension/)） |
+| ホワイトラベル HTML レポート（CLI） | 診断・`render`・保存レポートの `--output` に `--brand-name`・`--brand-logo`・`--accent-color` を適用し、ブラウザーの印刷で A4 PDF に保存。[詳細](#ホワイトラベルレポート) |
+| Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・Markdownコピーと A4 印刷向け HTML 出力（ホワイトラベルなし）・スナップショット差分・ボットビュー（生SSR vs DOM）比較・AI引用クリッパー（AI回答を検出したときだけクリップし、APIキー不要で `observations.config.json` を出力）＆プロンプトプレイリスト（Perplexity・ChatGPT・Google・Naver）・監視YAML（`--init-monitor`）＆ライブSVGバッジコピー・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト。[GitHub Release の ZIP でインストール](#chrome拡張機能のインストール) |
 | ブラウザ・MCPでのレポート取り込み | ブラウザまたは MCP の `build_report` で実測データからレポートを作成。[Webの取り込み画面](https://search-visibility.js.org/import/)や拡張機能で保存したレポートを1つ開くか、最大10件を比較。ファイルはブラウザ内で処理 |
 
 ```sh
@@ -58,6 +61,21 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## Chrome拡張機能のインストール
+
+最新の拡張機能は GitHub Release の ZIP からインストールします。
+
+1. [`search-visibility-chrome-extension.zip`](https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip) をダウンロードし、新しいフォルダーに展開します。フォルダーの最上位に `manifest.json` があります。
+2. `chrome://extensions` を開き、**デベロッパー モード**をオンにします。
+3. **パッケージ化されていない拡張機能を読み込む**（Load unpacked）をクリックし、展開したフォルダーを選びます。
+
+ZIP でインストールした拡張機能は自動更新されません。新しい GitHub リリースがあるとポップアップに更新リンクが表示されます。新しい ZIP でフォルダーの中身を置き換え、拡張機能カードの再読み込みボタンを押してください。Chrome ウェブストアの掲載版はストアの審査を経て更新されるため、最新リリースより反映が遅れる場合があります。
+
+- **プロンプトプレイリスト。** ポップアップに質問を最大30件保存し、Perplexity・ChatGPT・Google・Naver を新しいタブで開きます。Google のリンクは通常の検索なので、AI による概要が必ず表示されるとは限りません。
+- **AI引用クリッパー。** ChatGPT Search、Perplexity、Gemini、Claude、Microsoft Copilot、Google AI Mode、Google AI Overviews、Naver AI Briefing を認識します。ページで AI 回答の領域を検出したときだけクリップでき、検出できない場合は AI 回答が見つからないと表示してクリップボタンを出しません。引用 URL は回答領域内のリンクだけを集め、プラットフォーム自身のアプリ・ログイン・ポリシー・広告のリンクを除いて、1回のクリップにつき最大40件を保存します。回答のないチャット AI の画面では、選択した回答テキストとその中のリンクだけをクリップします。
+- **書き出し。** 書き出しボタンは、ポップアップで入力したブランド名と自社ドメイン（このブラウザーにのみ保存）を含む `observations.config.json` をダウンロードします。[取り込み画面](https://search-visibility.js.org/import/)で開くか（ブランドが空なら入力を求めます）、`npx -y search-visibility observations.config.json --lang en` で分析します。CLI ではファイルにブランドが必要です。
+- **ライブSVGバッジ。** Web チェックリストと拡張機能でコピーするバッジ Markdown は Worker の API `https://search-visibility-web.shaul1991.workers.dev/api/badge.svg?url=<エンコードした URL>` を使い、URL の認証情報・クエリ・`#` 以降を取り除きます。`search-visibility.js.org` は静的サイトで `/api/` パスはありません。診断 API（`/api/audit?url=`）も Worker 側にあります。
 
 ## ルールを選択して CI ゲートを実行
 
@@ -74,7 +92,7 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 設定ファイルの `"failOn": ["noindex", "blocked-ai-bots"]` で、CLI と MCP の `build_report` に同じポリシーを適用できます。コマンドラインの `--fail-on` で、その実行に適用するポリシーを指定します。
 
-Web チェックリストと Chrome 拡張機能の CI ゲートで同じルールを選択できます。Web 診断 API（`/api/audit`）はクエリパラメーター `failOn=noindex,blocked-ai-bots` を受け取ります。MCP の `audit_url` と `audit_site` は任意の `failOn` 配列を受け取ります。`audit_url` でインデックス登録を意図したページの `noindex` を調べるには `expectIndexable: true` も指定します。
+Web チェックリストと Chrome 拡張機能の CI ゲートで同じルールを選択できます。Web 診断 API（`https://search-visibility-web.shaul1991.workers.dev/api/audit`）はクエリパラメーター `failOn=noindex,blocked-ai-bots` を受け取ります。MCP の `audit_url` と `audit_site` は任意の `failOn` 配列を受け取ります。`audit_url` でインデックス登録を意図したページの `noindex` を調べるには `expectIndexable: true` も指定します。
 
 ブラウザの取り込み画面では設定にある対象ページを取得できないため、そのページのポリシーの検証には CLI または MCP を使います。robots.txt を読み取れない場合、HTML が途中で切れた場合、レスポンスヘッダーを観測できない場合は、選択したチェックが未確認になることがあります。拡張機能の現在のタブでは DOM のブロック指示を確認できます。ヘッダーに指示がないことの確認には HTTP レスポンスの診断が必要です。 [経路ごとの対応範囲と制限](docs/channel-parity.md)
 
@@ -85,6 +103,25 @@ Web チェックリストと Chrome 拡張機能の CI ゲートで同じルー�
 `--ci --fail-on warning --ci-format github-annotations` で重要度とスコアを組み合わせます。デプロイポリシーの既定値は80点とエラーです。出力は `text` または `json` も選べます。`--init-ci` で既存ファイルを保持したまま `.github/workflows/search-visibility.yml` を生成します。 対象 URL はリポジトリ変数 `SEARCH_VISIBILITY_URL` に設定します。
 
 `--crawl` を指定すると、CI ルールとスコアにはクロールで確認した HTML ページが最終 URL ごとに一度ずつ含まれます。ローカルディレクトリの再検査では、CLI が生成した HTML レポートをスキップします。
+
+## 週次モニタリング (`--init-monitor`)
+
+リポジトリの最上位で実行すると、毎週診断する GitHub Actions ワークフローを作成します。既存のファイルは上書きしません。
+
+```sh
+npx -y search-visibility --init-monitor --url https://example.com --lang en
+```
+
+コマンドは `.github/workflows/search-visibility-monitor.yml` を作成し、標準出力にはそのパスだけを出力します。次の手順は標準エラー出力に表示され、現在のフォルダーに `.git` がなければ警告します。GitHub はリポジトリ最上位のワークフローだけを実行するためです。Web チェックリストと Chrome 拡張機能の監視 YAML コピーも、診断した URL で同じワークフローを作ります。
+
+- **診断 URL。** `--url` の値は既定の URL `SEARCH_VISIBILITY_DEFAULT_URL` として、オリジンとパスだけが入ります。認証情報・クエリ・`#` 以降は除外されます。リポジトリ変数 `SEARCH_VISIBILITY_URL`（Settings → Secrets and variables → Actions → Variables）があればそちらが優先されます。どちらもない場合、診断ステップがこの設定場所を案内して終了コード 2 で失敗します。
+- **任意のシークレット。** `SLACK_WEBHOOK_URL` と `DISCORD_WEBHOOK_URL` は診断ステップの通知に使います。`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`PERPLEXITY_API_KEY` は AI プローブのステップにだけ渡されます。このステップはリポジトリ最上位に `prompts.json`（`--probe` の形式）があるときだけ実行され、失敗しても実行全体は止まりません。プロバイダー API の呼び出しには費用がかかる場合があります。
+- **権限。** `audit` ジョブは読み取り専用です（`contents: read`、認証情報を残さない checkout）。診断・任意のプローブ・ダッシュボードを実行し、`reports/` を保持期間1日の artifact として `commit` ジョブに渡します。`contents: write` を持つのは、レポートをコミットする `commit` ジョブだけです。push が 403 で失敗する場合は、Settings → Actions → General → Workflow permissions で Read and write permissions を許可し、ブランチ保護を確認してください。
+- **バージョン固定。** すべての `npx` 呼び出しは、ファイルを生成したリリース（例: `search-visibility@1.10.1`）に固定されます。更新するにはファイル内の `@<バージョン>` をすべて置き換えます。
+- **スケジュール。** 毎週月曜 00:00 UTC（`cron: "0 0 * * 1"`）に `--crawl` で診断します。すぐに実行するには Actions → Search Visibility Monitor → Run workflow、または `gh workflow run search-visibility-monitor.yml` を使います。
+- **結果の見方。** 実行ごとに `reports/history/<日付>/` とダッシュボード `reports/dashboard/index.html` をコミットします。1回目はその回のレポートのコピー、2回目は2回分の前後比較、3回目からは直近最大10回の推移レポートになります。リポジトリにコミットされる静的 HTML なので、ローカルで開くか GitHub Pages で公開して確認します。
+- **レポートの言語。** `--lang en` と `--lang ko` のみ対応です。`--lang` がない場合は、`LC_ALL`、`LC_MESSAGES`、`LANG` のうち最初に設定されている値が `ko` で始まれば韓国語、それ以外は英語です。Web と拡張機能の日本語・スペイン語・中国語の画面からコピーしたワークフローは英語のレポートを作ります。
+- **費用。** 公開リポジトリで標準の GitHub ホストランナーを使う GitHub Actions は無料です。非公開リポジトリでは、プランに含まれる使用量から差し引かれます。[GitHub Actions の課金](https://docs.github.com/en/billing/concepts/product-billing/github-actions)（英語）
 
 ## レポートの書き出しと根拠の収集
 
@@ -116,6 +153,24 @@ npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-ru
 npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
 npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
 ```
+
+## ホワイトラベルレポート
+
+CLI は、診断結果、`render`、`--output` で書き出す保存レポートの HTML にブランドを適用できます。
+
+```sh
+npx -y search-visibility https://example.com --lang en \
+  --brand-name "Acme Agency" --brand-logo https://acme.example/logo.png --accent-color "#2563eb"
+npx -y search-visibility render before/report.json --output client.html --brand-name "Acme Agency" --lang en
+```
+
+- `--brand-name <名前>` は上部にブランド名を表示します。タイトルと見出しには製品名の代わりに「SEO & AI Visibility Report」を使い、末尾に小さな「Powered by Search Visibility (MIT)」が残ります。
+- `--brand-logo <https URL>` はロゴを追加します。レポートの CSP はロゴのオリジンの画像だけを許可し、レポートを開くとロゴのサーバーに画像が要求されます。
+- `--accent-color <#hex>` はヘッダーの色を指定します。ヘッダーの文字色は、画面上で 4.5:1 以上のコントラストになるよう白か黒が選ばれます。
+- 無効な値（https でない、認証情報を含む、またはホストがドメイン名・IPv4 アドレスでない（IPv6 など）ロゴ、hex でない色、空の名前）は警告を表示して無視します。`report.json` には検証済みのブランディングだけを保存します。ブランディング済みのレポートを `render` または再出力すると、指定したオプションだけが変わり、保存済みの名前・ロゴ・色は保持されます。
+- A4 の PDF は、HTML をブラウザーで開き、印刷 → PDF に保存で作成します。印刷時のヘッダーは白い背景、濃い文字、アクセント色の上線になります。
+- `compare` と `--compare` はブランディングに対応していません。ブランディングのオプションを付けるとファイルを作らず、終了コード 2 で終わります。ブランディングは各レポートを診断または `render` するときに適用してください。
+- Web チェックリストと Chrome 拡張機能の HTML 出力にはブランディングのオプションがありません。取り込み画面は CLI の `report.json` に保存されたブランディングを表示し、プレビューの外部ロゴは読み込みを選んだときだけ表示します。
 
 ## MCP の連携レシピ
 

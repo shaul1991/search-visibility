@@ -9,6 +9,7 @@ import { parseSearchPerformance } from "./search-performance.mjs";
 import { compareHistory, compareReports, MAX_HISTORY_REPORTS, renderComparison, renderHistory } from "./visibility-comparison.mjs";
 import { html as escHtml, renderReport, renderSavedReport } from "./visibility-report.mjs";
 import { buildPortfolioSummary, PORTFOLIO_COPY, renderPortfolioTable } from "./popup-export.mjs";
+import { isClipperExport, needsClipBrand, normalizeClipDomains } from "./citation-clipper.mjs";
 
 // CLI와 같은 파일당 상한.
 export const MAX_FILE_BYTES = 16 * 1024 * 1024;
@@ -40,6 +41,8 @@ export const IMPORT_COPY = {
     domainsHelp: "Separate with commas, e.g. example.org, blog.example.org",
     manualHelp: "Search query conditions, brand aliases, owned URL prefixes and competitors need a CLI config file. Without query conditions, comparisons withhold Search Console changes.",
     configHelp: "The config file provides the brand, domains and query conditions. Files are matched to it by name.",
+    clipBrandHelp: "This file came from the AI Citation Clipper without a brand (or with the placeholder “My Brand”). Enter the brand and owned domains to measure before creating the report.",
+    brandHelp: "This config has AI answer observations but no brand. Enter the brand name and owned domains to measure before creating the report.",
     reportLang: "Report language",
     reportLangHelp: "Reports are available in Korean and English.",
     runTitle: "Run",
@@ -56,6 +59,7 @@ export const IMPORT_COPY = {
     failed: "The report could not be created.",
     openFailed: "The report could not be opened.",
     invalidReport: "{name} could not be opened as a v1 Search Visibility report.",
+    invalidCompare: "The selected report.json files could not be compared. Use v1 Search Visibility reports from the CLI, MCP build_report or this screen.",
     pages: "Pages in targets and sitemap are not audited in the browser. Run page audits in the CLI or MCP.",
     isConfig: "Config file for this run.",
     usedAs: "Used by the config as: {types}",
@@ -64,6 +68,8 @@ export const IMPORT_COPY = {
     jsonError: "Not valid JSON: {message}",
     preview: "Report preview",
     previewNote: "The preview runs without scripts and its external links are disabled. Open the downloaded HTML to use its interactive controls.",
+    remoteImages: "This report shows a logo from {host}. The preview does not load it until you choose to, because loading it lets that site see when the report is opened.",
+    showImages: "Load logo",
     download: "Download {file}",
     types: {
       config: "CLI config (JSON)",
@@ -117,6 +123,8 @@ export const IMPORT_COPY = {
     domainsHelp: "쉼표로 구분합니다. 예: example.org, blog.example.org",
     manualHelp: "검색 실적의 조회 조건, 브랜드 별칭, 소유 URL 경로, 경쟁사는 CLI 설정 파일이 필요합니다. 조회 조건이 없으면 비교에서 Search Console 증감을 보류합니다.",
     configHelp: "브랜드·도메인·조회 조건은 설정 파일의 값을 씁니다. 파일은 이름으로 설정과 연결합니다.",
+    clipBrandHelp: "AI 인용 클리퍼에서 브랜드 없이(또는 자리표시자 ‘My Brand’로) 내보낸 파일입니다. 보고서를 만들기 전에 분석할 브랜드 이름과 소유 도메인을 입력하세요.",
+    brandHelp: "이 설정에는 AI 답변 관측 기록은 있지만 브랜드가 없습니다. 보고서를 만들기 전에 분석할 브랜드 이름과 소유 도메인을 입력하세요.",
     reportLang: "보고서 언어",
     reportLangHelp: "보고서는 한국어와 영어로 만듭니다.",
     runTitle: "실행",
@@ -133,6 +141,7 @@ export const IMPORT_COPY = {
     failed: "보고서를 만들지 못했습니다.",
     openFailed: "보고서를 열지 못했습니다.",
     invalidReport: "{name} 파일을 Search Visibility v1 보고서로 열 수 없습니다.",
+    invalidCompare: "선택한 report.json 파일을 비교할 수 없습니다. CLI, MCP의 build_report 또는 이 화면에서 만든 Search Visibility v1 보고서를 사용하세요.",
     pages: "targets·sitemap의 페이지는 브라우저에서 점검하지 않습니다. 페이지 점검은 CLI 또는 MCP에서 실행하세요.",
     isConfig: "이번 실행의 설정 파일입니다.",
     usedAs: "설정에서 사용: {types}",
@@ -141,6 +150,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON 형식 오류: {message}",
     preview: "보고서 미리보기",
     previewNote: "미리보기는 스크립트 없이 표시하며 외부 링크는 열리지 않습니다. 조작 기능은 내려받은 HTML에서 사용하세요.",
+    remoteImages: "이 보고서에는 {host}의 로고가 있습니다. 로고를 불러오면 그 사이트가 보고서를 연 사실을 알 수 있으므로, 미리보기는 직접 선택할 때만 불러옵니다.",
+    showImages: "로고 불러오기",
     download: "{file} 내려받기",
     types: {
       config: "CLI 설정(JSON)",
@@ -194,6 +205,8 @@ export const IMPORT_COPY = {
     domainsHelp: "カンマ区切りで入力します（例: example.org, blog.example.org）",
     manualHelp: "検索実績の取得条件、ブランドの別名、所有 URL プレフィックス、競合の指定には CLI 設定ファイルが必要です。取得条件がない場合、比較では Search Console の増減を保留します。",
     configHelp: "ブランド・ドメイン・取得条件は設定ファイルの値を使います。ファイルは名前で設定と対応付けます。",
+    clipBrandHelp: "このファイルはAI引用クリッパーからブランドなし（またはプレースホルダー「My Brand」）で出力されました。レポートを作成する前に、分析するブランド名と所有ドメインを入力してください。",
+    brandHelp: "この設定にはAI回答の観測記録がありますが、ブランドがありません。レポートを作成する前に、分析するブランド名と所有ドメインを入力してください。",
     reportLang: "レポートの言語",
     reportLangHelp: "レポートは韓国語と英語で作成できます。",
     runTitle: "実行",
@@ -210,6 +223,7 @@ export const IMPORT_COPY = {
     failed: "レポートを作成できませんでした。",
     openFailed: "レポートを開けませんでした。",
     invalidReport: "{name} を Search Visibility v1 レポートとして開けませんでした。",
+    invalidCompare: "選択した report.json を比較できませんでした。CLI、MCP の build_report、またはこの画面で作成した Search Visibility v1 レポートを使ってください。",
     pages: "targets・sitemap のページはブラウザーでは診断しません。ページ診断は CLI または MCP で実行してください。",
     isConfig: "今回の実行で使う設定ファイルです。",
     usedAs: "設定での用途: {types}",
@@ -218,6 +232,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON の形式エラー: {message}",
     preview: "レポートのプレビュー",
     previewNote: "プレビューはスクリプトなしで表示し、外部リンクは開きません。操作機能はダウンロードした HTML で使えます。",
+    remoteImages: "このレポートには {host} のロゴがあります。読み込むとそのサイトにレポートを開いたことが伝わるため、プレビューでは選択したときだけ読み込みます。",
+    showImages: "ロゴを読み込む",
     download: "{file} をダウンロード",
     types: {
       config: "CLI 設定（JSON）",
@@ -271,6 +287,8 @@ export const IMPORT_COPY = {
     domainsHelp: "Sepáralos con comas, p. ej. example.org, blog.example.org",
     manualHelp: "Las condiciones de consulta, los alias de marca, los prefijos de URL propios y los competidores requieren un archivo de configuración de la CLI. Sin condiciones de consulta, la comparación no calcula cambios de Search Console.",
     configHelp: "La marca, los dominios y las condiciones de consulta salen del archivo de configuración. Los archivos se asocian por su nombre.",
+    clipBrandHelp: "Este archivo viene del Capturador de citas IA sin marca (o con el marcador «My Brand»). Introduce la marca y los dominios propios que quieres medir antes de crear el informe.",
+    brandHelp: "Esta configuración tiene observaciones de respuestas de IA pero no tiene marca. Introduce la marca y los dominios propios que quieres medir antes de crear el informe.",
     reportLang: "Idioma del informe",
     reportLangHelp: "Los informes están disponibles en coreano e inglés.",
     runTitle: "Ejecutar",
@@ -287,6 +305,7 @@ export const IMPORT_COPY = {
     failed: "No se pudo crear el informe.",
     openFailed: "No se pudo abrir el informe.",
     invalidReport: "No se pudo abrir {name} como informe de Search Visibility v1.",
+    invalidCompare: "No se pudieron comparar los report.json seleccionados. Usa informes de Search Visibility v1 creados con la CLI, build_report de MCP o esta pantalla.",
     pages: "Las páginas de targets y sitemap no se auditan en el navegador. Audita las páginas con la CLI o MCP.",
     isConfig: "Archivo de configuración de esta ejecución.",
     usedAs: "La configuración lo usa como: {types}",
@@ -295,6 +314,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON no válido: {message}",
     preview: "Vista previa del informe",
     previewNote: "La vista previa se muestra sin scripts y sus enlaces externos están desactivados. Abre el HTML descargado para usar sus controles interactivos.",
+    remoteImages: "Este informe muestra un logotipo de {host}. La vista previa no lo carga hasta que lo elijas, porque al cargarlo ese sitio puede saber cuándo se abre el informe.",
+    showImages: "Cargar logotipo",
     download: "Descargar {file}",
     types: {
       config: "Configuración de la CLI (JSON)",
@@ -348,6 +369,8 @@ export const IMPORT_COPY = {
     domainsHelp: "用逗号分隔，例如 example.org, blog.example.org",
     manualHelp: "搜索效果的查询条件、品牌别名、自有 URL 前缀和竞争对手需要 CLI 配置文件。缺少查询条件时，对比中暂不计算 Search Console 的增减。",
     configHelp: "品牌、域名和查询条件取自配置文件。文件按名称与配置对应。",
+    clipBrandHelp: "此文件由 AI 引用采集器导出，未填写品牌（或为占位名“My Brand”）。生成报告前，请输入要分析的品牌名称和自有域名。",
+    brandHelp: "此配置包含 AI 回答观测记录，但没有品牌。生成报告前，请输入要分析的品牌名称和自有域名。",
     reportLang: "报告语言",
     reportLangHelp: "报告支持韩语和英语。",
     runTitle: "运行",
@@ -364,6 +387,7 @@ export const IMPORT_COPY = {
     failed: "无法生成报告。",
     openFailed: "无法打开报告。",
     invalidReport: "无法将 {name} 作为 Search Visibility v1 报告打开。",
+    invalidCompare: "无法对比所选的 report.json。请使用由 CLI、MCP 的 build_report 或此页面生成的 Search Visibility v1 报告。",
     pages: "浏览器中不会检查 targets 和 sitemap 中的页面。请使用 CLI 或 MCP 检查页面。",
     isConfig: "本次运行使用的配置文件。",
     usedAs: "配置中用作：{types}",
@@ -372,6 +396,8 @@ export const IMPORT_COPY = {
     jsonError: "JSON 格式错误：{message}",
     preview: "报告预览",
     previewNote: "预览不运行脚本，外部链接不可打开。交互功能请在下载的 HTML 中使用。",
+    remoteImages: "此报告包含来自 {host} 的徽标。加载后该网站可得知报告被打开，因此预览仅在你选择时才加载。",
+    showImages: "加载徽标",
     download: "下载 {file}",
     types: {
       config: "CLI 配置（JSON）",
@@ -537,11 +563,16 @@ export function resolveReferences(config, entries) {
 }
 
 /** 설정 파일이 없을 때 고른 종류대로 CLI와 같은 설정 객체를 만든다. 이름이 같은 파일은 번호로 구분한다. */
+// 주소 형식(https://example.org/)이나 대문자로 적어도 호스트 이름으로 맞춘다. 호스트로 읽을 수 없는 값은 그대로 두어
+// 보고서를 만들 때 CLI와 같은 오류 문구로 알린다.
+const splitHosts = (domains) => [...new Set(String(domains ?? "").split(/[\s,;、，]+/).filter(Boolean)
+  .map((token) => normalizeClipDomains([token])[0] ?? token))];
+
 export function buildFileConfig(entries, { brand = "", domains = "" } = {}) {
   const config = {};
   const files = new Map();
   const name = brand.trim();
-  const hosts = domains.split(/[\s,;、，]+/).filter(Boolean);
+  const hosts = splitHosts(domains);
   if (name) config.brand = name;
   if (hosts.length) config.domains = hosts;
   for (const entry of entries) {
@@ -557,8 +588,8 @@ export function buildFileConfig(entries, { brand = "", domains = "" } = {}) {
 
 const planned = (plan) => ({ ...plan, ready: plan.problems.length === 0 });
 
-function configPlan(entries, configs) {
-  const plan = { mode: "config", config: null, configEntry: null, files: new Map(), uses: new Map(), unaudited: false, problems: [] };
+function configPlan(entries, configs, { brand = "", domains = "" } = {}) {
+  const plan = { mode: "config", config: null, configEntry: null, files: new Map(), uses: new Map(), unaudited: false, needsBrand: false, problems: [] };
   if (configs.length > 1) return planned({ ...plan, problems: [{ code: "multiple-configs", names: configs.map((entry) => entry.name) }] });
   const [configEntry] = configs;
   const failed = (code, message) => planned({ ...plan, configEntry, problems: [{ code, name: configEntry.name, message }] });
@@ -573,7 +604,18 @@ function configPlan(entries, configs) {
   const unaudited = Boolean(config.targets?.length || config.sitemap);
   // 페이지 점검만 적은 설정은 브라우저에서 만들 수 있는 자료가 없다.
   const pagesOnly = unaudited && !configFileReferences(config).length && !config.observations;
-  return planned({ ...plan, ...resolved, config, configEntry, unaudited, problems: pagesOnly ? [...resolved.problems, { code: "pages-only", name: configEntry.name }] : resolved.problems });
+  const problems = pagesOnly ? [...resolved.problems, { code: "pages-only", name: configEntry.name }] : [...resolved.problems];
+  // AI 인용 클리퍼 내보내기는 브랜드가 비어 있거나 v1.10.0의 자리표시자("My Brand")다. 화면에서 받은 브랜드로 채운다.
+  // 클리퍼가 만든 파일이 아니어도 관측 기록이 있는데 브랜드가 없으면 같은 칸으로 받되 안내 문구는 일반 문구를 쓴다.
+  const needsBrand = needsClipBrand(config);
+  const brandHelp = needsBrand ? (isClipperExport(config) ? "clipBrandHelp" : "brandHelp") : "";
+  if (needsBrand) {
+    const name = String(brand ?? "").trim();
+    const hosts = splitHosts(domains);
+    if (name) config = { ...config, brand: name, ...(hosts.length ? { domains: hosts } : {}) };
+    else problems.push({ code: "brand-required" });
+  }
+  return planned({ ...plan, ...resolved, config, configEntry, unaudited, needsBrand, brandHelp, problems });
 }
 
 function savedReportPlan(assigned, problems, swap) {
@@ -605,7 +647,7 @@ export function planImport(entries, { brand = "", domains = "", swap = false } =
 
 function planEntries(entries, { brand, domains, swap }) {
   const configs = entries.filter((entry) => entry.type === "config" && !entry.error);
-  if (configs.length) return configPlan(entries, configs);
+  if (configs.length) return configPlan(entries, configs, { brand, domains });
   const assigned = entries.filter((entry) => entry.type !== "ignore" && !entry.error);
   const problems = entries.filter((entry) => entry.error).map(fileProblem);
   if (assigned.some((entry) => entry.type === "report")) return savedReportPlan(assigned, problems, swap);
@@ -667,28 +709,64 @@ export function runView(plan, { lang, uiLang = lang ?? "en" } = {}) {
   }
 }
 
-/** CLI의 compare와 같은 비교 결과와 HTML을 만든다. */
+// 검증을 통과한 보고서의 요약 행. 표시에 쓰는 값은 글자로 맞춘다.
+function portfolioRows(reports) {
+  try {
+    return buildPortfolioSummary(reports).map((row) => ({
+      label: String(row.label ?? ""), pageCount: Number(row.pageCount) || 0, fail: Number(row.fail) || 0, warn: Number(row.warn) || 0,
+      aiText: String(row.aiText ?? "—"), generatedAt: typeof row.generatedAt === "string" ? row.generatedAt : "",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** CLI의 compare와 같은 비교 결과와 HTML을 만든다. 포트폴리오 요약은 비교 검증을 통과한 보고서로만 만든다. */
 export function runComparison(plan, { lang = "ko", uiLang = lang } = {}) {
   requireReady(plan, lang, "compare");
   return withLocale(lang, () => {
     const reports = plan.reports.map((entry) => parseJson(entry.text, entry.name));
-    const portfolio = buildPortfolioSummary(reports);
-    const portfolioHtml = renderPortfolioTable(portfolio, uiLang, escHtml);
-    if (reports.length > 2) {
-      const history = compareHistory(reports);
-      return { kind: "history", report: history, html: renderHistory(history), portfolio, portfolioHtml };
+    let result;
+    try {
+      if (reports.length > 2) {
+        const history = compareHistory(reports);
+        result = { kind: "history", report: history, html: renderHistory(history) };
+      } else {
+        const [before, after] = reports;
+        const report = compareReports(before, after);
+        result = { kind: "comparison", report, html: renderComparison(report) };
+      }
+    } catch (error) {
+      // 비교할 수 없는 보고서는 화면 언어의 안내로 알린다. 검증 문구(보고서 언어)는 덧붙이고,
+      // 검증이 잡지 못한 형식 오류(TypeError 등)의 원문은 보이지 않는다.
+      const detail = error instanceof TypeError || error instanceof RangeError ? "" : String(error?.message ?? "").trim();
+      const words = IMPORT_COPY[uiLang] ?? IMPORT_COPY.en;
+      throw new Error(detail ? `${words.invalidCompare} (${detail})` : words.invalidCompare);
     }
-    const [before, after] = reports;
-    const report = compareReports(before, after);
-    return { kind: "comparison", report, html: renderComparison(report), portfolio, portfolioHtml };
+    const portfolio = portfolioRows(reports);
+    return { ...result, portfolio, portfolioHtml: renderPortfolioTable(portfolio, uiLang, escHtml) };
   });
 }
 
 // 미리보기는 스크립트 없이 격리한다. 섹션 링크는 미리보기 안에서 이동하게 하고, 외부 링크는 주소를 지워
 // 어떤 클릭으로도 열리거나 요청되지 않게 한다. 내려받는 HTML은 바꾸지 않는다.
 // 보고서의 외부 입력은 이스케이프되므로 아래 형태는 보고서가 만든 링크에만 있다.
-export function previewHtml(html) {
-  return html.replace(/<a href="#/g, '<a href="about:srcdoc#').replace(/<a href="(?=https?:)/g, '<a data-href="');
+// 외부 이미지(화이트라벨 로고)는 열람 사실을 그 사이트에 알리므로 기본으로 불러오지 않는다. 사용자가 고르면 images: true로 다시 그린다.
+export function previewHtml(html, { images = false } = {}) {
+  const out = html.replace(/<a href="#/g, '<a href="about:srcdoc#').replace(/<a href="(?=https?:)/g, '<a data-href="');
+  return images ? out : out.replace(/<img src="(?=https?:)/g, '<img data-src="');
+}
+
+/** 보고서 HTML이 불러오는 외부 이미지의 호스트 이름. */
+export function remoteImageHosts(html) {
+  const hosts = [];
+  for (const [, raw] of String(html ?? "").matchAll(/<img src="(https?:[^"]+)"/g)) {
+    try {
+      const host = new URL(raw.replace(/&amp;/g, "&")).hostname;
+      if (host && !hosts.includes(host)) hosts.push(host);
+    } catch { /* 주소로 읽을 수 없으면 건너뛴다. */ }
+  }
+  return hosts;
 }
 
 const LANGUAGE_NAMES = { en: "English", ko: "한국어", ja: "日本語", es: "Español", zh: "简体中文" };
@@ -752,7 +830,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   const view = doc.defaultView ?? globalThis;
   let lang = UI_LANGS.includes(requested) ? requested
     : detectUiLang(search ?? view.location?.search, languages ?? view.navigator?.languages ?? [view.navigator?.language]);
-  const state = { entries: [], swap: false, reportLang: null, busy: false, reading: 0, done: false, failure: null, revision: 0, urls: [], downloads: [] };
+  const state = { entries: [], swap: false, reportLang: null, busy: false, reading: 0, done: false, failure: null, revision: 0, urls: [], downloads: [], portfolio: null, previewSource: null, images: false };
   const notes = new Map();
 
   // 파일 이름과 해석 오류 같은 외부 값은 textContent와 속성으로만 넣는다.
@@ -796,7 +874,8 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   const domains = make("input", { id: "sv-domains", type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "aria-describedby": "sv-domains-help" });
   const domainsHelp = make("p", { id: "sv-domains-help", class: "help" });
   const manualHelp = make("p", { class: "help" });
-  const manual = make("div", {}, brandLabel, brand, domainsLabel, domains, domainsHelp, manualHelp);
+  const clipBrandHelp = make("p", { class: "notice" });
+  const manual = make("div", {}, clipBrandHelp, brandLabel, brand, domainsLabel, domains, domainsHelp, manualHelp);
   const configHelp = make("p", { class: "help" });
   const reportLabel = make("label", { for: "sv-report-lang" });
   const reportLang = make("select", { id: "sv-report-lang", "aria-describedby": "sv-report-lang-help" },
@@ -826,7 +905,15 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   const downloads = make("div", { class: "actions" });
   const previewNote = make("p", { class: "help" });
   const preview = make("div");
-  const resultCard = make("section", { class: "card", "aria-labelledby": "sv-preview-title" }, previewTitle, downloads, previewNote, preview);
+  // 비교한 보고서가 둘 이상이면 사이트별 요약 표를 보여 준다. 결과가 지워지거나 화면 언어가 바뀌면 다시 그린다.
+  const portfolioHost = make("section", { id: "portfolio-host", class: "card" });
+  portfolioHost.hidden = true;
+  // 외부 로고는 사용자가 고를 때만 미리보기에 불러온다.
+  const imagesNote = make("p", { class: "notice", id: "sv-remote-images" });
+  const imagesButton = make("button", { type: "button", class: "secondary", id: "sv-load-images" });
+  const imagesBox = make("div", {}, imagesNote, imagesButton);
+  imagesBox.hidden = true;
+  const resultCard = make("section", { class: "card", "aria-labelledby": "sv-preview-title" }, previewTitle, downloads, portfolioHost, previewNote, imagesBox, preview);
 
   const copy = () => IMPORT_COPY[lang] ?? IMPORT_COPY.en;
   const currentPlan = () => planImport(state.entries, { brand: brand.value, domains: domains.value, swap: state.swap });
@@ -855,8 +942,12 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     clear.hidden = !selected;
     settingsCard.hidden = !selected;
     runCard.hidden = !selected;
-    manual.hidden = plan.mode !== "files";
-    configHelp.hidden = plan.mode !== "config";
+    // 클리퍼 내보내기처럼 브랜드가 빈 설정은 설정 파일이어도 브랜드·도메인을 입력받는다.
+    manual.hidden = plan.mode !== "files" && !plan.needsBrand;
+    manualHelp.hidden = plan.mode !== "files";
+    clipBrandHelp.hidden = !plan.needsBrand;
+    clipBrandHelp.textContent = copy()[plan.brandHelp || "clipBrandHelp"];
+    configHelp.hidden = plan.mode !== "config" || Boolean(plan.needsBrand);
     reportLang.value = state.reportLang ?? defaultReportLang(plan, lang);
     const ordered = plan.mode === "compare" && plan.reports.length === 2;
     order.hidden = !ordered;
@@ -882,13 +973,41 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     }
   }
 
+  function renderPortfolio() {
+    const rows = state.done && Array.isArray(state.portfolio) && state.portfolio.length >= 2 ? state.portfolio : null;
+    portfolioHost.hidden = !rows;
+    if (!rows) {
+      portfolioHost.replaceChildren();
+      return;
+    }
+    const pc = PORTFOLIO_COPY[lang] || PORTFOLIO_COPY.en;
+    const htr = make("tr", {}, ...[pc.site, pc.pages, pc.fail, pc.warn, pc.ai, pc.checked].map((label) => text(make("th"), label)));
+    const tbody = make("tbody", {}, ...rows.map((row) => make("tr", {},
+      ...[row.label, row.pageCount, row.fail, row.warn, row.aiText, row.generatedAt.slice(0, 10) || "—"].map((value) => text(make("td"), String(value))))));
+    portfolioHost.replaceChildren(text(make("h3"), pc.title), make("table", {}, make("thead", {}, htr), tbody));
+  }
+
+  // 미리보기 문서를 그린다. 외부 로고가 있으면 불러오기 전에 안내와 버튼을 보인다.
+  function renderPreview() {
+    const hosts = state.previewSource === null ? [] : remoteImageHosts(state.previewSource);
+    imagesBox.hidden = !hosts.length || state.images;
+    imagesNote.textContent = hosts.length ? fill(copy().remoteImages, { host: hosts.join(", ") }) : "";
+    imagesButton.textContent = copy().showImages;
+    for (const frame of preview.children) frame.setAttribute("srcdoc", previewHtml(state.previewSource ?? "", { images: state.images }));
+  }
+
   function clearResult() {
     for (const url of state.urls.splice(0)) view.URL.revokeObjectURL(url);
     state.done = false;
     state.failure = null;
     state.downloads = [];
+    state.portfolio = null;
+    state.previewSource = null;
+    state.images = false;
+    imagesBox.hidden = true;
     downloads.replaceChildren();
     preview.replaceChildren();
+    renderPortfolio();
   }
 
   // 입력이 바뀌면 이전 결과는 현재 선택과 다르므로 지운다.
@@ -964,34 +1083,15 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
       return { file, link: text(make("a", { class: "button", href: url, download: file }), fill(copy().download, { file })) };
     });
     downloads.replaceChildren(...state.downloads.map(({ link }) => link));
-    const existingPortfolio = downloads.parentNode?.querySelector?.("#portfolio-host");
-    if (existingPortfolio) existingPortfolio.remove();
-    if (Array.isArray(portfolio) && portfolio.length >= 2 && downloads.parentNode?.insertBefore) {
-      const pc = PORTFOLIO_COPY[lang] || PORTFOLIO_COPY.en;
-      const host = make("section", { id: "portfolio-host", class: "card" });
-      host.append(text(make("h3"), pc.title));
-      const tbl = make("table");
-      const thead = make("thead");
-      const htr = make("tr");
-      for (const h of [pc.site, pc.pages, pc.fail, pc.warn, pc.ai, pc.checked]) htr.append(text(make("th"), h));
-      thead.append(htr);
-      const tbody = make("tbody");
-      for (const row of portfolio) {
-        const tr = make("tr");
-        for (const val of [row.label, row.pageCount, row.fail, row.warn, row.aiText, row.generatedAt ? row.generatedAt.slice(0, 10) : "—"]) {
-          tr.append(text(make("td"), String(val)));
-        }
-        tbody.append(tr);
-      }
-      tbl.append(thead, tbody);
-      host.append(tbl);
-      downloads.parentNode.insertBefore(host, preview);
-    }
     // 빈 sandbox: 스크립트·동일 출처·팝업을 모두 막는다. 문서를 넣기 전에 지정한다.
     const frame = make("iframe", { sandbox: "", title: copy().preview });
-    frame.setAttribute("srcdoc", previewHtml(html));
     preview.replaceChildren(frame);
+    state.previewSource = html;
+    state.images = false;
+    renderPreview();
     state.done = true;
+    state.portfolio = Array.isArray(portfolio) ? portfolio : null;
+    renderPortfolio();
   }
 
   async function execute() {
@@ -1032,8 +1132,11 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
       [settingsTitle, "settingsTitle"], [brandLabel, "brand"], [domainsLabel, "domains"], [domainsHelp, "domainsHelp"], [manualHelp, "manualHelp"], [configHelp, "configHelp"],
       [reportLabel, "reportLang"], [reportHelp, "reportLangHelp"], [runTitle, "runTitle"], [beforeTerm, "before"], [afterTerm, "after"], [swap, "swap"], [pages, "pages"],
       [previewTitle, "preview"], [previewNote, "previewNote"]]) node.textContent = words[key];
+    imagesButton.textContent = words.showImages;
+    if (state.previewSource !== null) imagesNote.textContent = fill(words.remoteImages, { host: remoteImageHosts(state.previewSource).join(", ") });
     for (const { file, link } of state.downloads) link.textContent = fill(words.download, { file });
     for (const frame of preview.children) frame.setAttribute("title", words.preview);
+    renderPortfolio();
   }
 
   input.addEventListener("change", () => {
@@ -1069,6 +1172,11 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     changed();
   });
   run.addEventListener("click", execute);
+  imagesButton.addEventListener("click", () => {
+    if (state.previewSource === null) return;
+    state.images = true;
+    renderPreview();
+  });
   language.addEventListener("change", () => {
     if (!UI_LANGS.includes(language.value)) return;
     // 보고서를 만든 뒤에는 선택 칸이 표시 중인 보고서의 언어를 유지한다.

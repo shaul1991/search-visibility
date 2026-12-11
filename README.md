@@ -10,10 +10,10 @@ Search Visibility is an open-source CLI and MCP server for AI search visibility 
 
 ## Quickstart
 
-Requires Node.js 18 or later. `npx` runs the CLI from npm. Replace the example URL with the page you want to audit.
+Requires Node.js 18 or later. `npx -y` runs the published CLI from npm without an install prompt. Replace the example URL with the page you want to audit. Without `--lang`, reports are in Korean (or the config's `locale`), so add `--lang en` for English.
 
 ```sh
-npx search-visibility https://example.org/ --lang en
+npx -y search-visibility https://example.com --lang en
 ```
 
 To give Claude Code access to the same audit tools, register the local MCP server.
@@ -23,6 +23,8 @@ claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 [Codex and Cursor setup](#use-the-local-mcp-server)
+
+`npx -y search-visibility --version` prints the installed version. Running `npx -y search-visibility` without a URL prints a short quick start (audit, `mcp`, `--init-monitor`, `--help` and `--version` examples) and exits with code 2. Without `--lang`, the quick start and `--help` are in Korean when the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set starts with `ko`, and in English otherwise.
 
 Open `index.html` from the printed output directory and review the highest-priority FAIL and WARN findings. For repeatable runs, create a starter in a fresh working directory and edit `targets`.
 
@@ -71,13 +73,14 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 | Technical audit | HTTP redirects, robots.txt, indexing directives, canonicals, sitemaps, hreflang, sharing tags, and JSON-LD |
 | `llms.txt` diagnostics | Checks the optional Markdown index `/llms.txt` and the optional full-documentation bundle `/llms-full.txt` (with the `s`). A direct HTTP 404 or 410 is INFO, HTTP 200 serving HTML is FAIL, and HTTP 403 leaves file existence unverified. Google Search ignores these files, including in its AI features. [Index proposal](https://llmstxt.org/) · [Bundle convention](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google Search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide#mythbusting) |
 | Internal link crawl (`--crawl`) | Same-origin BFS crawl for broken links (4xx/5xx), redirect chains/loops, and sitemap orphan pages |
-| CI gate (`--fail-on`) | Require selected indexing, canonical, and AI search crawler checks to pass before deployment (`--init-ci` for PR gates, `--init-monitor` for scheduled weekly history, trend dashboard, alerts & optional BYOK probes) |
+| CI gate (`--fail-on`) | Require selected indexing, canonical, and AI search crawler checks to pass before deployment (`--init-ci` for PR gates; `--init-monitor` for a weekly GitHub Actions audit with history, a trend dashboard, optional alerts and optional BYOK probes, see [Weekly monitoring](#weekly-monitoring---init-monitor)) |
 | AI & regional search crawlers | Rules for global/regional search (`Googlebot`, `Bingbot`, `Yeti`, `Daum`, `Baiduspider`, `360Spider`, `YisouSpider`, `YandexBot`, `Qwantbot`), AI search (`OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `Kimi-SearchBot`), user requests (`Kimi-User`), and training (`GPTBot`, `KimiBot`) plus `google`/`naver`/`msvalidate.01`/`baidu`/`yandex` verification tags |
 | Social & messenger previews | Crawler access & card checks for Telegram, Discord (`theme-color`), Threads/Meta, X, Slack, LinkedIn, Kakao (HTTPS `og:image`), LINE (`Linespider`), Hatena (`HatenaBookmark`), WhatsApp, and Bluesky (`Bluesky Cardyb`) |
 | Google Search & AI referrals | Search Console CSV (clicks, impressions, CTR) + GA4/access-log AI referral traffic |
 | AI observations & competitors | Brand mentions, owned citations, competitor Share of Voice (SoV), Citation Gaps, and Wilson 95% intervals |
 | Webhook alerts & local MCP | Zero-dependency Discord/Telegram/Slack webhook alerts (`--notify-*`), before/after `compare`, and stdio MCP server (`mcp`) |
-| Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link in [`extension/`](extension/) with visual social card previews (X, LinkedIn, Slack, Discord, KakaoTalk), white-label Markdown/HTML/PDF export & snapshot diff, live Bot View (SSR vs DOM) comparison, AI Citation Clipper & Prompt Playlist (`observations.json` export without API keys), Monitor YAML (`--init-monitor`) & live SVG badge copy, local/pinned domain badge alerts, crawler On/Off toggles, and framework-aware AI fix prompts |
+| White-label HTML reports (CLI) | `--brand-name`, `--brand-logo` and `--accent-color` on an audit, `render` or a saved report's `--output`. Print to an A4 PDF from the browser. [Details](#white-label-html-reports) |
+| Chrome Extension (MV3) | 1-click audit for the active tab (including `localhost`) or any dragged/selected URL & right-click link with visual social card previews (X, LinkedIn, Slack, Discord, KakaoTalk), Markdown copy, A4 print-ready standalone HTML export (no white-label branding) & snapshot diff, live Bot View (SSR vs DOM) comparison, AI Citation Clipper (clips only a detected AI answer; `observations.config.json` export without API keys) & Prompt Playlist (Perplexity, ChatGPT, Google, Naver), Monitor YAML (`--init-monitor`) & live SVG badge copy, local/pinned domain badge alerts, crawler On/Off toggles, and framework-aware AI fix prompts. [Install from the GitHub Release ZIP](#install-the-chrome-extension) |
 | Import reports in the browser and MCP | Create reports from measured data with `build_report` or in the browser. Open one saved report or compare up to ten on the [web import page](https://search-visibility.js.org/import/) and in the extension. Browser files stay local |
 
 ### Send audit alerts to Discord, Telegram, or Slack
@@ -87,6 +90,21 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## Install the Chrome extension
+
+Install the latest extension from the GitHub Release ZIP.
+
+1. Download [`search-visibility-chrome-extension.zip`](https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip) and unzip it into a new folder. `manifest.json` sits at the top level of that folder.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and select the unzipped folder.
+
+A ZIP install does not update itself. When a newer GitHub release exists, the popup shows an update link. Download the new ZIP, replace the folder contents and click the reload button on the extension card. The Chrome Web Store listing changes only after store review, so it can lag behind the latest release.
+
+- **Prompt Playlist.** Save up to 30 questions in the popup and open each one in Perplexity, ChatGPT, Google or Naver in a new tab. The Google link is a regular search, so an AI Overview is not guaranteed.
+- **AI Citation Clipper.** Recognizes ChatGPT Search, Perplexity, Gemini, Claude, Microsoft Copilot, Google AI Mode, Google AI Overviews and Naver AI Briefing. It clips only when it detects an AI answer area on the page. Otherwise the popup says no AI answer was detected and shows no clip button. Only links inside the answer area count as citations, without the platform's own app, sign-in, policy and ad links, up to 40 per clip. On a chat app screen without an answer, it clips only the answer text you select and the links in it.
+- **Export.** The export button downloads `observations.config.json` with the brand name and owned domains you enter in the popup (saved only in this browser). Open it on the [import page](https://search-visibility.js.org/import/), which asks for a brand when it is empty, or run `npx -y search-visibility observations.config.json --lang en`. The CLI needs a brand in the file.
+- **Live SVG badge.** Badge Markdown copied from the web checklist or the extension uses the Worker API `https://search-visibility-web.shaul1991.workers.dev/api/badge.svg?url=<encoded URL>` and removes credentials, query and fragment from the URL. `search-visibility.js.org` is a static site with no `/api/` path. The audit API (`/api/audit?url=`) is also on the Worker host.
 
 ## Run a rule-based CI gate
 
@@ -103,7 +121,7 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 Set `"failOn": ["noindex", "blocked-ai-bots"]` in the audit config to reuse the policy with the CLI or MCP `build_report`. A command-line `--fail-on` list selects the policy for that run.
 
-Choose the same rules in the web checklist or Chrome extension CI gate panel. The web audit API (`/api/audit`) accepts `failOn=noindex,blocked-ai-bots` as a query parameter. MCP `audit_url` and `audit_site` accept an optional `failOn` array. With `audit_url`, also set `expectIndexable: true` to check `noindex` on a page meant for search.
+Choose the same rules in the web checklist or Chrome extension CI gate panel. The web audit API (`https://search-visibility-web.shaul1991.workers.dev/api/audit`) accepts `failOn=noindex,blocked-ai-bots` as a query parameter. MCP `audit_url` and `audit_site` accept an optional `failOn` array. With `audit_url`, also set `expectIndexable: true` to check `noindex` on a page meant for search.
 
 The browser import page cannot fetch configured target pages, so use the CLI or MCP to verify the policy on those targets. An unreadable robots.txt, truncated HTML, or missing response headers can leave a selected check unverified. The current-tab extension can confirm a blocking DOM directive, while absence of response-header directives requires a response audit. [Channel coverage and limits](docs/channel-parity.md)
 
@@ -114,6 +132,25 @@ Set `--min-score 80` to require at least 80/100 on the three shared CI rules. Mi
 Use `--ci --fail-on warning --ci-format github-annotations` to apply severity and score together. The deployment policy defaults to a score of 80 and failure on errors. Select `text` or `json` for other output. Run `--init-ci` to create `.github/workflows/search-visibility.yml` without replacing an existing file. Set the repository variable `SEARCH_VISIBILITY_URL` to the URL the runner should audit.
 
 With `--crawl`, the CI rules and score include each successfully inspected HTML page once, using its final URL. When auditing a local directory, the CLI skips its own generated HTML reports on subsequent runs.
+
+## Weekly monitoring (`--init-monitor`)
+
+Run this at the root of your repository to create a weekly GitHub Actions audit. An existing file is never replaced.
+
+```sh
+npx -y search-visibility --init-monitor --url https://example.com --lang en
+```
+
+The command writes `.github/workflows/search-visibility-monitor.yml` and prints only that path on stdout. The next steps go to stderr, with a warning when the current folder has no `.git`, because GitHub runs only workflows at the repository root. The web checklist and the Chrome extension copy the same workflow with the audited URL.
+
+- **Audit URL.** `--url` becomes the default URL `SEARCH_VISIBILITY_DEFAULT_URL`, reduced to origin and path. Credentials, query and fragment are dropped. The repository variable `SEARCH_VISIBILITY_URL` (Settings → Secrets and variables → Actions → Variables) takes precedence. With neither, the audit step points to that setting and fails with exit code 2.
+- **Optional secrets.** `SLACK_WEBHOOK_URL` and `DISCORD_WEBHOOK_URL` send alerts from the audit step. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` and `PERPLEXITY_API_KEY` reach only the AI probe step, which runs only when `prompts.json` (the `--probe` format) is at the repository root. A failed probe does not stop the run. Provider API calls can incur charges.
+- **Permissions.** The `audit` job is read-only (`contents: read`, checkout without persisted credentials). It runs the audit, the optional probe and the dashboard, then passes `reports/` to the `commit` job as an artifact kept for one day. Only the `commit` job, which commits the reports, has `contents: write`. If its push fails with 403, allow Settings → Actions → General → Workflow permissions → Read and write permissions and check branch protection.
+- **Pinned version.** Every `npx` call is pinned to the release that generated the file, for example `search-visibility@1.10.1`. To upgrade, replace every `@<version>` in the file.
+- **Schedule.** Every Monday at 00:00 UTC (`cron: "0 0 * * 1"`), the workflow audits the URL with `--crawl`. To run it now, use Actions → Search Visibility Monitor → Run workflow or `gh workflow run search-visibility-monitor.yml`.
+- **Results.** Each run commits `reports/history/<date>/` and the dashboard `reports/dashboard/index.html`. The first run copies its own report, the second run compares the two runs, and from the third run the dashboard shows the trend of up to the last 10 runs. The dashboard is static HTML in your repository, so open it locally or publish it with GitHub Pages.
+- **Report language.** Only `--lang en` and `--lang ko`. Without `--lang`, the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set decides: Korean when it starts with `ko`, English otherwise. Workflows copied from the Japanese, Spanish or Chinese web or extension screens write English reports.
+- **Cost.** GitHub Actions is free on standard GitHub-hosted runners in public repositories. In private repositories, runs count against the usage included in your plan. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
 ## Export reports and collect additional evidence
 
@@ -145,6 +182,24 @@ npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-ru
 npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
 npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
 ```
+
+## White-label HTML reports
+
+The CLI can brand the HTML report of an audit, of `render` and of a saved report exported with `--output`.
+
+```sh
+npx -y search-visibility https://example.com --lang en \
+  --brand-name "Acme Agency" --brand-logo https://acme.example/logo.png --accent-color "#2563eb"
+npx -y search-visibility render before/report.json --output client.html --brand-name "Acme Agency" --lang en
+```
+
+- `--brand-name <name>` shows your brand at the top. The title and main heading use the neutral label "SEO & AI Visibility Report", and a small "Powered by Search Visibility (MIT)" footer remains.
+- `--brand-logo <https URL>` adds a logo. The report's CSP allows images only from the logo's origin, and opening the report requests the logo from that server.
+- `--accent-color <#hex>` sets the header color. The header text switches between white and black to keep at least 4.5:1 contrast on screen.
+- An invalid value (a logo that is not `https://`, contains credentials or has a host other than a domain name or an IPv4 address, such as IPv6; a color that is not hex; an empty name) prints a warning and is ignored. `report.json` stores only the sanitized branding. When you `render` or re-export a branded report, only the options you pass change, and the stored name, logo and color stay.
+- For an A4 PDF, open the HTML in a browser and choose Print → Save as PDF. The printed header has a white background, dark text and an accent-colored top border.
+- `compare` and `--compare` do not support branding. With a branding option they exit with code 2 and write no file. Brand each report when you audit or render it.
+- The web checklist and Chrome extension HTML exports have no branding options. Their import pages show the branding stored in a CLI `report.json` and load a remote logo in the preview only after you choose to.
 
 ## MCP ecosystem recipes
 
@@ -330,7 +385,7 @@ The CLI summarizes performance exports and answer observations you provide. The 
 
 **How many pages does it check, and how do I switch languages?**
 
-The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. Korean is the default, and `--lang en|ko` overrides the config's `locale`.
+The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. Korean is the default for reports, and `--lang en|ko` overrides the config's `locale`. Without `--lang`, `--help`, `--init-ci`, `--init-monitor` and a run without input follow the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set: Korean when it starts with `ko`, English otherwise.
 
 **Can I audit local pages?**
 

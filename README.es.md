@@ -10,11 +10,11 @@ Search Visibility es una CLI y un servidor MCP de código abierto para auditar l
 
 ## Inicio rápido (1 minuto)
 
-Requiere Node.js 18 o posterior. `npx` ejecuta la CLI publicada en npm. Sustituye la URL de ejemplo por la página que quieras auditar.
+Requiere Node.js 18 o posterior. `npx -y` ejecuta la CLI publicada en npm sin pedir confirmación de instalación. Sustituye la URL de ejemplo por la página que quieras auditar. La CLI escribe en inglés (`--lang en`) o coreano. Sin `--lang`, los informes salen en coreano (o en el `locale` del archivo de configuración).
 
 ```sh
 # Auditoría instantánea de URL + sitemap
-npx search-visibility https://example.org/ --lang en
+npx -y search-visibility https://example.com --lang en
 ```
 
 Para usar las mismas herramientas de auditoría en Claude Code, registra el servidor MCP local.
@@ -24,6 +24,8 @@ claude mcp add search-visibility -- npx -y search-visibility mcp --lang en
 ```
 
 [Configuración de Codex y Cursor](#servidor-mcp-local)
+
+`npx -y search-visibility --version` muestra la versión instalada. Si ejecutas `npx -y search-visibility` sin una URL, verás un inicio rápido con ejemplos de auditoría, `mcp`, `--init-monitor`, `--help` y `--version`, y el comando termina con el código 2. Sin `--lang`, el inicio rápido y `--help` aparecen en coreano cuando la primera variable definida entre `LC_ALL`, `LC_MESSAGES` y `LANG` empieza por `ko`, y en inglés en los demás casos.
 
 ```sh
 # Rastreo BFS de enlaces internos (enlaces rotos, cadenas de redirección, páginas huérfanas)
@@ -43,13 +45,14 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | Auditoría técnica | Redirecciones HTTP, `robots.txt`, `noindex`, `canonical`, sitemaps, `hreflang`, tarjetas sociales y JSON-LD |
 | Auditoría de `llms.txt` | Comprueba el índice Markdown opcional `/llms.txt` y el archivo opcional de documentación completa `/llms-full.txt` (con `s`). Un HTTP 404 o 410 directo es INFO. Un HTTP 200 que devuelve HTML es FAIL. Con HTTP 403, la existencia del archivo queda sin verificar. La Búsqueda de Google, incluidas sus funciones de IA, ignora estos archivos. [Propuesta del índice](https://llmstxt.org/) · [Convención para la documentación completa](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Guía de la Búsqueda de Google](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=es#mythbusting) |
 | Rastreo interno (`--crawl`) | Rastreo BFS respetando `robots.txt` para enlaces rotos (4xx/5xx), bucles/cadenas de redirección y páginas huérfanas |
-| Control de CI (`--fail-on`) | Comprueba antes del despliegue las reglas seleccionadas de indexación, canonical y rastreadores de búsqueda de IA |
+| Control de CI (`--fail-on`) | Comprueba antes del despliegue las reglas seleccionadas de indexación, canonical y rastreadores de búsqueda de IA (`--init-ci` para controles en PR; `--init-monitor` para una auditoría semanal en GitHub Actions con historial, panel de tendencias, alertas opcionales y sondeos BYOK opcionales, consulta [Monitoreo semanal](#monitoreo-semanal---init-monitor)) |
 | Rastreadores de búsqueda e IA (`robots.txt`) | Reglas para buscadores globales y regionales (`Googlebot`, `Bingbot`, `Baiduspider`, `360Spider`, `YisouSpider`, `YandexBot`, `Qwantbot`), búsqueda con IA (`OAI-SearchBot`, `PerplexityBot`, `Claude-SearchBot`, `Kimi-SearchBot`) y etiquetas de verificación (`google`, `naver`, `msvalidate.01`, `baidu`, `yandex`) |
 | Redes sociales y mensajería | Rastreadores y vistas previas de Telegram, Discord (`theme-color`), Threads/Meta, X, Slack, LinkedIn, WhatsApp, LINE (`Linespider`), Hatena (`HatenaBookmark`) y Bluesky (`Bluesky Cardyb`) |
 | Google Search y tráfico IA | CSV multilingüe de Search Console (incluye español y delimitador `;`) + referencias de ChatGPT/Perplexity/Gemini/Claude desde GA4 o logs |
 | Respuestas IA y competidores | Menciones, citas propias, Share of Voice (SoV), Citation Gaps e intervalos de confianza de Wilson al 95% |
 | Alertas Webhook y MCP local | Alertas a Discord, Telegram y Slack (`--notify-*` / `--notify-on`), comparación (`compare`) y servidor MCP stdio (`mcp`) |
-| Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`), **URLs seleccionadas al arrastrar** o clic derecho en enlaces con vista previa visual de tarjetas sociales (X, LinkedIn, Slack, Discord, KakaoTalk), exportación Markdown/HTML/PDF marca blanca y comparación de instantáneas, comparación en vivo Vista de bot (SSR vs DOM), capturador de citas IA y lista de prompts sin API, copia de YAML de monitoreo e insignia SVG en vivo, insignia para dominios locales/fijados, interruptores y prompt IA adaptado al framework en [`extension/`](extension/) |
+| Informes HTML de marca blanca (CLI) | `--brand-name`, `--brand-logo` y `--accent-color` en una auditoría, en `render` o en el `--output` de un informe guardado. PDF A4 desde la impresión del navegador. [Detalles](#informes-de-marca-blanca) |
+| Extensión Chrome (MV3) | Auditoría en 1 clic de la pestaña actual (incluido `localhost`), **URLs seleccionadas al arrastrar** o clic derecho en enlaces con vista previa visual de tarjetas sociales (X, LinkedIn, Slack, Discord, KakaoTalk), copia en Markdown y exportación HTML lista para imprimir en A4 (sin marca blanca), comparación de instantáneas, comparación en vivo Vista de bot (SSR vs DOM), capturador de citas IA (solo con una respuesta de IA detectada; exporta `observations.config.json` sin API) y lista de prompts (Perplexity, ChatGPT, Google, Naver), copia de YAML de monitoreo (`--init-monitor`) e insignia SVG en vivo, insignia para dominios locales/fijados, interruptores y prompt IA adaptado al framework. [Instalar desde el ZIP de GitHub Release](#instalar-la-extensión-de-chrome) |
 | Importar informes en el navegador y MCP | Crea informes con datos medidos en el navegador o con `build_report` de MCP. Abre un informe guardado o compara hasta diez en la [página web de importación](https://search-visibility.js.org/import/) o en la extensión. Los archivos se procesan en el navegador |
 
 ```sh
@@ -58,6 +61,21 @@ search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOO
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
 ```
+
+## Instalar la extensión de Chrome
+
+Instala la versión más reciente desde el ZIP de GitHub Release.
+
+1. Descarga [`search-visibility-chrome-extension.zip`](https://github.com/shaul1991/search-visibility/releases/latest/download/search-visibility-chrome-extension.zip) y descomprímelo en una carpeta nueva. `manifest.json` queda en el nivel superior de esa carpeta.
+2. Abre `chrome://extensions` y activa el **Modo de desarrollador**.
+3. Haz clic en **Cargar descomprimida** (Load unpacked) y selecciona la carpeta descomprimida.
+
+Una instalación desde ZIP no se actualiza sola. Cuando hay una versión más reciente en GitHub, la ventana de la extensión muestra un enlace de actualización. Descarga el ZIP nuevo, reemplaza el contenido de la carpeta y pulsa el botón de recarga en la tarjeta de la extensión. La ficha de Chrome Web Store se actualiza después de la revisión de la tienda, así que puede ir por detrás de la última versión.
+
+- **Lista de prompts.** Guarda hasta 30 preguntas en la ventana y abre cada una en Perplexity, ChatGPT, Google o Naver en una pestaña nueva. El enlace de Google es una búsqueda normal, así que no siempre aparece un resumen de IA (AI Overview).
+- **Capturador de citas IA.** Reconoce ChatGPT Search, Perplexity, Gemini, Claude, Microsoft Copilot, Google AI Mode, Google AI Overviews y Naver AI Briefing. Solo captura cuando detecta el área de respuesta de IA en la página. Si no la detecta, indica que no encontró una respuesta de IA y no muestra el botón de captura. Solo cuenta como citas los enlaces dentro de esa área, sin los enlaces propios de la plataforma (app, inicio de sesión, políticas y anuncios), con un máximo de 40 por captura. En una pantalla de chat de IA sin respuesta, solo captura el texto de respuesta que selecciones y sus enlaces.
+- **Exportación.** El botón de exportación descarga `observations.config.json` con el nombre de marca y los dominios propios que escribas en la ventana (guardados solo en este navegador). Ábrelo en la [página de importación](https://search-visibility.js.org/import/), que pide la marca si está vacía, o ejecuta `npx -y search-visibility observations.config.json --lang en`. La CLI necesita una marca en el archivo.
+- **Insignia SVG en vivo.** El Markdown de la insignia copiado desde el checklist web o la extensión usa la API del Worker `https://search-visibility-web.shaul1991.workers.dev/api/badge.svg?url=<URL codificada>` y elimina de la URL las credenciales, la consulta y el fragmento `#`. `search-visibility.js.org` es un sitio estático sin ruta `/api/`. La API de auditoría (`/api/audit?url=`) también está en el Worker.
 
 ## Ejecuta un control de CI por reglas
 
@@ -74,7 +92,7 @@ npx search-visibility http://127.0.0.1:4321 --ci \
 
 Define `"failOn": ["noindex", "blocked-ai-bots"]` en la configuración para reutilizar la política en la CLI y en `build_report` de MCP. La opción `--fail-on` selecciona la política para esa ejecución.
 
-Selecciona las mismas reglas en el panel de CI de la lista web o de la extensión de Chrome. La API de auditoría web (`/api/audit`) acepta `failOn=noindex,blocked-ai-bots` como parámetro de consulta. Las herramientas de MCP `audit_url` y `audit_site` admiten una matriz opcional `failOn`. Con `audit_url`, especifica también `expectIndexable: true` para comprobar `noindex` en una página destinada a indexarse.
+Selecciona las mismas reglas en el panel de CI de la lista web o de la extensión de Chrome. La API de auditoría web (`https://search-visibility-web.shaul1991.workers.dev/api/audit`) acepta `failOn=noindex,blocked-ai-bots` como parámetro de consulta. Las herramientas de MCP `audit_url` y `audit_site` admiten una matriz opcional `failOn`. Con `audit_url`, especifica también `expectIndexable: true` para comprobar `noindex` en una página destinada a indexarse.
 
 La página de importación del navegador no puede consultar las páginas indicadas en la configuración. Usa la CLI o MCP para verificar la política en esas páginas. Si robots.txt es inaccesible, el HTML está truncado o no se observan las cabeceras de respuesta, una comprobación puede quedar sin verificar. La extensión puede confirmar una directiva de bloqueo en el DOM de la pestaña actual. Para verificar la ausencia de directivas en las cabeceras se necesita auditar la respuesta HTTP. [Cobertura y límites de cada canal](docs/channel-parity.md)
 
@@ -85,6 +103,25 @@ Usa `--min-score 80` para exigir al menos 80 de 100 puntos en las tres reglas co
 `--ci --fail-on warning --ci-format github-annotations` combina gravedad y puntuación. La política de despliegue usa por defecto 80 puntos y falla con errores. También puedes elegir `text` o `json`. `--init-ci` crea `.github/workflows/search-visibility.yml` y conserva cualquier archivo existente. Define la URL de auditoría en la variable del repositorio `SEARCH_VISIBILITY_URL`.
 
 Con `--crawl`, las reglas y la puntuación de CI cuentan una vez cada página HTML que se pudo inspeccionar, según su URL final. Al volver a auditar un directorio local, la CLI omite los informes HTML que generó anteriormente.
+
+## Monitoreo semanal (`--init-monitor`)
+
+Ejecútalo en la raíz de tu repositorio para crear un flujo de GitHub Actions que audita cada semana. Nunca reemplaza un archivo existente.
+
+```sh
+npx -y search-visibility --init-monitor --url https://example.com --lang en
+```
+
+El comando crea `.github/workflows/search-visibility-monitor.yml` y solo imprime esa ruta en stdout. Los siguientes pasos salen por stderr, con una advertencia si la carpeta actual no tiene `.git`, porque GitHub solo ejecuta los flujos de la raíz del repositorio. El checklist web y la extensión de Chrome copian el mismo flujo con la URL auditada.
+
+- **URL auditada.** `--url` se guarda como URL predeterminada `SEARCH_VISIBILITY_DEFAULT_URL`, reducida a origen y ruta. Se eliminan las credenciales, la consulta y el fragmento `#`. La variable del repositorio `SEARCH_VISIBILITY_URL` (Settings → Secrets and variables → Actions → Variables) tiene prioridad. Si no hay ninguna, el paso de auditoría indica dónde configurarla y falla con el código 2.
+- **Secretos opcionales.** `SLACK_WEBHOOK_URL` y `DISCORD_WEBHOOK_URL` envían alertas desde el paso de auditoría. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` y `PERPLEXITY_API_KEY` solo llegan al paso de sondeo de IA, que se ejecuta únicamente si hay un `prompts.json` (formato de `--probe`) en la raíz del repositorio. Si el sondeo falla, la ejecución continúa. Las llamadas a la API de los proveedores pueden tener coste.
+- **Permisos.** El job `audit` es de solo lectura (`contents: read`, checkout sin credenciales persistidas). Ejecuta la auditoría, el sondeo opcional y el panel, y pasa `reports/` al job `commit` como artifact que se conserva un día. Solo el job `commit`, que confirma los informes, tiene `contents: write`. Si su push falla con 403, permite Settings → Actions → General → Workflow permissions → Read and write permissions y revisa la protección de ramas.
+- **Versión fijada.** Cada llamada a `npx` queda fijada a la versión que generó el archivo, por ejemplo `search-visibility@1.10.1`. Para actualizar, sustituye cada `@<versión>` del archivo.
+- **Programación.** Cada lunes a las 00:00 UTC (`cron: "0 0 * * 1"`) audita la URL con `--crawl`. Para ejecutarlo ahora, usa Actions → Search Visibility Monitor → Run workflow o `gh workflow run search-visibility-monitor.yml`.
+- **Resultados.** Cada ejecución confirma `reports/history/<fecha>/` y el panel `reports/dashboard/index.html`. La primera ejecución copia su propio informe, la segunda compara las dos ejecuciones y, desde la tercera, el panel muestra la tendencia de hasta las últimas 10. Es HTML estático dentro de tu repositorio: ábrelo en local o publícalo con GitHub Pages.
+- **Idioma del informe.** Solo `--lang en` o `--lang ko`. Sin `--lang`, decide la primera variable definida entre `LC_ALL`, `LC_MESSAGES` y `LANG`: coreano si empieza por `ko` e inglés en los demás casos. Los flujos copiados desde las pantallas web o de la extensión en japonés, español o chino generan informes en inglés.
+- **Coste.** GitHub Actions es gratuito con los runners estándar alojados por GitHub en repositorios públicos. En repositorios privados, el uso se descuenta de lo incluido en tu plan. [Facturación de GitHub Actions](https://docs.github.com/en/billing/concepts/product-billing/github-actions) (en inglés)
 
 ## Exporta informes y recopila más datos
 
@@ -116,6 +153,24 @@ npx search-visibility --probe --prompts prompts.json --facts facts.json --dry-ru
 npx search-visibility --parse-logs 'logs/*.log.gz' --format nginx --out reports/logs
 npx search-visibility --merge-signals before/report.json --gsc pages.csv --ga4 landing.csv --out reports/merged
 ```
+
+## Informes de marca blanca
+
+La CLI puede aplicar tu marca al HTML de una auditoría, de `render` y de un informe guardado que exportes con `--output`.
+
+```sh
+npx -y search-visibility https://example.com --lang en \
+  --brand-name "Acme Agency" --brand-logo https://acme.example/logo.png --accent-color "#2563eb"
+npx -y search-visibility render before/report.json --output client.html --brand-name "Acme Agency" --lang en
+```
+
+- `--brand-name <nombre>` muestra tu marca arriba. El título y el encabezado principal usan la etiqueta neutra «SEO & AI Visibility Report» en lugar del nombre del producto, y al pie queda un pequeño «Powered by Search Visibility (MIT)».
+- `--brand-logo <URL https>` añade un logotipo. La CSP del informe solo permite imágenes del origen del logotipo, y al abrir el informe se solicita el logotipo a ese servidor.
+- `--accent-color <#hex>` define el color del encabezado. El texto del encabezado pasa a blanco o negro para mantener un contraste mínimo de 4.5:1 en pantalla.
+- Un valor no válido (un logotipo que no es `https://`, que incluye credenciales o cuyo host no es un nombre de dominio ni una dirección IPv4, como IPv6; un color que no es hex; un nombre vacío) muestra una advertencia y se ignora. `report.json` solo guarda la marca validada. Al hacer `render` o volver a exportar un informe con marca, solo cambian las opciones que indiques y se conservan el nombre, el logotipo y el color guardados.
+- Para un PDF A4, abre el HTML en el navegador y elige Imprimir → Guardar como PDF. Al imprimir, el encabezado usa fondo blanco, texto oscuro y una línea superior del color de acento.
+- `compare` y `--compare` no admiten marca. Con una opción de marca terminan con el código 2 sin crear archivos. Aplica la marca al auditar o al hacer `render` de cada informe.
+- Las exportaciones HTML del checklist web y de la extensión de Chrome no tienen opciones de marca. Sus páginas de importación muestran la marca guardada en un `report.json` de la CLI y solo cargan un logotipo remoto en la vista previa si eliges hacerlo.
 
 ## Recetas de integración con MCP
 
