@@ -64,6 +64,7 @@ on:
       - "skills/seo-orchestrator/scripts/browser/import-app.mjs"
       - "docs/assets/logo.png"
       - ".github/workflows/deploy-web.yml"
+      - ".github/scripts/wait-for-npm.sh"
   workflow_dispatch:
 
 permissions:
@@ -96,6 +97,12 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      # 웹의 '모니터링 YAML 복사'는 package.json 버전으로 고정한 npx 명령을 내준다.
+      # 버전을 올린 커밋이 main에 들어온 직후에는 npm 게시(release.yml) 전이므로, 게시될 때까지 기다렸다가 배포한다.
+      - name: Wait for the npm package pinned by the monitor YAML
+        env:
+          NPM_WAIT_ATTEMPTS: "90"
+        run: bash .github/scripts/wait-for-npm.sh
       - name: Build static checklist for GitHub Pages (search-visibility.js.org)
         run: node scripts/build-pages.mjs gh-pages-dist
       # Worker 배포 확인(release.yml)과 같은 기준으로, 올리기 전에 화면 HTML을 확인한다.

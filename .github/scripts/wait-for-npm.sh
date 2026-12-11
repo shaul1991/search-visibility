@@ -2,7 +2,9 @@
 set -euo pipefail
 
 version="$(node -p 'require("./package.json").version')"
-for _ in {1..30}; do
+# NPM_WAIT_ATTEMPTS(기본 30회 × 10초)로 대기 시간을 늘릴 수 있다.
+attempts="${NPM_WAIT_ATTEMPTS:-30}"
+for ((i = 0; i < attempts; i++)); do
   if [[ "$(npm view "search-visibility@$version" version --prefer-online --fetch-retries=0)" == "$version" ]]; then
     echo "search-visibility@$version is available on npm."
     exit 0

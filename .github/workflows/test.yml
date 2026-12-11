@@ -19,4 +19,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}
+      # 생성하는 모니터링 워크플로를 actionlint(+러너 기본 shellcheck)로 검사하는 테스트가 CI에서 건너뛰지 않게 한다.
+      - name: Install actionlint (pinned, checksum-verified)
+        run: |
+          v=1.7.12
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/rhysd/actionlint/releases/download/v$v/actionlint_${v}_linux_amd64.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint_${v}_linux_amd64.tar.gz" | sha256sum -c -
+          tar -xzf "actionlint_${v}_linux_amd64.tar.gz" actionlint
+          echo "ACTIONLINT=$RUNNER_TEMP/actionlint" >> "$GITHUB_ENV"
       - run: npm test
+        env:
+          SEARCH_VISIBILITY_REQUIRE_ACTIONLINT: "1"
