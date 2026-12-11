@@ -7,7 +7,7 @@ import { LLMS_STATUS_COPY, llmsContentFinding, llmsHttpFinding, llmsPromptLines,
 import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { SOCIAL_PREVIEW_COPY, SOCIAL_PREVIEW_PLATFORMS, renderSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
-import { EXPORT_COPY, buildMarkdownReport, buildStandaloneHtmlReport, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff, sanitizeBranding } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
+import { EXPORT_COPY, brandPalette, buildMarkdownReport, buildStandaloneHtmlReport, copyTextWithFeedback, createSnapshotRecord, diffSnapshots, downloadTextFile, normalizeSnapshotKey, renderSnapshotDiff, sanitizeBranding } from "../skills/seo-orchestrator/scripts/popup-export.mjs";
 import { FRAMEWORK_SPECS, frameworkPromptLine } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
 import { BADGE_COPY, buildBadgeMarkdown, renderVisibilityBadgeSvg } from "../skills/seo-orchestrator/scripts/badge-svg.mjs";
 import { MONITOR_COPY, buildMonitorWorkflow } from "../skills/seo-orchestrator/scripts/monitor-template.mjs";
@@ -15,6 +15,23 @@ import { verifyCommand } from "../skills/seo-orchestrator/scripts/command.mjs";
 import { runWebAudit, validatePublicUrl } from "./audit.mjs";
 
 const APP_VERSION = "1.10.0";
+// 공식 도메인. Worker가 workers.dev 같은 다른 호스트로 열려도 canonical·og:url·sitemap은 여기를 가리킨다.
+// API(/api/audit, /api/badge.svg)는 Worker에만 있으므로 요청한 호스트를 그대로 쓴다.
+const OFFICIAL_ORIGIN = "https://search-visibility.js.org";
+// 모든 응답에 붙이는 기본 보안 헤더. 인라인 스크립트를 막지 않는 지시어만 쓴다.
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+};
+const PAGE_SECURITY_HEADERS = {
+  ...SECURITY_HEADERS,
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+};
+// Response.redirect()의 헤더는 바꿀 수 없으므로 보안 헤더를 붙인 302 응답을 직접 만든다.
+function redirectResponse(location) {
+  return new Response(null, { status: 302, headers: { Location: location, ...SECURITY_HEADERS } });
+}
 const RATE_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 20;
 const rateBuckets = new Map();
@@ -40,7 +57,7 @@ function jsonResponse(data, status = 200, extraHeaders = {}) {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
-      "X-Content-Type-Options": "nosniff",
+      ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   });
@@ -56,14 +73,14 @@ function renderHtml(origin) {
   <meta name="description" content="Audit any public URL in 10 seconds for technical SEO, robots.txt AI crawlers, llms.txt, social previews, JSON-LD, and get a ready-to-paste AI fix prompt." />
   <meta name="theme-color" content="#1b3a2d" />
   <meta name="apple-mobile-web-app-title" content="Search Visibility" />
-  <link rel="canonical" href="${origin}/" />
+  <link rel="canonical" href="${OFFICIAL_ORIGIN}/" />
   <link rel="icon" type="image/png" href="${origin}/logo.png" />
   <link rel="apple-touch-icon" href="${origin}/logo.png" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Search Visibility" />
   <meta property="og:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
   <meta property="og:description" content="Check if your site is ready for Google, ChatGPT, and Perplexity in 10 seconds — zero install, MIT open source." />
-  <meta property="og:url" content="${origin}/" />
+  <meta property="og:url" content="${OFFICIAL_ORIGIN}/" />
   <meta property="og:image" content="${origin}/logo.png" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Search Visibility · Free Live SEO & AI Visibility Checklist" />
@@ -73,7 +90,7 @@ function renderHtml(origin) {
     "@context": "https://schema.org",
     "@type": "WebApplication",
     name: "Search Visibility Checklist",
-    url: `${origin}/`,
+    url: `${OFFICIAL_ORIGIN}/`,
     applicationCategory: "DeveloperApplication",
     operatingSystem: "Web",
     offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
@@ -433,6 +450,8 @@ function renderHtml(origin) {
     const renderSnapshotDiff = ${renderSnapshotDiff.toString()};
     const buildMarkdownReport = ${buildMarkdownReport.toString()};
     const sanitizeBranding = ${sanitizeBranding.toString()};
+    const brandPalette = ${brandPalette.toString()};
+    const copyTextWithFeedback = ${copyTextWithFeedback.toString()};
     const buildStandaloneHtmlReport = ${buildStandaloneHtmlReport.toString()};
     const downloadTextFile = ${downloadTextFile.toString()};
     const FRAMEWORK_SPECS = ${JSON.stringify(FRAMEWORK_SPECS)};
@@ -1265,18 +1284,16 @@ function renderHtml(origin) {
         });
       }
 
-      document.getElementById("copy-prompt-btn").addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(currentPrompt).catch(() => {});
-        e.target.textContent = c.promptCopied;
-        setTimeout(() => { e.target.textContent = c.copyPrompt; }, 1600);
-      });
+      // 클립보드 쓰기가 실패하면 '복사됨' 대신 실패 문구를 보여 준다.
+      const copyButton = (e, text, copied, idle) => copyTextWithFeedback(e.currentTarget || e.target, text, { copied, idle, failed: exp.copyFailed });
 
-      document.getElementById("copy-link-btn").addEventListener("click", async (e) => {
+      document.getElementById("copy-prompt-btn").addEventListener("click", (e) =>
+        copyButton(e, currentPrompt, c.promptCopied, c.copyPrompt));
+
+      document.getElementById("copy-link-btn").addEventListener("click", (e) => {
         const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang +
           (data.indexing?.intent === "exclude" ? "&index=exclude" : "") + ciQuery();
-        await navigator.clipboard.writeText(shareUrl).catch(() => {});
-        e.target.textContent = c.copied;
-        setTimeout(() => { e.target.textContent = c.copyLink; }, 1600);
+        return copyButton(e, shareUrl, c.copied, c.copyLink);
       });
 
       document.getElementById("download-json-btn").addEventListener("click", () => {
@@ -1287,23 +1304,17 @@ function renderHtml(origin) {
         a.click();
       });
 
-      document.getElementById("copy-md-btn")?.addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(buildMarkdownReport(data, lang)).catch(() => {});
-        e.target.textContent = exp.copiedMd;
-        setTimeout(() => { e.target.textContent = exp.copyMd; }, 1600);
-      });
+      document.getElementById("copy-md-btn")?.addEventListener("click", (e) =>
+        copyButton(e, buildMarkdownReport(data, lang), exp.copiedMd, exp.copyMd));
 
-      document.getElementById("copy-badge-btn")?.addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(buildBadgeMarkdown(data.finalUrl, { lang })).catch(() => {});
-        e.target.textContent = badgeCopy.copiedBadge;
-        setTimeout(() => { e.target.textContent = badgeCopy.copyBadge; }, 1600);
-      });
+      // 배지 API는 Worker 도메인에만 있다. buildBadgeMarkdown의 기본 apiBase가 Worker이고 URL의 쿼리·토큰은 지운다.
+      // 쿼리·#을 지웠으면 배지가 다른 주소를 가리킬 수 있으므로 복사 문구로 알린다.
+      document.getElementById("copy-badge-btn")?.addEventListener("click", (e) =>
+        copyButton(e, buildBadgeMarkdown(data.finalUrl, { lang }),
+          /[?#]/.test(String(data.finalUrl || "")) ? badgeCopy.copiedBadgeTrimmed : badgeCopy.copiedBadge, badgeCopy.copyBadge));
 
-      document.getElementById("copy-monitor-btn")?.addEventListener("click", async (e) => {
-        await navigator.clipboard.writeText(buildMonitorWorkflow({ url: data.finalUrl, lang })).catch(() => {});
-        e.target.textContent = monitorCopy.copiedMonitor;
-        setTimeout(() => { e.target.textContent = monitorCopy.copyMonitor; }, 1600);
-      });
+      document.getElementById("copy-monitor-btn")?.addEventListener("click", (e) =>
+        copyButton(e, buildMonitorWorkflow({ url: data.finalUrl, lang }), monitorCopy.copiedMonitor, monitorCopy.copyMonitor));
 
       document.getElementById("download-html-btn")?.addEventListener("click", () => {
         const safeHost = (data.host || "report").replace(/[^a-z0-9.-]/gi, "_");
@@ -1425,37 +1436,38 @@ export default {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
+          ...SECURITY_HEADERS,
         },
       });
     }
 
     if (url.pathname === "/robots.txt") {
       return new Response(
-        `User-agent: *\nAllow: /\nDisallow: /api/\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nUser-agent: Claude-SearchBot\nAllow: /\n\nSitemap: ${origin}/sitemap.xml\n`,
-        { headers: { "Content-Type": "text/plain; charset=utf-8" } }
+        `User-agent: *\nAllow: /\nDisallow: /api/\n\nUser-agent: OAI-SearchBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nUser-agent: Claude-SearchBot\nAllow: /\n\nSitemap: ${OFFICIAL_ORIGIN}/sitemap.xml\n`,
+        { headers: { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS } }
       );
     }
 
     if (url.pathname === "/sitemap.xml") {
       return new Response(
-        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/</loc></url></urlset>\n`,
-        { headers: { "Content-Type": "application/xml; charset=utf-8" } }
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${OFFICIAL_ORIGIN}/</loc></url></urlset>\n`,
+        { headers: { "Content-Type": "application/xml; charset=utf-8", ...SECURITY_HEADERS } }
       );
     }
 
     if (url.pathname === "/llms.txt") {
       return new Response(
-        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${origin}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Import & Compare](${origin}/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare up to ten report.json files.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
-        { headers: { "Content-Type": "text/markdown; charset=utf-8" } }
+        `# Search Visibility Checklist\n> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.\n\n## Links\n- [Live Checklist](${OFFICIAL_ORIGIN}/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.\n- [Import & Compare](${OFFICIAL_ORIGIN}/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare up to ten report.json files.\n- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.\n`,
+        { headers: { "Content-Type": "text/markdown; charset=utf-8", ...SECURITY_HEADERS } }
       );
     }
 
     // 가져오기·비교 화면은 정적 사이트에만 있다.
     if (url.pathname === "/import" || url.pathname === "/import/") {
-      const target = new URL("https://search-visibility.js.org/import/");
+      const target = new URL(`${OFFICIAL_ORIGIN}/import/`);
       const lang = url.searchParams.get("lang");
       if (lang !== null) target.searchParams.set("lang", lang);
-      return Response.redirect(target.href, 302);
+      return redirectResponse(target.href);
     }
 
     if (url.pathname === "/api/badge.svg") {
@@ -1464,7 +1476,7 @@ export default {
       const style = url.searchParams.get("style") === "flat-square" ? "flat-square" : "flat";
       const svgHeaders = (maxAge = 600) => ({
         "Content-Type": "image/svg+xml; charset=utf-8",
-        "X-Content-Type-Options": "nosniff",
+        ...SECURITY_HEADERS,
         "Access-Control-Allow-Origin": "*",
         "Cache-Control": `public, max-age=${maxAge}`,
       });
@@ -1582,20 +1594,18 @@ export default {
     }
 
     if (url.pathname === "/logo.png") {
-      return Response.redirect("https://raw.githubusercontent.com/shaul1991/search-visibility/main/docs/assets/logo.png", 302);
+      return redirectResponse("https://raw.githubusercontent.com/shaul1991/search-visibility/main/docs/assets/logo.png");
     }
 
     if (url.pathname === "/" || url.pathname === "/index.html") {
       return new Response(renderHtml(origin), {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
-          "X-Content-Type-Options": "nosniff",
-          "X-Frame-Options": "DENY",
-          "Referrer-Policy": "strict-origin-when-cross-origin",
+          ...PAGE_SECURITY_HEADERS,
         },
       });
     }
 
-    return new Response("Not Found", { status: 404 });
+    return new Response("Not Found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...SECURITY_HEADERS } });
   },
 };

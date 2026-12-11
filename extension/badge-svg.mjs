@@ -1,9 +1,10 @@
+// copiedBadgeTrimmed: 대상 URL의 쿼리·#을 지우고 복사했을 때(배지가 쿼리 없는 주소를 가리킨다는 안내).
 export const BADGE_COPY = {
-  en: { copyBadge: "Copy Badge Markdown", copiedBadge: "Badge Markdown copied!" },
-  ko: { copyBadge: "배지 Markdown 복사", copiedBadge: "배지 Markdown 복사됨!" },
-  ja: { copyBadge: "バッジMarkdownをコピー", copiedBadge: "コピー完了!" },
-  es: { copyBadge: "Copiar insignia Markdown", copiedBadge: "¡Insignia copiada!" },
-  zh: { copyBadge: "复制徽章 Markdown", copiedBadge: "已复制徽章 Markdown!" },
+  en: { copyBadge: "Copy Badge Markdown", copiedBadge: "Badge Markdown copied!", copiedBadgeTrimmed: "Badge copied (query and # removed)" },
+  ko: { copyBadge: "배지 Markdown 복사", copiedBadge: "배지 Markdown 복사됨!", copiedBadgeTrimmed: "배지 복사됨 (쿼리·# 제외)" },
+  ja: { copyBadge: "バッジMarkdownをコピー", copiedBadge: "コピー完了!", copiedBadgeTrimmed: "コピー完了(クエリと#は除外)" },
+  es: { copyBadge: "Copiar insignia Markdown", copiedBadge: "¡Insignia copiada!", copiedBadgeTrimmed: "¡Insignia copiada! (sin consulta ni #)" },
+  zh: { copyBadge: "复制徽章 Markdown", copiedBadge: "已复制徽章 Markdown!", copiedBadgeTrimmed: "已复制徽章(已去除查询参数和 #)" },
 };
 
 export function badgeColorForScore(score) {
@@ -53,8 +54,22 @@ export function renderVisibilityBadgeSvg({ label = "Search & AI Visibility", sco
 </svg>`;
 }
 
+// 배지 API는 Worker에만 있다. 공식 웹 도메인(js.org, GitHub Pages)에는 /api/가 없으므로 apiBase로 쓰지 않는다.
+// 배지는 공개 README에 붙으므로 대상 URL의 계정 정보·쿼리·#fragment(세션·토큰)를 지운다.
+// 웹 화면에 fn.toString()으로 주입되므로 바깥 식별자를 쓰지 않는다.
 export function buildBadgeMarkdown(targetUrl, { apiBase = "https://search-visibility-web.shaul1991.workers.dev", webBase = "https://search-visibility.js.org", lang = "en", label = "Search & AI Visibility" } = {}) {
-  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encodeURIComponent(targetUrl)}`;
-  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encodeURIComponent(targetUrl)}&lang=${encodeURIComponent(lang)}`;
+  let publicUrl = String(targetUrl ?? "").trim();
+  try {
+    const parsed = new URL(publicUrl);
+    parsed.username = "";
+    parsed.password = "";
+    parsed.search = "";
+    parsed.hash = "";
+    publicUrl = parsed.href;
+  } catch {
+    publicUrl = publicUrl.replace(/[?#][\s\S]*$/, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, "$1");
+  }
+  const badgeUrl = `${apiBase.replace(/\/$/, "")}/api/badge.svg?url=${encodeURIComponent(publicUrl)}`;
+  const reportUrl = `${webBase.replace(/\/$/, "")}/?url=${encodeURIComponent(publicUrl)}&lang=${encodeURIComponent(lang)}`;
   return `[![${label}](${badgeUrl})](${reportUrl})`;
 }

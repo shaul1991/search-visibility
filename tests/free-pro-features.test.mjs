@@ -77,7 +77,9 @@ test("white-label branding sanitizes inputs, supports A4 print PDF CSS, and rend
     ai: { sampleSize: 0, mentions: 0, citations: 0, mentionRate: null, citationRate: null, byEngine: [], records: [] },
   });
   assert.ok(cliHtml.includes("Acme SEO Agency"));
-  assert.ok(cliHtml.includes("img-src https:;"));
+  // v1.10.1: 로고 출처 하나만 허용한다(SEC-3).
+  assert.ok(cliHtml.includes("img-src https://acme.example;"));
+  assert.ok(!cliHtml.includes("img-src https:;"));
   assert.ok(cliHtml.includes("@page { size: A4;"));
 
   const reportA = { schemaVersion: 1, generatedAt: "2026-12-10T00:00:00Z", brand: "Site A", searchPerformance: null, site: { truncated: false, pages: [{ target: "https://a.example/", finalUrl: "https://a.example/", results: [{ level: "FAIL" }, { level: "WARN" }] }], crawl: null, discoveryErrors: [] }, ai: { sampleSize: 10, mentions: 7, citations: 6, mentionRate: 0.7, citationRate: 0.6, byEngine: [], records: [] } };
