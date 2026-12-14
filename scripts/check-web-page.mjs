@@ -53,7 +53,7 @@ export function undefinedHelpers(script) {
   return [...called].filter((name) => !new RegExp(`(?:const|let|var|function)\\s+${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(script));
 }
 
-function openPage(script, search, clipboard) {
+export function openPage(script, search, clipboard) {
   const elements = new Map();
   const element = (id) => {
     if (!elements.has(id)) {

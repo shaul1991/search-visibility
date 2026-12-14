@@ -2,6 +2,10 @@
 
 The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every channel reflects it. This page records what each channel covers, the limits that cannot be removed, and the gaps that are still open. Update it in the same PR that changes any of them.
 
+## Web operations
+
+[Optional usage metrics](web-usage.md) measure interactions with the hosted checklist only. Audit inputs, verdicts, reports, AI prompts, local imports, CLI, MCP and the extension are unchanged. Local tools send no usage events.
+
 ## Coverage
 
 | Capability | CLI | MCP | Web checklist and API | Chrome extension |

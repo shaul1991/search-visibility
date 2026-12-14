@@ -8,6 +8,8 @@ Search Visibility는 AI 검색 가시성(GEO·AEO)과 기술 SEO를 점검하는
 
 ![Search Visibility HTML 보고서 미리보기](docs/assets/report-ko.png)
 
+웹 체크리스트에서 동의하면 30일간 임의의 브라우저 ID로 방문, 수동 진단, 보고서 다운로드, 프롬프트 복사, GitHub 클릭을 집계합니다. 이용 통계에는 URL과 IP를 저장하지 않습니다. 선택을 해제하면 공유가 중단됩니다.
+
 ## 1분 퀵스타트
 
 Node.js 18 이상이 필요합니다. `npx -y`는 설치 확인 없이 npm에 게시된 CLI를 실행합니다. 예시 URL을 점검할 페이지로 바꾸세요. `--lang`을 생략하면 보고서는 한국어(또는 설정 파일의 `locale`)로 작성되며, 영어 보고서는 `--lang en`으로 만듭니다.
