@@ -8,6 +8,8 @@ Search Visibility es una CLI y un servidor MCP de código abierto para auditar l
 
 ![Vista previa del informe HTML de Search Visibility](docs/assets/report-en.png)
 
+Con tu permiso, la página web usa un ID aleatorio del navegador durante 30 días para contar visitas, auditorías manuales, descargas de informes, copias de prompts y clics en GitHub. Las estadísticas no guardan URL ni IP. Desmarca la casilla para dejar de compartir.
+
 ## Inicio rápido (1 minuto)
 
 Requiere Node.js 18 o posterior. `npx -y` ejecuta la CLI publicada en npm sin pedir confirmación de instalación. Sustituye la URL de ejemplo por la página que quieras auditar. La CLI escribe en inglés (`--lang en`) o coreano. Sin `--lang`, los informes salen en coreano (o en el `locale` del archivo de configuración).

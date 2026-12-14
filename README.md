@@ -8,6 +8,8 @@ Search Visibility is an open-source CLI and MCP server for AI search visibility 
 
 ![Search Visibility HTML report preview](docs/assets/report-en.png)
 
+The web checklist optionally counts visits, manual audits, report downloads, prompt copies and GitHub clicks using a random browser ID for 30 days. Usage statistics exclude URLs and IP addresses. Uncheck the box to stop sharing.
+
 ## Quickstart
 
 Requires Node.js 18 or later. `npx -y` runs the published CLI from npm without an install prompt. Replace the example URL with the page you want to audit. Without `--lang`, reports are in Korean (or the config's `locale`), so add `--lang en` for English.

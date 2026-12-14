@@ -8,6 +8,8 @@ Search Visibility 是用于审计 AI 搜索可见性（GEO、AEO）和技术 SEO
 
 ![Search Visibility HTML 报告预览](docs/assets/report-en.png)
 
+仅在你同意后，网页版才使用随机浏览器 ID 统计 30 天内的访问、手动诊断、报告下载、提示词复制和 GitHub 点击。统计数据不保存网址或 IP 地址。取消勾选即可停止分享。
+
 ## 1 分钟快速开始
 
 需要 Node.js 18 或更高版本。`npx -y` 无需确认安装即可运行发布在 npm 上的 CLI。请将示例网址换成要审计的页面。CLI 输出英文（`--lang en`）或韩文；未指定 `--lang` 时，报告为韩文（或配置文件中的 `locale`）。

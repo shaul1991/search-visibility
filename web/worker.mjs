@@ -1,3 +1,4 @@
+import { collectUsage, usageClient } from "./usage.mjs";
 import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { AUDIT_CHECK_HELP, AUDIT_HELP_COPY, FINDING_HELP_ALIASES, auditHelp, findingHelpKey, renderAuditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
@@ -195,6 +196,8 @@ function renderHtml(origin) {
     .btn-primary:hover { background: var(--brand-hover); }
     .tools-grid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
     .hidden { display: none; }
+    .intent.usage { justify-content:center; font-size:13px; line-height:1.55; color:#c3d4ce; text-align:left; }
+    .usage input { flex-shrink:0; accent-color:#34d399; }
     .intent { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 14px; color: #e3efe9; }
     .index-banner h2 { margin: 0 0 8px; font-size: 18px; }
     .index-banner ul { margin: 0 0 8px; padding-left: 20px; overflow-wrap: anywhere; }
@@ -290,6 +293,7 @@ function renderHtml(origin) {
         <button type="button" data-sample="https://byo-ui.io/">byo-ui.io</button>
         <button type="button" data-sample="https://example.org/">example.org</button>
       </div>
+      <label class="intent usage"><input type="checkbox" id="usage-opt" autocomplete="off" /> <span id="usage-label"></span></label>
     </div>
   </header>
 
@@ -537,6 +541,7 @@ function renderHtml(origin) {
         importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 최대 열 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
         footerTitle: "공식 채널 · 커뮤니티",
+        usage: "이용 통계 공유(선택) · 30일간 임의 ID로 방문과 기능 사용을 집계합니다. 통계에는 URL을 저장하지 않습니다.",
         footerSub: "업데이트 소식, 릴리스 노트, 피드백을 나누는 공식 운영 채널입니다.",
         extDownload: "Chrome 확장 다운로드 (.zip)",
         cats: {
@@ -612,6 +617,7 @@ function renderHtml(origin) {
         importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.",
         importLink: "Open import & compare",
         footerTitle: "Official Channels & Community",
+        usage: "Share usage stats (optional). A random ID counts visits and actions for 30 days. No URLs in analytics.",
         footerSub: "Release notes, updates, and discussions across the channels we maintain.",
         extDownload: "Download Chrome Extension (.zip)",
         cats: {
@@ -687,6 +693,7 @@ function renderHtml(origin) {
         importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、最大10件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
         footerTitle: "公式チャンネル・コミュニティ",
+        usage: "利用統計の共有（任意）。ランダムIDで訪問と操作を30日間集計します。統計にURLは保存しません。",
         footerSub: "アップデート情報やリリースノート、フィードバックを共有する公式チャンネルです。",
         extDownload: "Chrome 拡張をダウンロード (.zip)",
         cats: {
@@ -762,6 +769,7 @@ function renderHtml(origin) {
         importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara hasta diez.",
         importLink: "Abrir importación y comparación",
         footerTitle: "Canales oficiales y comunidad",
+        usage: "Compartir estadísticas (opcional). Un ID aleatorio cuenta visitas y acciones durante 30 días. Sin URL en las estadísticas.",
         footerSub: "Novedades, notas de versión y debates en los canales oficiales que mantenemos.",
         extDownload: "Descargar extensión de Chrome (.zip)",
         cats: {
@@ -837,6 +845,7 @@ function renderHtml(origin) {
         importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一份已保存的 report.json，或比较最多十份报告。",
         importLink: "打开导入与对比页面",
         footerTitle: "官方频道与社区",
+        usage: "分享使用统计（可选）。使用随机 ID 统计 30 天内的访问与操作。统计数据不保存网址。",
         footerSub: "获取更新动态、版本发布说明并在我们维护的官方频道交流反馈。",
         extDownload: "下载 Chrome 扩展 (.zip)",
         cats: {
@@ -871,6 +880,7 @@ function renderHtml(origin) {
     }
 
     let lang = detectInitialLang();
+    const usage = (${usageClient.toString()})();
     let lastReport = null;
     let botOverrides = {};
     let currentPrompt = "";
@@ -903,6 +913,7 @@ function renderHtml(origin) {
       document.getElementById("import-sub").textContent = c.importSub;
       document.getElementById("import-link").textContent = c.importLink;
       document.getElementById("import-link").href = "/import/?lang=" + lang;
+      document.getElementById("usage-label").textContent = c.usage;
       document.getElementById("footer-title").textContent = c.footerTitle;
       document.getElementById("footer-sub").textContent = c.footerSub;
       document.getElementById("ext-download-link").textContent = c.extDownload;
@@ -1288,7 +1299,10 @@ function renderHtml(origin) {
       const copyButton = (e, text, copied, idle) => copyTextWithFeedback(e.currentTarget || e.target, text, { copied, idle, failed: exp.copyFailed });
 
       document.getElementById("copy-prompt-btn").addEventListener("click", (e) =>
-        copyButton(e, currentPrompt, c.promptCopied, c.copyPrompt));
+        copyButton(e, currentPrompt, c.promptCopied, c.copyPrompt).then(copied => {
+          if (copied && usage.eligible(data.finalUrl)) usage.send("prompt");
+          return copied;
+        }));
 
       document.getElementById("copy-link-btn").addEventListener("click", (e) => {
         const shareUrl = location.origin + "/?url=" + encodeURIComponent(data.finalUrl) + "&lang=" + lang +
@@ -1302,6 +1316,7 @@ function renderHtml(origin) {
         a.href = URL.createObjectURL(blob);
         a.download = "search-visibility-" + (data.host || "report") + ".json";
         a.click();
+        if (usage.eligible(data.finalUrl)) usage.send("json");
       });
 
       document.getElementById("copy-md-btn")?.addEventListener("click", (e) =>
@@ -1319,6 +1334,7 @@ function renderHtml(origin) {
       document.getElementById("download-html-btn")?.addEventListener("click", () => {
         const safeHost = (data.host || "report").replace(/[^a-z0-9.-]/gi, "_");
         downloadTextFile(buildStandaloneHtmlReport(data, lang), "search-visibility-" + safeHost + ".html", "text/html;charset=utf-8", document);
+        if (usage.eligible(data.finalUrl)) usage.send("html");
       });
 
       document.getElementById("save-snapshot-btn")?.addEventListener("click", (e) => {
@@ -1353,7 +1369,8 @@ function renderHtml(origin) {
       return rules + (minimum === undefined ? "" : "&minScore=" + minimum) + (severity ? "&severity=" + severity : "");
     }
 
-    async function runAudit(url, drafts = false) {
+    async function runAudit(url, drafts = false, manual = false) {
+      const attempt = manual && usage.eligible(url) && usage.send("start");
       const c = COPY[lang];
       const errBox = document.getElementById("error-box");
       const loadBox = document.getElementById("loading-box");
@@ -1373,7 +1390,9 @@ function renderHtml(origin) {
         lastReport = data;
         history.replaceState(null, "", "/?url=" + encodeURIComponent(url) + "&lang=" + lang + intentQuery() + ciQuery());
         renderReport(data);
+        if (attempt) usage.send("complete", attempt);
       } catch (err) {
+        if (attempt) usage.send("failed", attempt);
         errBox.textContent = err.message || "Error";
         errBox.classList.remove("hidden");
       } finally {
@@ -1386,7 +1405,7 @@ function renderHtml(origin) {
     document.getElementById("audit-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const val = document.getElementById("url-input").value.trim();
-      if (val) runAudit(val);
+      if (val) runAudit(val, false, e.isTrusted);
     });
 
     document.querySelectorAll("[data-sample]").forEach((btn) => {
@@ -1425,10 +1444,14 @@ function renderHtml(origin) {
 }
 
 export default {
+  async scheduled(_event, env) {
+    await env.USAGE_DB.prepare("DELETE FROM usage_events WHERE day < date('now','-29 days')").run();
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const origin = url.origin;
 
+    if (url.pathname === "/api/usage") return collectUsage(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,

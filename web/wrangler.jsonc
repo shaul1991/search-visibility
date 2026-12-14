@@ -8,6 +8,17 @@
   // 화면 스크립트는 함수 소스(fn.toString())를 그대로 넣는다. esbuild keepNames(wrangler 기본값 true)는
   // 그 소스에 __name(...) 호출을 끼워 넣는데, 브라우저 페이지에는 __name 정의가 없어 점검 결과가 그려지지 않는다.
   "keep_names": false,
+  "d1_databases": [{
+    "binding": "USAGE_DB",
+    "database_name": "search-visibility-metrics",
+    "database_id": "0c701e75-b171-4064-a9e2-19c13753c773"
+  }],
+  "ratelimits": [{
+    "name": "USAGE_LIMIT",
+    "namespace_id": "121401",
+    "simple": { "limit": 60, "period": 60 }
+  }],
+  "triggers": { "crons": ["15 0 * * *"] },
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
