@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { analyzeObservations } from "../skills/seo-orchestrator/scripts/observations.mjs";
 import { parseScope } from "../skills/seo-orchestrator/scripts/scope.mjs";
 import { parseSearchPerformance } from "../skills/seo-orchestrator/scripts/search-performance.mjs";
-import { compareReports } from "../skills/seo-orchestrator/scripts/visibility-comparison.mjs";
+import { compareReports, renderComparison } from "../skills/seo-orchestrator/scripts/visibility-comparison.mjs";
 
 const cli = fileURLToPath(new URL("../skills/seo-orchestrator/scripts/visibility.mjs", import.meta.url));
 const example = (path) => fileURLToPath(new URL(`../examples/${path}`, import.meta.url));
@@ -233,4 +233,52 @@ test("the documented AI comparison example pairs both questions", async (t) => {
   const html = await readFile(join(dir, "diff/index.html"), "utf8");
   assert.match(html, /\+50%p/);
   assert.match(html, /공통 관측 쌍 2개/);
+});
+
+// 1.10.1까지의 보고서: 언급 판정 규칙 기록이 없고 '가온에서는'을 언급으로 세지 않았다.
+function beforeMentionRule(current) {
+  const old = structuredClone(current);
+  delete old.ai.definition.mentionRule;
+  for (const brand of old.ai.competition?.brands ?? []) delete brand.definition.mentionRule;
+  return old;
+}
+
+test("reports counted with different mention rules are not compared when a Korean name is tracked", () => {
+  const observations = [answer("A", { answer: "가온에서는 Acme 연동을 지원합니다." })];
+  const withRival = (brand, rival) => {
+    const current = report({ brand, observations });
+    current.ai = analyzeObservations({ brand, domains: ["acme.example"], competitors: [{ brand: rival }], observations });
+    return current;
+  };
+
+  const korean = report({ brand: "가온", observations });
+  const old = beforeMentionRule(korean);
+  old.ai.mentionRate = old.ai.byEngine[0].mentionRate = 0;
+  old.ai.records[0].mentioned = false;
+  for (const [before, after] of [[old, korean], [korean, old]]) {
+    const result = compareReports(before, after);
+    const [engine] = result.ai.byEngine;
+    assert.equal(engine.status, "different");
+    assert.deepEqual(engine.reasons.map((reason) => reason.code), ["mention-rule-differs"]);
+    assert.deepEqual([engine.mentionRate.delta, engine.paired.mentionRate.delta], [null, null]);
+    assert.match(renderComparison(result), /언급 집계 규칙이 달라/);
+  }
+  assert.equal(compareReports(korean, korean).ai.byEngine[0].status, "comparable");
+  assert.equal(compareReports(old, old).ai.byEngine[0].status, "comparable");
+
+  // 한글로 끝나는 이름이 없으면 두 규칙의 결과가 같으므로 계속 비교한다.
+  const latin = report({ observations });
+  assert.equal(compareReports(beforeMentionRule(latin), latin).ai.byEngine[0].mentionRate.delta, 0);
+  const latinOnly = withRival("Acme", "Nova");
+  assert.equal(compareReports(beforeMentionRule(latinOnly), latinOnly).ai.competition.brands[0].shareOfVoice.delta, 0);
+
+  // 경쟁사만 한글이면 자사 언급률은 비교하고, 그 경쟁사의 비율과 전체 SoV는 비교하지 않는다.
+  const mixed = withRival("Acme", "가온");
+  const result = compareReports(beforeMentionRule(mixed), mixed);
+  const [own, rival] = result.ai.competition.brands;
+  assert.equal(result.ai.byEngine[0].status, "comparable");
+  assert.deepEqual([own.mentionRate.delta, own.shareOfVoice.delta, rival.mentionRate.delta, rival.shareOfVoice.delta], [0, null, null, null]);
+  assert.deepEqual(result.ai.competition.reasons.map((reason) => [reason.code, reason.brand]), [["mention-rule-differs", "가온"]]);
+  assert.match(renderComparison(result), /가온: 언급 집계 규칙이 달라/);
+  assert.deepEqual(compareReports(mixed, mixed).ai.competition.reasons, []);
 });

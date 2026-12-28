@@ -146,7 +146,7 @@ export function valueText(field, value) {
 }
 
 export function describeReason(reason) {
-  const { code, field, before, after, side, count, fields } = reason;
+  const { code, field, before, after, side, count, fields, brand } = reason;
   const label = field ? fieldLabel(field) : "";
   const sideName = (value) => (value === "before" ? t("변경 전", "before") : t("변경 후", "after"));
   switch (code) {
@@ -175,6 +175,7 @@ export function describeReason(reason) {
       const name = { brand: t("브랜드", "Brand"), terms: t("브랜드 별칭", "Brand aliases"), hosts: t("소유 도메인", "Owned domains"), prefixes: t("소유 URL 경로", "Owned URL prefixes") }[field];
       return t(`${name} 설정 다름`, `${name} settings differ`);
     }
+    case "mention-rule-differs": return (brand ? `${brand}: ` : "") + t("언급 집계 규칙이 달라 비교할 수 없음. 저장해 둔 관측 파일을 같은 버전으로 다시 집계하세요", "Mention counting rules differ, so the results are not comparable. Re-run both observation files with the same version");
     case "no-common-pairs": return t("조건이 같은 공통 관측 쌍 없음", "No observation pairs with matching conditions");
     case "missing-conditions": return t(`수집 조건 미기록 ${count}건 (${fields.join(", ")})`, `${count} records lack collection conditions (${fields.join(", ")})`);
     case "duplicate-runs": return t(`같은 조건·회차가 중복돼 짝짓지 않은 레코드 ${count}건`, `${count} records share conditions and run number, so they were not paired`);
