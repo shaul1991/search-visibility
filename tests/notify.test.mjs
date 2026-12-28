@@ -522,3 +522,18 @@ test("titles that become shared are new even when another counterpart was not re
   assert.deepEqual(local(["z.html", "b.html"], ["a, b.html"], "a, b.html"), [0, 1]);
   assert.deepEqual(local(["z.html", "a, b.html"], ["new.html"], "a, b.html"), [1, 0]);
 });
+
+test("an image-only page keeps its warning when a few characters are added", async t => {
+  const images = '<img src="/1.png"><img src="/2.png"><img src="/3.png"><img src="/4.png">';
+  const label = { ko: "이미지 위주 본문 /", en: "Image-only content /" };
+  for (const locale of ["ko", "en"]) {
+    for (const [first, second] of [["", "문의 02"], ["문의 02", ""]]) {
+      const page = text => `<html lang="ko"><head><title>제목</title></head><body>${images}${text}</body></html>`;
+      const result = await auditTwice(t, state => ({ "/": page(state === "before" ? first : second) }), {}, locale);
+      for (const report of [result.before, result.after]) {
+        assert.ok(report.site.pages[0].results.some(({ level, item }) => level === "WARN" && `${item} /` === label[locale]));
+      }
+      assert.deepEqual([...result.added, ...result.resolved].filter(name => name === label[locale]), [], locale);
+    }
+  }
+});
