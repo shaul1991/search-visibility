@@ -14,6 +14,10 @@ export function summarizeReportForNotification(report) {
       else if (item.level === "INFO") info += 1;
     }
   }
+  // 사이트맵 읽기 실패는 페이지 결과에 없으므로 따로 세어 FAIL에 더한다. --crawl의 실패는 crawl.sitemap에 있다.
+  const sitemapErrors = [report?.site, report?.site?.crawl?.sitemap]
+    .reduce((sum, source) => sum + (source?.sitemapsFailed ?? source?.discoveryErrors?.length ?? 0), 0);
+  fail += sitemapErrors;
   const brokenLinks = report?.site?.crawl?.brokenLinks?.length || 0;
   const orphanPages = report?.site?.crawl?.orphanPages?.length || 0;
   const aiTotal = report?.ai?.total || 0;
@@ -27,6 +31,7 @@ export function summarizeReportForNotification(report) {
     fail,
     warn,
     info,
+    sitemapErrors,
     brokenLinks,
     orphanPages,
     aiTotal,
@@ -53,6 +58,9 @@ export function formatSummaryLines(summary, locale = "ko") {
         `Pages: ${summary.pages} · FAIL ${summary.fail} · WARN ${summary.warn} · INFO ${summary.info}`
       ),
     ];
+    if (summary.sitemapErrors > 0) {
+      lines.push(t(`사이트맵 읽기 실패 ${summary.sitemapErrors}건(FAIL에 포함)`, `Sitemaps that could not be read: ${summary.sitemapErrors} (included in FAIL)`));
+    }
     if (summary.brokenLinks > 0 || summary.orphanPages > 0) {
       lines.push(
         t(
