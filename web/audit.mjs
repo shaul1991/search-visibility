@@ -13,6 +13,7 @@ import {
 } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { analyzeJsonLd, describeBlockResult, describeOmittedBlocks, pageFindings } from "../skills/seo-orchestrator/scripts/structured-data.mjs";
 import { renderingEvidence } from "../skills/seo-orchestrator/scripts/rendering-evidence.mjs";
+import { imageEvidence, imageFindings } from "../skills/seo-orchestrator/scripts/image-content.mjs";
 import { extractSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
 import { detectFramework } from "../skills/seo-orchestrator/scripts/framework-detect.mjs";
 
@@ -345,7 +346,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       pushItem("access", "WARN", t("리다이렉트", "Redirects"), t(`${hops}홉 리다이렉트 체인 감지 → ${finalUrl.href}`, `${hops}-hop redirect chain → ${finalUrl.href}`));
     }
 
-    function finishAudit({ indexing, canonical, hreflang, structuredData, preview, framework, rendering, draftPage }) {
+    function finishAudit({ indexing, canonical, hreflang, structuredData, preview, framework, rendering, images, draftPage }) {
       const counts = { PASS: 0, WARN: 0, FAIL: 0, INFO: 0 };
       for (const item of items) counts[item.level]++;
       // 목록에서 생략한 JSON-LD 블록과 색인 지시도 건수와 점수에 포함한다.
@@ -380,6 +381,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
         ciRules,
         ciScore,
         ...(rendering && { renderingEvidence: rendering }),
+        ...(images && { images }),
         ...(ciGate && { ciGate }),
         ...(sarif && { sarif: ciGateSarif(ciGate) }),
         ...(drafts && { generation: drafts }),
@@ -441,6 +443,9 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     } else {
       pushItem("indexing", "INFO", "<h1>", t(`<h1>이 ${page.h1.length}개 있습니다`, `${page.h1.length} <h1> headings found`));
     }
+
+    const images = imageEvidence(pageRes.body || "", { bodyComplete: !truncated });
+    for (const { level, label, detail } of imageFindings(images, locale)) pushItem("indexing", level, label, detail);
 
     // Fetch API는 반복된 헤더를 쉼표로 합친다. 판정 근거에 원문을 함께 남긴다.
     const xRobots = pageRes.headers["x-robots-tag"] ? [pageRes.headers["x-robots-tag"]] : [];
@@ -599,6 +604,7 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       }),
       framework: detectFramework({ html: htmlSource, meta: page.meta }),
       rendering: renderingEvidence(htmlSource, { parsed: page, structuredData, bodyComplete: !truncated }),
+      images,
       draftPage: generation ? pageEvidenceFromHtml(pageRes.body, finalUrl.href, {
         robotsHeaders: xRobots, mergedHeaders: true, bodyComplete: !truncated, parsed: page,
       }) : undefined,

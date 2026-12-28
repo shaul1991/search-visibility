@@ -39,6 +39,8 @@ const aliases = {
   "llms-full-txt": ["/llms-full.txt"],
   "link-check": ["<a href>", "Fragment links", "fragment 링크", "javascript: links", "javascript: 링크"],
   "rendering-evidence": ["Server-rendered HTML body", "서버 HTML 본문"],
+  images: ["Images", "이미지"],
+  "image-content": ["Image-only content", "이미지 위주 본문"],
   "json-ld": ["JSON-LD"],
   "event-count": ["Event count", "Event 개수"],
   "event-regions": ["Event regions", "Event 지역"],

@@ -184,6 +184,22 @@ export const TECHNICAL_CHECK_HELP = {
     "浏览器和搜索爬虫跟随可导航的 HTML 链接。审查依据 href 和抓取响应检查页面发现及失效链接。",
     google + "crawling-indexing/links-crawlable"
   ),
+  images: entry(
+    "Search engines and screen readers use alt text to understand an image. An empty alt marks a decorative image, so only images with no alt attribute are counted as missing.",
+    "검색엔진과 화면 낭독기는 alt 문구로 이미지 내용을 파악합니다. 빈 alt는 장식용 표시이므로 alt 속성이 아예 없는 이미지만 누락으로 셉니다.",
+    "検索エンジンとスクリーンリーダーは alt テキストから画像の内容を把握します。空の alt は装飾用を示すため、alt 属性自体がない画像だけを不足として数えます。",
+    "Los buscadores y los lectores de pantalla usan el texto alt para entender una imagen. Un alt vacío indica una imagen decorativa, así que solo se cuentan como faltantes las imágenes sin atributo alt.",
+    "搜索引擎和屏幕阅读器通过 alt 文本理解图片内容。空 alt 表示装饰图片，因此仅将完全没有 alt 属性的图片计为缺失。",
+    google + "appearance/google-images"
+  ),
+  "image-content": entry(
+    "This audit compares the text and images in the main content, leaving out site menus and footers. It reads HTML text and alt, and does not see CSS background images or text drawn inside an image.",
+    "사이트 메뉴와 바닥글을 뺀 본문의 글자와 이미지를 비교합니다. HTML 글자와 alt만 읽으며 CSS 배경 이미지와 이미지 안의 글자는 확인하지 않습니다.",
+    "サイトメニューとフッターを除いた本文の文字と画像を比較します。HTML テキストと alt だけを読み取り、CSS の背景画像や画像内の文字は確認しません。",
+    "La auditoría compara el texto y las imágenes del contenido principal, sin menús ni pies de página. Lee el texto HTML y alt; no detecta imágenes de fondo CSS ni el texto dibujado dentro de una imagen.",
+    "审查会排除网站菜单和页脚，比较正文中的文字和图片。仅读取 HTML 文本和 alt，不检查 CSS 背景图片或图片内的文字。",
+    google + "appearance/google-images"
+  ),
   "json-ld": entry(
     "Search engines can read JSON-LD in HTML to understand entities and check eligibility for supported rich results. The finding describes observed syntax or feature requirements.",
     "검색엔진은 HTML의 JSON-LD로 페이지의 개체를 이해하고 지원하는 리치 결과의 자격을 확인할 수 있습니다. 이 항목은 문법이나 기능별 조건을 점검합니다.",

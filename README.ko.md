@@ -72,7 +72,7 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 
 | 기능 | 확인할 수 있는 것 |
 | --- | --- |
-| 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD |
+| 기술 진단 | HTTP 리다이렉트·robots.txt·색인 지시·canonical·사이트맵·hreflang·공유 태그·JSON-LD·이미지 alt |
 | `llms.txt` 감사 | 선택 파일인 마크다운 인덱스 `/llms.txt`와 전체 문서 묶음 `/llms-full.txt`(`s` 포함)를 검사합니다. 직접 반환된 HTTP 404·410은 INFO, HTTP 200의 HTML 응답은 FAIL, HTTP 403은 파일 존재 여부 미확인입니다. Google 검색은 AI 기능을 포함해 이 파일을 사용하지 않습니다. [인덱스 제안](https://llmstxt.org/) · [문서 묶음 관례](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 검색 가이드](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ko#mythbusting) |
 | 내부 링크 크롤링 (`--crawl`) | 동일 출처 BFS 탐색으로 깨진 링크(4xx/5xx)·리다이렉트 체인/루프·사이트맵 고아 페이지 탐지 |
 | CI 게이트 (`--fail-on`) | 배포 전에 선택한 색인·canonical·AI 검색 크롤러 규칙의 통과 여부 확인(PR 게이트는 `--init-ci`, 주간 GitHub Actions 점검·이력·추이 대시보드·선택 알림·선택 BYOK 프로브는 `--init-monitor`, [주간 모니터링](#주간-모니터링---init-monitor) 참고) |
@@ -297,6 +297,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 - **robots.txt** 규칙은 최종 URL의 경로와 쿼리에 적용합니다. robots.txt를 읽지 못하면(429·5xx·타임아웃·네트워크 오류) 크롤러 접근은 **미확인**이며 "허용"으로 표시하지 않습니다. 웹 체크리스트와 확장은 토글을 없애고 AI 프롬프트도 robots.txt 변경을 지시하지 않습니다. JSON은 `"decision": "unknown"`, `"allowed": null`입니다(웹 API는 이 봇을 `crawlerMatrix`가 아닌 `crawlerUnverified`에 담습니다). 404는 문서화된 "제한 규칙 없음" 근거를 표시합니다.
 - **Kimi·DeepSeek.** `Kimi-SearchBot`(검색)과 `Kimi-User`(사용자 요청)를 차단하는 규칙은 WARN입니다. Kimi는 사용자 요청에는 robots.txt가 직접 적용되지 않을 수 있다고 설명합니다. 학습용 `KimiBot` 차단은 INFO입니다. DeepSeek 검색 문서에는 크롤러 이름과 robots.txt 처리 방식이 없어 접근 여부를 판정할 수 없습니다.
 - **색인 차단**(robots 메타·`X-Robots-Tag`의 `noindex`·`none`·날짜가 지난 `unavailable_after`, 해석할 수 없는 날짜는 판정하지 않음)은 대상 봇·출처·지시값과 함께 점수 위에 표시합니다. 의도적으로 제외한 페이지는 `intentionallyExcluded`, `--expect-excluded` 또는 웹·확장 체크박스로 지정합니다. 확장의 현재 탭 점검은 HTTP 상태와 헤더를 미관측으로 표시합니다. 결과가 아주 많으면 차단 근거는 50건, JSON-LD 블록 상세는 200개까지 표시하고 생략한 수를 알립니다.
+- **이미지**: 이미지 수와 `alt` 속성이 없는 이미지 수를 표시합니다. 빈 `alt`는 장식용 표시이므로 누락으로 세지 않습니다. 메뉴와 하단에 글자가 많아도 본문이 이미지 위주이고 글자가 적으면 경고합니다. CSS 배경 이미지는 확인하지 않습니다.
 - **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
 - **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.
 - **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.

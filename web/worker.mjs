@@ -5,6 +5,7 @@ import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, 
 import { CI_GATE_COPY, renderCiGate } from "../skills/seo-orchestrator/scripts/ci-gate-copy.mjs";
 import { parseGenerationTargets, validateRobotsPolicy } from "../skills/seo-orchestrator/scripts/generate-assets.mjs";
 import { LLMS_STATUS_COPY, llmsContentFinding, llmsHttpFinding, llmsPromptLines, localizeLlmsItems } from "../skills/seo-orchestrator/scripts/llms-status.mjs";
+import { IMAGE_COPY, imageFindings, localizeImageItems } from "../skills/seo-orchestrator/scripts/image-content.mjs";
 import { PAGE_ACCESS_COPY, describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt } from "../skills/seo-orchestrator/scripts/page-access.mjs";
 import { ROADMAP_COPY, downloadJson, renderDrafts } from "../skills/seo-orchestrator/scripts/roadmap-copy.mjs";
 import { SOCIAL_PREVIEW_COPY, SOCIAL_PREVIEW_PLATFORMS, renderSocialPreview } from "../skills/seo-orchestrator/scripts/social-preview.mjs";
@@ -432,6 +433,9 @@ function renderHtml(origin) {
     const llmsContentFinding = ${llmsContentFinding.toString()};
     const llmsPromptLines = ${llmsPromptLines.toString()};
     const localizeLlmsItems = ${localizeLlmsItems.toString()};
+    const IMAGE_COPY = ${JSON.stringify(IMAGE_COPY)};
+    const imageFindings = ${imageFindings.toString()};
+    const localizeImageItems = ${localizeImageItems.toString()};
     const AUDIT_CHECK_HELP = ${JSON.stringify(AUDIT_CHECK_HELP)};
     const AUDIT_HELP_COPY = ${JSON.stringify(AUDIT_HELP_COPY)};
     const FINDING_HELP_ALIASES = ${JSON.stringify(FINDING_HELP_ALIASES)};
@@ -944,7 +948,7 @@ function renderHtml(origin) {
       if (issue) return pageAccessPrompt(data.finalUrl, issue, currentLang, verifyCmd);
 
       const llms = data.llms || [];
-      const issues = localizeLlmsItems(data.items || [], llms, currentLang).filter((i) => i.level === "FAIL" || i.level === "WARN");
+      const issues = localizeImageItems(localizeLlmsItems(data.items || [], llms, currentLang), data.images, currentLang).filter((i) => i.level === "FAIL" || i.level === "WARN");
       const blockedSearch = (data.crawlerMatrix || []).filter((b) => ["search", "ai-search", "ai-user"].includes(b.role) && b.allowed === false);
       const unreadBots = (data.crawlerUnverified || []).length > 0;
       const llmsHints = llmsPromptLines(llms, currentLang);
@@ -1130,7 +1134,7 @@ function renderHtml(origin) {
       const changes = getBotChanges(data);
 
       const catOrder = ["access", "indexing", "crawlers", "llms", "social", "structuredData", "platform"];
-      const items = localizeLlmsItems(data.items || [], data.llms || [], lang);
+      const items = localizeImageItems(localizeLlmsItems(data.items || [], data.llms || [], lang), data.images, lang);
       const catCards = catOrder.map((cat) => {
         const rows = items.filter((i) => i.category === cat);
         if (!rows.length) return "";

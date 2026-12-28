@@ -308,6 +308,8 @@ async function collectInPage(draftsOnly = false) {
   const selectedText = window.getSelection ? window.getSelection().toString().trim().slice(0, 2048) : "";
   const bodyEl = document.querySelector("main, article, [role=main]") ?? document.body;
   const visibleBodyText = bodyEl?.innerText?.trim() || "";
+  const bodyHtml = document.body?.outerHTML;
+  const bodyLimit = 2 * 1024 * 1024;
 
   return {
     url: location.href,
@@ -327,6 +329,8 @@ async function collectInPage(draftsOnly = false) {
     firstH1: h1s[0]?.textContent?.trim().slice(0, 80) || "",
     jsonLd,
     domHints,
+    bodyHtml: bodyHtml?.slice(0, bodyLimit),
+    bodyTruncated: bodyHtml?.length > bodyLimit,
     visibleBodyChars: visibleBodyText.replace(/\s+/gu, " ").length,
     robots,
     llmsTxt,

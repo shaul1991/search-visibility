@@ -1,5 +1,10 @@
 # 변경 이력
 
+## Unreleased
+
+- **Added — 이미지 점검(CLI·MCP·웹·Chrome 확장)**: 이미지 수, `alt` 속성이 없는 이미지 수, 장식용(빈 alt) 이미지 수를 `images` 필드와 결과에 표시합니다. 본문이 이미지 위주이고 글자가 적으면 "이미지 위주 본문" 경고를 냅니다. 메뉴와 하단 글자는 본문에서 빼고 판정하며, `div`로 만든 메뉴도 본문 앞에 나온 링크 목록이면 뺍니다. 웹과 확장은 5개 언어로 표시하고 AI 수정 프롬프트에 경고를 넣습니다. [판정 기준](docs/page-signals.ko.md)
+- **Changed — 경고와 점수**: 이미지 위주 본문에는 CLI의 "서버 HTML 본문" 경고 대신 이미지 경고가 나옵니다. 지금까지 지적이 없던 이미지 위주 페이지는 WARN이 1건 늘어 웹·확장의 체크리스트 점수가 내려갈 수 있습니다. 점검 규칙 버전(`site.ruleset`)을 5로 올려, 이전 보고서와는 FAIL·WARN 증감을 계산하지 않습니다. CI 점수와 기존 글자 수(`renderingEvidence.bodyChars`, "서버 HTML 본문"의 글자 수) 계산은 그대로입니다.
+
 ## 1.10.1 (2026-12-11)
 
 - **Fixed — 웹 체크리스트(workers.dev)**: Worker 주소에서 점검 결과 대신 `__name is not defined`가 뜨던 문제를 Worker 번들 설정(`keep_names: false`)으로 고쳤습니다. Worker를 workers.dev 주소로 열어도 canonical, `og:url`, JSON-LD `url`, `sitemap.xml`, `robots.txt`의 Sitemap, `llms.txt` 링크는 공식 도메인 `https://search-visibility.js.org/`를 가리키고, 점검·배지 API는 Worker 주소를 그대로 씁니다.

@@ -71,7 +71,7 @@ test("site finding changes are withheld when observation, intent or rules differ
 
 test("audits record the ruleset used for site comparisons", async () => {
   const result = await auditSite({ targets: ["good.html"], baseDir: new URL("./fixtures/", import.meta.url).pathname });
-  assert.equal(result.ruleset, 4);
+  assert.equal(result.ruleset, 5);
 });
 
 test("two Naver records for the same period are ordered by update date and not treated as two periods", () => {
