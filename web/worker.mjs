@@ -537,6 +537,7 @@ function renderHtml(origin) {
         promptCopied: "프롬프트 복사됨!",
         toolsTitle: "공식 검증 도구로 이어서 확인",
         truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
+        singlePageNote: "한 페이지만 점검합니다. 다른 페이지와 제목이나 설명이 같은지는 확인하지 않았습니다.",
         importTitle: "자료 가져오기 · 보고서 비교",
         importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 최대 열 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
@@ -613,6 +614,7 @@ function renderHtml(origin) {
         promptCopied: "Prompt Copied!",
         toolsTitle: "Verify further with official tools",
         truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
+        singlePageNote: "This audit reads one page. Whether other pages use the same title or description was not checked.",
         importTitle: "Import data & compare reports",
         importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.",
         importLink: "Open import & compare",
@@ -689,6 +691,7 @@ function renderHtml(origin) {
         promptCopied: "コピー完了!",
         toolsTitle: "公式検証ツールでさらに確認",
         truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
+        singlePageNote: "1ページのみを診断します。他のページとタイトルや説明が重複していないかは確認していません。",
         importTitle: "データの取り込みとレポート比較",
         importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、最大10件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
@@ -765,6 +768,7 @@ function renderHtml(origin) {
         promptCopied: "¡Prompt copiado!",
         toolsTitle: "Verificar con herramientas oficiales",
         truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
+        singlePageNote: "Esta auditoría lee una sola página. No se comprobó si otras páginas usan el mismo título o la misma descripción.",
         importTitle: "Importar datos y comparar informes",
         importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara hasta diez.",
         importLink: "Abrir importación y comparación",
@@ -841,6 +845,7 @@ function renderHtml(origin) {
         promptCopied: "已复制提示词!",
         toolsTitle: "使用官方工具进一步验证",
         truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
+        singlePageNote: "仅检查一个页面，未确认其他页面是否使用相同的标题或描述。",
         importTitle: "导入数据并对比报告",
         importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一份已保存的 report.json，或比较最多十份报告。",
         importLink: "打开导入与对比页面",
@@ -1199,6 +1204,7 @@ function renderHtml(origin) {
             (data.framework?.name ? '<div class="fw-pill">' + esc(data.framework.name) + '</div>' : '') +
             '<div style="font-size:13px;color:var(--muted);margin-top:4px">' + esc(data.pageAccess ? accessCopy[data.pageAccess.reason] : data.preview?.title || "") + '</div>' +
             (data.truncated ? '<p class="bot-hint" style="margin-top:8px"><strong>' + esc(c.truncatedNote) + '</strong></p>' : '') +
+            (data.pageAccess ? '' : '<p class="bot-hint" style="margin-top:8px">' + esc(c.singlePageNote) + '</p>') +
             '<div class="actions">' +
               '<button type="button" class="btn-outline" id="copy-link-btn">' + esc(c.copyLink) + '</button>' +
               '<button type="button" class="btn-outline" id="copy-badge-btn">' + esc(badgeCopy.copyBadge) + '</button>' +

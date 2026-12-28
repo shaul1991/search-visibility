@@ -299,6 +299,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 - **색인 차단**(robots 메타·`X-Robots-Tag`의 `noindex`·`none`·날짜가 지난 `unavailable_after`, 해석할 수 없는 날짜는 판정하지 않음)은 대상 봇·출처·지시값과 함께 점수 위에 표시합니다. 의도적으로 제외한 페이지는 `intentionallyExcluded`, `--expect-excluded` 또는 웹·확장 체크박스로 지정합니다. 확장의 현재 탭 점검은 HTTP 상태와 헤더를 미관측으로 표시합니다. 결과가 아주 많으면 차단 근거는 50건, JSON-LD 블록 상세는 200개까지 표시하고 생략한 수를 알립니다.
 - **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
 - **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.
+- **같은 제목·설명**: 한 번에 여러 페이지를 점검하면(`targets`, 사이트맵, `audit_site`) 같은 사이트의 색인 대상 페이지 중 제목이나 설명이 같은 페이지에 WARN을 표시하고 나머지 페이지를 나열합니다. 색인 제외 페이지, 점검에 실패한 페이지, 언어판, canonical이 다른 URL을 가리키는 페이지는 비교하지 않습니다. 호스트만 다른 canonical(스테이징 사본 등)은 그 페이지 자신으로 봅니다. 한 페이지 점검(웹 체크리스트, 확장, `audit_url`)과 `--crawl` 실행에서는 비교하지 않습니다.
 - **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.
 - **모든 채널이 같은 판정**을 사용합니다. CLI, MCP, 웹 체크리스트, 확장은 같은 크롤러 목록을 같은 수준으로 점검하고(예: Googlebot 차단은 FAIL), robots.txt는 앞 500KiB(Google 문서의 상한)까지 읽으며, 복사하는 확인 명령의 URL은 따옴표로 감쌉니다. 채널이 관측할 수 없는 항목은 화면에 알립니다([채널 일치 범위와 플랫폼 제한](docs/channel-parity.md)). `compare`가 비교하지 않는 입력은 `notCompared`에 나열합니다.
 

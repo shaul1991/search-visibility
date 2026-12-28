@@ -1,5 +1,10 @@
 # 변경 이력
 
+## 미출시
+
+- **Added — 여러 페이지의 같은 제목·설명 경고**: CLI와 MCP `audit_site`·`build_report`가 한 번에 점검한 같은 사이트의 색인 대상 페이지끼리 제목과 설명을 비교하고, 값이 같으면 각 페이지에 WARN과 나머지 페이지 목록을 표시합니다. 색인 제외 페이지, 점검에 실패한 페이지, 언어판(hreflang으로 연결되거나 `<html lang>`이 다른 페이지), canonical이 다른 URL을 가리키는 페이지는 비교하지 않습니다. 호스트만 다른 canonical은 스테이징 사본으로 보고 비교합니다. `--crawl` 실행에서는 시작 페이지만 자세히 점검하므로 비교하지 않습니다. 웹 체크리스트와 Chrome 확장은 한 페이지만 읽으므로 비교하지 않았다는 안내를 5개 언어로 표시합니다.
+- **Changed — 기존 점검에 미치는 영향**: CI 규칙 점수와 `--fail-on error` 결과는 그대로입니다. 제목이나 설명이 같은 페이지가 있으면 WARN 건수가 늘고, `--fail-on warning`(MCP `severity: "warning"`)은 새로 실패할 수 있습니다. `--notify-on warn`을 쓰는 알림도 새로 발송될 수 있습니다. 점검 규칙 버전(`site.ruleset`)이 5로 올라 이전 버전 보고서와는 FAIL·WARN 증감을 계산하지 않습니다.
+
 ## 1.10.1 (2026-12-11)
 
 - **Fixed — 웹 체크리스트(workers.dev)**: Worker 주소에서 점검 결과 대신 `__name is not defined`가 뜨던 문제를 Worker 번들 설정(`keep_names: false`)으로 고쳤습니다. Worker를 workers.dev 주소로 열어도 canonical, `og:url`, JSON-LD `url`, `sitemap.xml`, `robots.txt`의 Sitemap, `llms.txt` 링크는 공식 도메인 `https://search-visibility.js.org/`를 가리키고, 점검·배지 API는 Worker 주소를 그대로 씁니다.
