@@ -67,11 +67,37 @@ function observationDate(value, field) {
   return text;
 }
 
+// 이름 바로 뒤에 붙어도 이름의 언급으로 보는 조사.
+const PARTICLE = "은|는|이|가|을|를|의|에|에서|에게|와|과|도|로|으로|만|까지|부터|처럼|보다|입니다|이다";
+
+// 한글 이름은 조사 결합('에서는', '만의')과 '이다'의 활용('이라는', '이며')까지 센다.
+// 받침에 맞는 형태만 인정하고, '아리랑'·'바나나'·'지니며'처럼 다른 낱말이 되기 쉬운
+// 받침 없는 이름의 준말과 '대로'·'하고'·'인'은 넣지 않는다.
+function hangulParticle(syllable) {
+  const final = (syllable.charCodeAt(0) - 0xac00) % 28;
+  const and = final ? "과" : "와";
+  const to = final && final !== 8 ? "으로" : "로"; // 8은 ㄹ 받침
+  const quote = "라(?:는|면|도|서|며|고(?:는|도)?|기보다(?:는)?)|란";
+  const past = "(?:다|고|던|으며|지만|는데|습니다)";
+  const copula = `이(?:며|고|자|면|지만|므로|니까|거나|기도|었${past})|인데(?:요|도)?|인지|인가(?:요)?|입니(?:다만|까)|` +
+    (final ? `이(?:${quote}|라|나|랑|든|든지|야말로|어서|에요|죠)` : `${quote}|였${past}|여서|예요|죠`);
+  return `${PARTICLE}|${copula}|` +
+    `(?:에서|에게|에게서|한테|한테서|에|${to}|${to}서|${to}써|${to}부터|${and}|까지|부터|처럼|만큼)(?:는|도|만|만은|만의|의)?|` +
+    `만(?:은|의|도|을|이|으로|으로는|으로도)|보다(?:는|도)|(?:에서|에게)(?:부터|까지|처럼|보다)|(?:에|${to})까지|` +
+    "까지(?:가|를)|부터가|조차(?:도)?|마저(?:도)?|마다|밖에|께서(?:는|도)?|뿐(?:만|이다|이며|이고|입니다)?";
+}
+
+// 한글로 끝나는 이름의 언급 판정 규칙 버전. 판정이 달라지게 고치면 올린다.
+// 기록이 없으면 1(1.10.1까지의 규칙)이다. 다른 이름은 두 규칙의 결과가 같아 기록하지 않는다.
+const MENTION_RULE = 2;
+const endsInHangul = name => /[가-힣]$/.test(name.normalize("NFKC"));
+
 function termPattern(term) {
-  const escaped = term.normalize("NFKC").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const name = term.normalize("NFKC");
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const word = "[\\p{L}\\p{N}\\p{M}_]";
   // 한글 조사까지 하나의 경계로 처리한다. '가온은'은 가온의 언급이지만 '가온누리'는 별개다.
-  const particle = "(?:은|는|이|가|을|를|의|에|에서|에게|와|과|도|로|으로|만|까지|부터|처럼|보다|입니다|이다)";
+  const particle = endsInHangul(name) ? hangulParticle(name.at(-1)) : PARTICLE;
   return new RegExp(`(?<!${word})${escaped}(?=(?:${particle})?(?!${word}))`, "iu");
 }
 
@@ -132,6 +158,7 @@ function brandMatcher({ brand, aliases = [], domains = [], ownedUrlPrefixes = []
   const definition = {
     terms: [...terms.keys()].sort(), hosts: hosts.slice().sort(),
     prefixes: [...new Set(prefixes.map(({ origin, path }) => origin + path))].sort(),
+    ...([...terms.keys()].some(endsInHangul) && { mentionRule: MENTION_RULE }),
   };
   function match(body, urls) {
     const matchedTerms = [...terms.values()].filter(({ pattern }) => pattern.test(body)).map(({ name }) => name);

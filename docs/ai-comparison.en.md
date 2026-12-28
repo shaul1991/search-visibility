@@ -17,6 +17,7 @@
 
 - AI answers are paired only when all conditions above match. `paired` holds the mention and citation rates of the common pairs, their difference in percentage points, and the counts of pairs, one-sided answers, unverified records and failed attempts. Duplicate runs under the same conditions are never paired arbitrarily; when every record names a different model on both sides, they are paired per model. A side without answers (including failed collection) is unverified. The full-sample `mentionRate`/`citationRate` have a delta only when every answer on both sides is paired.
 - A different `brand`, `aliases`, `domains` or `ownedUrlPrefixes` withholds changes (different). Older reports without these settings or conditions are unverified with `delta: null`.
+- Reports that counted a name ending in Hangul with different mention rules (`definition.mentionRule`) get no rate change for that brand and no SoV change. Re-run both observation files with the same version to compare them.
 - Competitor rates and SoV changes appear only when every answer is paired.
 - See the [Search Console guide](search-console.en.md) for performance conditions.
 
