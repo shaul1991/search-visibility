@@ -122,7 +122,7 @@ npx -y search-visibility --init-monitor --url https://example.com --lang en
 - **审计 URL。** `--url` 写入默认 URL `SEARCH_VISIBILITY_DEFAULT_URL`，只保留源和路径，去除凭据、查询参数和 `#` 片段。若设置了仓库变量 `SEARCH_VISIBILITY_URL`（Settings → Secrets and variables → Actions → Variables），则以该变量为准。两者都没有时，审计步骤会提示该设置位置并以退出码 2 失败。
 - **可选 Secrets。** `SLACK_WEBHOOK_URL` 和 `DISCORD_WEBHOOK_URL` 用于审计步骤发送告警。`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`PERPLEXITY_API_KEY` 只传给 AI 探测步骤，该步骤仅在仓库根目录存在 `prompts.json`（`--probe` 格式）时运行。探测失败不会中止整个运行。调用服务商 API 可能产生费用。
 - **权限。** `audit` 作业为只读（`contents: read`，checkout 不保留凭据），负责审计、可选探测和看板，并将 `reports/` 作为保留 1 天的 artifact 交给 `commit` 作业。只有提交报告的 `commit` 作业拥有 `contents: write`。如果推送因 403 失败，请在 Settings → Actions → General → Workflow permissions 中允许 Read and write permissions，并检查分支保护规则。
-- **固定版本。** 所有 `npx` 调用都固定为生成该文件的版本，例如 `search-visibility@1.10.1`。升级时请替换文件中所有 `@<版本>`。
+- **固定版本。** 所有 `npx` 调用都固定为生成该文件的版本，例如 `search-visibility@1.11.0`。升级时请替换文件中所有 `@<版本>`。
 - **运行时间。** 每周一 00:00 UTC（`cron: "0 0 * * 1"`）使用 `--crawl` 审计。如需立即运行，请使用 Actions → Search Visibility Monitor → Run workflow，或运行 `gh workflow run search-visibility-monitor.yml`。
 - **查看结果。** 每次运行都会提交 `reports/history/<日期>/` 和看板 `reports/dashboard/index.html`。第 1 次运行复制当次报告，第 2 次为两次运行的前后对比，从第 3 次起显示最近最多 10 次的趋势报告。看板是提交到仓库的静态 HTML，可在本地打开，或通过 GitHub Pages 发布后查看。
 - **报告语言。** 仅支持 `--lang en` 和 `--lang ko`。未指定 `--lang` 时，由 `LC_ALL`、`LC_MESSAGES`、`LANG` 中第一个已设置的值决定：以 `ko` 开头为韩文，否则为英文。从网页或扩展的日文、西班牙文、中文界面复制的工作流会生成英文报告。

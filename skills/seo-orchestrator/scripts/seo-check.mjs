@@ -365,7 +365,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     const enc = page.headers["content-encoding"] || "";
     if (!/gzip|deflate|br/i.test(enc)) add("INFO", t("공유", "Sharing"), t("압축", "Compression"), t("HTML 응답에 gzip/deflate 없음 — Meta 크롤러는 gzip·deflate 지원 요구", "HTML response lacks gzip or deflate. Meta crawlers require gzip or deflate support"), "social-preview");
     let lastOgIndex = -1;
-    for (const tag of html.matchAll(/<meta\b[^>]*property\s*=\s*["']og:/gi)) lastOgIndex = tag.index;
+    for (const tag of html.matchAll(/<meta\b[^>]*/gi)) if (/property\s*=\s*["']og:/i.test(tag[0])) lastOgIndex = tag.index;
     const lastOgByte = lastOgIndex < 0 ? 0 : Buffer.byteLength(html.slice(0, lastOgIndex));
     if (lastOgByte > 1024 * 1024) add("WARN", t("공유", "Sharing"), t("og 위치", "Open Graph position"), (currentLocale() === "en" ? `Open Graph tag at ${Math.round(lastOgByte / 1024)} KB in HTML. Meta reads the first 1 MB` : `og 태그가 HTML ${Math.round(lastOgByte / 1024)}KB 지점 — Meta는 첫 1MB만 읽음`), "social-preview");
     if (/http-equiv\s*=\s*["']?refresh/i.test(html)) add("WARN", t("네이버", "Naver"), "meta refresh", t("있음 — 네이버 소유 확인·수집에서 해석하지 않음. HTTP 리다이렉트 사용", "Present. Naver does not interpret this for verification or crawling. Use an HTTP redirect"), "naver-search");

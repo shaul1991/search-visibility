@@ -122,7 +122,7 @@ npx -y search-visibility --init-monitor --url https://example.com --lang en
 - **診断 URL。** `--url` の値は既定の URL `SEARCH_VISIBILITY_DEFAULT_URL` として、オリジンとパスだけが入ります。認証情報・クエリ・`#` 以降は除外されます。リポジトリ変数 `SEARCH_VISIBILITY_URL`（Settings → Secrets and variables → Actions → Variables）があればそちらが優先されます。どちらもない場合、診断ステップがこの設定場所を案内して終了コード 2 で失敗します。
 - **任意のシークレット。** `SLACK_WEBHOOK_URL` と `DISCORD_WEBHOOK_URL` は診断ステップの通知に使います。`OPENAI_API_KEY`、`ANTHROPIC_API_KEY`、`GEMINI_API_KEY`、`PERPLEXITY_API_KEY` は AI プローブのステップにだけ渡されます。このステップはリポジトリ最上位に `prompts.json`（`--probe` の形式）があるときだけ実行され、失敗しても実行全体は止まりません。プロバイダー API の呼び出しには費用がかかる場合があります。
 - **権限。** `audit` ジョブは読み取り専用です（`contents: read`、認証情報を残さない checkout）。診断・任意のプローブ・ダッシュボードを実行し、`reports/` を保持期間1日の artifact として `commit` ジョブに渡します。`contents: write` を持つのは、レポートをコミットする `commit` ジョブだけです。push が 403 で失敗する場合は、Settings → Actions → General → Workflow permissions で Read and write permissions を許可し、ブランチ保護を確認してください。
-- **バージョン固定。** すべての `npx` 呼び出しは、ファイルを生成したリリース（例: `search-visibility@1.10.1`）に固定されます。更新するにはファイル内の `@<バージョン>` をすべて置き換えます。
+- **バージョン固定。** すべての `npx` 呼び出しは、ファイルを生成したリリース（例: `search-visibility@1.11.0`）に固定されます。更新するにはファイル内の `@<バージョン>` をすべて置き換えます。
 - **スケジュール。** 毎週月曜 00:00 UTC（`cron: "0 0 * * 1"`）に `--crawl` で診断します。すぐに実行するには Actions → Search Visibility Monitor → Run workflow、または `gh workflow run search-visibility-monitor.yml` を使います。
 - **結果の見方。** 実行ごとに `reports/history/<日付>/` とダッシュボード `reports/dashboard/index.html` をコミットします。1回目はその回のレポートのコピー、2回目は2回分の前後比較、3回目からは直近最大10回の推移レポートになります。リポジトリにコミットされる静的 HTML なので、ローカルで開くか GitHub Pages で公開して確認します。
 - **レポートの言語。** `--lang en` と `--lang ko` のみ対応です。`--lang` がない場合は、`LC_ALL`、`LC_MESSAGES`、`LANG` のうち最初に設定されている値が `ko` で始まれば韓国語、それ以外は英語です。Web と拡張機能の日本語・スペイン語・中国語の画面からコピーしたワークフローは英語のレポートを作ります。

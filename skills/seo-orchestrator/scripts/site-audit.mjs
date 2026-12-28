@@ -53,7 +53,7 @@ function xmlAttributes(token) {
 // Extract only the direct loc child of url or sitemap, excluding image/video extensions,
 // plus the xhtml:link language alternates of each url entry.
 function parseSitemap(xml) {
-  const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<\/?[\w:.-]+(?:\s+[^<>]*?)?\s*\/?>|[^<]+/gy;
+  const tokens = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<\/?[\w:.-]+(?:\s[^<>]*)?\/?>|[^<]+/gy;
   const stack = [];
   const locations = [];
   const alternates = [];
@@ -130,7 +130,8 @@ function skippedSitemapWarnings(skipped) {
     const urls = [...skipped].filter(([, value]) => value === reason).map(([url]) => url);
     if (!urls.length) return [];
     // 올바르지 않은 URL은 인증정보의 위치를 알 수 없으므로 마지막 @ 앞을 모두 가린다.
-    const show = url => (reason === "invalid" ? url.replace(/^(https?:[\\/]*)?.*@/is, "$1***@") : url).slice(0, 300);
+    const mask = url => (url.includes("@") ? `${/^https?:[\\/]*/i.exec(url)?.[0] ?? ""}***${url.slice(url.lastIndexOf("@"))}` : url);
+    const show = url => (reason === "invalid" ? mask(url) : url).slice(0, 300);
     const list = urls.slice(0, MAX_LISTED_SITEMAPS).map(show).join(", ") + (urls.length > MAX_LISTED_SITEMAPS ? ` … +${urls.length - MAX_LISTED_SITEMAPS}` : "");
     return [t(`사이트맵 ${urls.length}개를 읽지 않고 건너뛰었습니다. 이유: ${reasons[reason]} — ${list}`,
       `Sitemaps skipped without reading: ${urls.length}. Reason: ${reasons[reason]} — ${list}`)];

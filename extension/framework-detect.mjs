@@ -115,12 +115,16 @@ export function detectFramework({ html = "", meta = {}, domHints = null } = {}) 
   const generator = String(meta.generator || domHints?.generator || "").toLowerCase();
   const src = String(html || "");
 
+  // 태그마다 '>' 앞까지만 한 번씩 읽어, 닫히지 않은 태그가 많아도 오래 걸리지 않게 한다.
+  const hasAttribute = (tags, attribute) => (src.match(tags) ?? []).some((tag) => attribute.test(tag));
+
   const pick = (id) => {
     const spec = FRAMEWORK_SPECS[id];
     return spec ? { id: spec.id, name: spec.name } : null;
   };
 
-  if (domHints?.hasNextData || /<script[^>]+id=["']__NEXT_DATA__["']|\/_next\/static\/|next-route-announcer/i.test(src) || generator.includes("next.js")) {
+  if (domHints?.hasNextData || /\/_next\/static\/|next-route-announcer/i.test(src) ||
+    hasAttribute(/<script[^>]+/gi, /^<script.+id=["']__NEXT_DATA__["']/is) || generator.includes("next.js")) {
     return pick("nextjs");
   }
   if (domHints?.hasNuxt || /id=["']__nuxt["']|window\.__NUXT__|\/_nuxt\//i.test(src) || generator.includes("nuxt")) {
@@ -147,7 +151,7 @@ export function detectFramework({ html = "", meta = {}, domHints = null } = {}) 
   if (domHints?.hasWordPress || /\/wp-content\/|\/wp-includes\//i.test(src) || generator.includes("wordpress")) {
     return pick("wordpress");
   }
-  if (domHints?.hasVite || /\/@vite\/client|type=["']module["'][^>]+src=["']\/src\/main\./i.test(src)) {
+  if (domHints?.hasVite || /\/@vite\/client/i.test(src) || hasAttribute(/type=["']module["'][^>]+/gi, /^type=["']module["'].+src=["']\/src\/main\./is)) {
     return pick("vite");
   }
   return null;
