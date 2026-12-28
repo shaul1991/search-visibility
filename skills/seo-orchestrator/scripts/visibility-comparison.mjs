@@ -171,17 +171,23 @@ function compareSearch(before, after) {
   };
 }
 
+const sameItems = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
+// 같은 이름을 다른 언급 판정 규칙으로 센 경우. 규칙 기록은 결과가 달라질 수 있는 이름에만 있다.
+const mentionRuleDiffers = (before, after) =>
+  sameItems(before.terms, after.terms) && (before.mentionRule ?? 1) !== (after.mentionRule ?? 1);
+
 // 언급·인용 판정에 영향을 주는 설정이 같아야 두 기간의 비율을 비교할 수 있다.
 function definitionReasons(before, after) {
   const missing = [["before", before], ["after", after]].filter(([, value]) => !value)
     .map(([side]) => ({ code: "missing-definition", side }));
   if (missing.length) return missing;
-  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
   const fields = [
     ...(before.brand.normalize("NFKC").toLowerCase() === after.brand.normalize("NFKC").toLowerCase() ? [] : ["brand"]),
-    ...["terms", "hosts", "prefixes"].filter(field => !same(before[field], after[field])),
+    ...["terms", "hosts", "prefixes"].filter(field => !sameItems(before[field], after[field])),
   ];
-  return fields.map(field => ({ code: "definition-changed", field }));
+  return [...fields.map(field => ({ code: "definition-changed", field })),
+    ...(mentionRuleDiffers(before, after) ? [{ code: "mention-rule-differs" }] : [])];
 }
 
 // 레코드를 엔진별로 한 번만 나눈다.
@@ -253,8 +259,11 @@ function compareCompetition(before, after, completeSample) {
     return a && b && a.own === b.own && JSON.stringify(a.definition) === JSON.stringify(b.definition);
   };
   const sameRoster = Boolean(before && after && keys.every(sameBrand));
+  const reasons = keys.filter(key => first.has(key) && last.has(key) && mentionRuleDiffers(first.get(key).definition, last.get(key).definition))
+    .map(key => ({ code: "mention-rule-differs", brand: last.get(key).brand }));
   return {
     sameRoster, completeSample,
+    reasons: reasons.map(reason => ({ ...reason, message: describeReason(reason) })),
     brands: keys.map(key => {
       const a = first.get(key);
       const b = last.get(key);
@@ -450,7 +459,8 @@ export function renderComparison({ before, after, site, searchPerformance: searc
   const competition = ai.competition;
   const competitionSection = competition ? `<section><h2>${t("경쟁사 Share of Voice (SoV)", "Competitive Share of Voice (SoV)")}</h2>
     ${help("ai-competition")}
-    <p>${t("SoV 증감은 양쪽의 브랜드와 설정이 같고 모든 답변이 같은 조건으로 짝지어질 때 표시합니다.", "SoV changes require the same brands and tracking settings on both sides, with every answer paired under matching conditions.")}</p>
+    <p>${t("SoV 증감은 양쪽의 브랜드·설정·언급 집계 규칙이 같고 모든 답변이 같은 조건으로 짝지어질 때 표시합니다.", "SoV changes require the same brands, tracking settings and mention counting rules on both sides, with every answer paired under matching conditions.")}</p>
+    ${competition.reasons?.length ? `<ul>${competition.reasons.map(reason => `<li>${html(describeReason(reason))}</li>`).join("")}</ul>` : ""}
     ${competition.brands.map(brand => table(brand.brand,
       row(t("관측 답변", "Observed answers"), brand.sampleSize) +
       row(t("언급률", "Mention rate"), brand.mentionRate, true) +

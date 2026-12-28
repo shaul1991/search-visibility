@@ -87,12 +87,17 @@ function hangulParticle(syllable) {
     "까지(?:가|를)|부터가|조차(?:도)?|마저(?:도)?|마다|밖에|께서(?:는|도)?|뿐(?:만|이다|이며|이고|입니다)?";
 }
 
+// 한글로 끝나는 이름의 언급 판정 규칙 버전. 판정이 달라지게 고치면 올린다.
+// 기록이 없으면 1(1.10.1까지의 규칙)이다. 다른 이름은 두 규칙의 결과가 같아 기록하지 않는다.
+const MENTION_RULE = 2;
+const endsInHangul = name => /[가-힣]$/.test(name.normalize("NFKC"));
+
 function termPattern(term) {
   const name = term.normalize("NFKC");
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const word = "[\\p{L}\\p{N}\\p{M}_]";
   // 한글 조사까지 하나의 경계로 처리한다. '가온은'은 가온의 언급이지만 '가온누리'는 별개다.
-  const particle = /[가-힣]$/.test(name) ? hangulParticle(name.at(-1)) : PARTICLE;
+  const particle = endsInHangul(name) ? hangulParticle(name.at(-1)) : PARTICLE;
   return new RegExp(`(?<!${word})${escaped}(?=(?:${particle})?(?!${word}))`, "iu");
 }
 
@@ -153,6 +158,7 @@ function brandMatcher({ brand, aliases = [], domains = [], ownedUrlPrefixes = []
   const definition = {
     terms: [...terms.keys()].sort(), hosts: hosts.slice().sort(),
     prefixes: [...new Set(prefixes.map(({ origin, path }) => origin + path))].sort(),
+    ...([...terms.keys()].some(endsInHangul) && { mentionRule: MENTION_RULE }),
   };
   function match(body, urls) {
     const matchedTerms = [...terms.values()].filter(({ pattern }) => pattern.test(body)).map(({ name }) => name);
