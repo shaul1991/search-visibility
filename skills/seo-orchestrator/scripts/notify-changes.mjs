@@ -47,19 +47,21 @@ function auditRecords(report) {
 
 function sitemapState(report) {
   const sources = sitemapSources(report);
-  const failures = source => source.sitemapsFailed ?? records(source.discoveryErrors).length;
-  const list = items => new Map(items.flatMap(source => records(source.discoveryErrors)).map(({ target, error }) => [target, error]));
-  // 선언 없이 찾아본 /sitemap.xml의 실패는 sitemapsFailed에 세지 않으므로 알림에서도 뺀다.
-  const errors = list(sources.filter(source => failures(source) > 0));
+  const count = source => source.sitemapsFailed ?? records(source.discoveryErrors).length;
+  // failedSitemaps가 없는 이전 보고서에서는 discoveryErrors를 쓴다. 선언 없이 찾아본 /sitemap.xml의 실패는 건수에 없으므로 뺀다.
+  const errors = new Map(sources.flatMap(source => source.failedSitemaps ?? (count(source) > 0 ? records(source.discoveryErrors) : []))
+    .map(({ target, error }) => [target, error]));
+  const failed = sources.reduce((sum, source) => sum + count(source), 0);
   return {
-    errors, unread: list(sources), read: sources.some(source => source.sitemapsRead > 0),
-    // 페이지 상한 뒤의 실패는 건수만 남고, 문서 10개나 합계 용량 상한에 걸리면 읽지 않은 사이트맵이 남는다.
-    partial: sources.reduce((sum, source) => sum + failures(source), 0) > errors.size ||
-      sources.some(source => source.truncated && (source.sitemapsRead >= 10 || records(source.warnings).some(text => /100 MiB/.test(text)))),
+    errors, read: sources.some(source => source.sitemapsRead > 0),
+    unread: new Set([...errors.keys(), ...sources.flatMap(source => [...records(source.discoveryErrors), ...records(source.unreadSitemaps)]).map(({ target }) => target)]),
+    // 이전 보고서에는 페이지 상한 뒤의 실패가 건수로만 남는다. 문서 10개 상한에 걸리면 요청하지 않은 사이트맵의 주소가 남지 않는다.
+    partial: failed > errors.size || sources.some(source => source.truncated && (source.sitemapsRead + count(source) >= 10 ||
+      (!source.unreadSitemaps && records(source.warnings).some(text => /100 MiB/.test(text))))),
   };
 }
 // 문제가 없는 쪽(absent)에서만 읽지 못한 사이트맵이 있으면 그 안의 선언을 확인할 수 없다.
-const sitemapsKnown = (absent, present) => !absent.partial && [...absent.unread.keys()].every(target => present.unread.has(target));
+const sitemapsKnown = (absent, present) => !absent.partial && [...absent.unread].every(target => present.unread.has(target));
 
 /** 문제가 없는 쪽(absent)이 그 문제를 확인할 근거를 읽지 못했는지 판단한다. 각 쪽은 { site, sitemaps, page }다. */
 function lacksEvidence({ label, detail }, absent, present) {
@@ -134,10 +136,11 @@ function comparePages(previous, current, changes) {
 
 function compareSitemaps(previous, current, changes) {
   const [before, after] = [sitemapState(previous), sitemapState(current)];
-  const known = (absent, present) => absent.read && sitemapsKnown(absent, present);
+  // 시간이나 용량 제한으로 확인하지 못한 사이트맵은 실패했는지도 정상인지도 알 수 없다.
+  const known = (target, absent, present) => absent.read && !absent.unread.has(target) && sitemapsKnown(absent, present);
   const item = ([target, error]) => ({ level: "FAIL", label: t("사이트맵 읽기 실패", "Sitemap could not be read"), detail: error, target });
-  for (const entry of after.errors) if (!before.errors.has(entry[0])) (known(before, after) ? changes.added : changes.unverified).push(item(entry));
-  for (const entry of before.errors) if (!after.errors.has(entry[0])) (known(after, before) ? changes.resolved : changes.unverified).push(item(entry));
+  for (const entry of after.errors) if (!before.errors.has(entry[0])) (known(entry[0], before, after) ? changes.added : changes.unverified).push(item(entry));
+  for (const entry of before.errors) if (!after.errors.has(entry[0])) (known(entry[0], after, before) ? changes.resolved : changes.unverified).push(item(entry));
 }
 
 function compareBrokenLinks(previous, current, changes) {

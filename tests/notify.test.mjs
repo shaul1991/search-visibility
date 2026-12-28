@@ -409,3 +409,42 @@ test("issues whose surrounding text or image response changed are not resolved",
     "/i.png": { body: state === "after" ? "<html>".padEnd(6000) : Buffer.alloc(3000) } }));
   assert.deepEqual([image.resolved, image.unverified], [[], ["og:image 용량 /"]]);
 });
+
+test("a sitemap that fails after the page limit is named as new and as resolved", async t => {
+  const paths = Array.from({ length: 4 }, (_, n) => `/p${n}`);
+  const urlset = (origin, list) => ({ body: `<urlset>${list.map(path => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>` });
+  const routes = failing => (state, origin) => ({
+    ...Object.fromEntries(["/", ...paths].map(path => [path, doc()])), "/robots.txt": robotsFile(`Sitemap: ${origin}/index.xml\n`),
+    "/index.xml": { body: `<sitemapindex>${["/posts.xml", "/products.xml"].map(path => `<sitemap><loc>${origin}${path}</loc></sitemap>`).join("")}</sitemapindex>` },
+    "/posts.xml": urlset(origin, paths), "/products.xml": state === failing ? { status: 503 } : urlset(origin, ["/"]),
+  });
+  const name = "사이트맵 읽기 실패 /products.xml";
+  const failed = await auditTwice(t, routes("after"), { limit: 2 });
+  assert.deepEqual(failed.after.site.discoveryErrors, []);
+  assert.deepEqual([failed.added, failed.resolved, failed.unverified], [[name], [], []]);
+  const recovered = await auditTwice(t, routes("before"), { limit: 2 });
+  assert.deepEqual([recovered.added, recovered.resolved, recovered.unverified], [[], [name], []]);
+});
+
+test("a sitemap that was not verified is neither new nor resolved", () => {
+  const failure = { target: at("/map.xml"), error: "HTTP 503" };
+  const site = ({ failed = [], unread = [], read = 1 }) => ({ sitemapsRead: read, sitemapsFailed: failed.length, failedSitemaps: failed, unreadSitemaps: unread, truncated: unread.length > 0 });
+  const name = "사이트맵 읽기 실패 /map.xml";
+  const failed = site({ failed: [failure] });
+  const shapes = [state => reportOf([readPage("/")], state), state => reportOf([readPage("/")], { crawl: { sitemap: state } })];
+  for (const report of shapes) {
+    for (const reason of ["time-limit", "size-limit"]) {
+      const unread = site({ unread: [{ target: failure.target, reason }] });
+      assert.deepEqual(compared(report(failed), report(unread)), { added: [], resolved: [], unverified: [name] }, reason);
+      assert.deepEqual(compared(report(unread), report(failed)), { added: [], resolved: [], unverified: [name] }, reason);
+      assert.deepEqual(compared(report(site({})), report(unread)), { added: [], resolved: [], unverified: [] }, reason);
+    }
+    // The page limit also sets truncated, but every sitemap was read.
+    assert.deepEqual(compared(report(site({})), report(failed)).added, [name]);
+    assert.deepEqual(compared(report(failed), report(site({}))).resolved, [name]);
+  }
+  // Ten documents were requested, one of them failed, so other sitemaps may have been left out.
+  const capped = { ...site({ failed: [{ target: at("/other.xml"), error: "HTTP 503" }], read: 9 }), truncated: true };
+  const both = site({ failed: [failure, { target: at("/other.xml"), error: "HTTP 503" }] });
+  assert.deepEqual(compared(shapes[0](both), shapes[0](capped)), { added: [], resolved: [], unverified: [name] });
+});
