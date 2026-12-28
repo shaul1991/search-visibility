@@ -25,24 +25,63 @@ function parseAttrs(source) {
 }
 
 // 속성의 따옴표 안 '>'와 주석·원시 텍스트 안의 태그 모양 문자열을 건너뜁니다.
+// 닫히지 않은 태그가 많은 문서도 길이에 비례한 시간에 읽도록, 한 번 확인한 위치는 다시 훑지 않습니다.
 export function* tokens(html) {
-  const tag = /<!--([\s\S]*?)(?:--!?>|$)|<![^>]*>|<\?[^>]*>|<(\/?)([a-z][^\s/>]*)((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
-  let end = 0;
-  for (let match; (match = tag.exec(html));) {
-    if (end < match.index) yield { text: html.slice(end, match.index) };
-    end = tag.lastIndex;
-    if (!match[3]) continue;
-    const name = match[3].toLowerCase();
-    const closing = match[2] === "/";
+  const open = /<(?:!--|[!?]|(\/?)(?=[a-z]))/gi;
+  const commentEnd = /--!?>|$/g, nameEnd = /[\s/>]|$/g, quote = /["']|$/g, special = /["'<>]|$/g;
+  const from = (pattern, index) => { pattern.lastIndex = index; return pattern.exec(html); };
+  let end = 0, boundary = -1, quoted = -1, unclosed = false;
+  const failed = new Set();
+  // 따옴표 밖의 '>' 위치를 찾는다. '<'나 문서 끝을 먼저 만나면 태그가 아니며, 지나온 위치도 같은 결과이므로 기억한다.
+  const tagEnd = index => {
+    if (failed.has(index)) return -1;
+    const visited = [index];
+    for (let at = from(special, index).index; !failed.has(at); at = from(special, at).index) {
+      if (html[at] === ">") return at;
+      visited.push(at);
+      const close = html[at] === '"' || html[at] === "'" ? html.indexOf(html[at], at + 1) : -1;
+      if (close < 0) break;
+      at = close + 1;
+    }
+    for (const at of visited) failed.add(at);
+    return -1;
+  };
+  for (let match; (match = open.exec(html));) {
+    const start = match.index, body = open.lastIndex;
+    let stop, name, source, closing;
+    if (match[0] === "<!--") {
+      from(commentEnd, body);
+      stop = commentEnd.lastIndex;
+    } else if (unclosed) continue;
+    else if (match[1] === undefined) {
+      stop = html.indexOf(">", body) + 1;
+      // 뒤에 '>'가 없으면 남은 태그도 모두 닫히지 않았다.
+      if (!stop) { unclosed = true; continue; }
+    } else {
+      if (boundary < body) boundary = from(nameEnd, body).index;
+      if (quoted < body) quoted = from(quote, body).index;
+      closing = match[1] === "/";
+      // 이름에 따옴표가 붙은 태그는 이름 끝에서 닫히지 않으면 첫 따옴표부터 속성으로 읽는다.
+      let nameStop = boundary;
+      let close = tagEnd(boundary);
+      if (close < 0 && quoted < boundary) close = tagEnd(nameStop = quoted);
+      if (close < 0) continue;
+      stop = close + 1;
+      name = html.slice(body, nameStop).toLowerCase();
+      source = html.slice(nameStop, close);
+    }
+    if (end < start) yield { text: html.slice(end, start) };
+    end = open.lastIndex = stop;
+    if (!name) continue;
     let content = "";
     if (!closing && RAW_TEXT.has(name)) {
       const close = new RegExp(`</${name}\\s*>`, "ig");
       close.lastIndex = end;
       const found = close.exec(html);
       content = html.slice(end, found?.index ?? html.length);
-      end = tag.lastIndex = found ? close.lastIndex : html.length;
+      end = open.lastIndex = found ? close.lastIndex : html.length;
     }
-    yield { name, closing, attrs: parseAttrs(match[4]), content, selfClosing: match[0].endsWith("/>") };
+    yield { name, closing, attrs: parseAttrs(source), content, selfClosing: html[stop - 2] === "/" };
   }
   if (end < html.length) yield { text: html.slice(end) };
 }

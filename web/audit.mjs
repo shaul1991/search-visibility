@@ -561,16 +561,20 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
     const viewport = page.meta.viewport?.trim();
     pushTag("platform", "viewport", viewport, "WARN", t("meta viewport 누락 (Google 모바일 친화성 필수)", "Missing meta viewport (required for Google mobile-friendliness)"));
 
-    const hasFavicon = page.icons.length > 0 || /<link[^>]+rel=["'][^"']*\bicon\b[^"']*["']/i.test(htmlSource);
+    // link 태그마다 rel 값을 한 번씩만 읽어, 닫히지 않은 태그가 많아도 오래 걸리지 않게 한다.
+    const linkTags = htmlSource.match(/<link[^>]+>?/gi) ?? [];
+    const findLink = (rel) => linkTags.find((tag) => [...tag.matchAll(/rel=["']([^"']*)["']/gi)].some(([, value]) => rel.test(value)));
+    const closedLink = (rel) => { const tag = findLink(rel); return tag?.endsWith(">") ? tag : undefined; };
+    const hasFavicon = page.icons.length > 0 || Boolean(findLink(/\bicon\b/i));
     pushTag("platform", "favicon", hasFavicon && (page.icons[0] || t("파비콘 선언 확인", "Favicon declared")), "WARN", t("link rel=\"icon\" 누락 (Google 검색 결과 및 브라우저 탭 아이콘)", "Missing link rel=\"icon\" (used in Google Search & browser tabs)"));
 
-    const appleIconMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*>/i);
-    const appleHref = appleIconMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
-    pushTag("platform", "apple-touch-icon", appleIconMatch && (appleHref || t("Apple 터치 아이콘 선언 확인", "Apple touch icon declared")), "INFO", t("미설정 (Safari · iOS 홈 화면 아이콘 권장)", "Not set (recommended for Safari & iOS Home Screen)"));
+    const appleIconTag = closedLink(/apple-touch-icon/i);
+    const appleHref = appleIconTag?.match(/href=["']([^"']+)["']/i)?.[1];
+    pushTag("platform", "apple-touch-icon", appleIconTag && (appleHref || t("Apple 터치 아이콘 선언 확인", "Apple touch icon declared")), "INFO", t("미설정 (Safari · iOS 홈 화면 아이콘 권장)", "Not set (recommended for Safari & iOS Home Screen)"));
 
-    const manifestMatch = htmlSource.match(/<link[^>]+rel=["'][^"']*\bmanifest\b[^"']*["'][^>]*>/i);
-    const manifestHref = manifestMatch?.[0]?.match(/href=["']([^"']+)["']/i)?.[1];
-    pushTag("platform", "Web Manifest", manifestMatch && (manifestHref || t("manifest 선언 확인", "Web app manifest declared")), "INFO", t("link rel=\"manifest\" 미설정 (PWA 선택)", "No link rel=\"manifest\" (optional for PWA)"));
+    const manifestTag = closedLink(/\bmanifest\b/i);
+    const manifestHref = manifestTag?.match(/href=["']([^"']+)["']/i)?.[1];
+    pushTag("platform", "Web Manifest", manifestTag && (manifestHref || t("manifest 선언 확인", "Web app manifest declared")), "INFO", t("link rel=\"manifest\" 미설정 (PWA 선택)", "No link rel=\"manifest\" (optional for PWA)"));
 
     const verifications = [
       page.meta["google-site-verification"] ? "Google" : null,
