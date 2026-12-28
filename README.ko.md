@@ -91,7 +91,10 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang ko
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang ko
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang ko
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang ko
 ```
+
+`--notify-baseline`에 이전 점검의 `report.json`을 주면 새로 생긴 문제와 해결된 문제의 이름과 페이지를 각각 최대 다섯 줄로 알립니다. 읽지 못한 페이지의 문제는 해결로 세지 않습니다. 이전 보고서에 없던 페이지는 따로 알리고 그 문제를 새 문제로 세지 않습니다. 점검 규칙 버전이나 언어가 다른 보고서와는 비교하지 않습니다.
 
 ## Chrome 확장 설치
 

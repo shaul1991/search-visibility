@@ -25,7 +25,7 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Help configure external tools | Local CLI guide and project workflow template | `check_ecosystem`, `visibility://reports/latest`, `visibility://guides/mcp-ecosystem` and four workflow prompts | Local workflow instructions and report import | Local workflow instructions and report import |
 | Copied verification command with a quoted URL | — | — | AI fix prompt | AI fix prompt |
 | Internal link crawl collection (`--crawl`) | Yes | `audit_site` with `crawl` | View a saved crawl on the import page | Same import page |
-| Webhook notifications | Yes | No (CLI only by design) | No | No |
+| Webhook notifications, including new and resolved issues since a baseline report (`--notify-baseline`) | Yes | No (CLI only by design) | No | No |
 | Social preview metadata & visual cards | `preview` field in JSON | `audit_url`, `audit_site` (`preview` field) | `preview` field & 5-platform visual card simulator | `preview` field & 5-platform visual card simulator |
 | Framework detection & tailored AI fix prompts | `framework` field in JSON | `audit_url`, `audit_site` (`framework` field) | `framework` badge & framework-aware AI fix prompt | `framework` badge & framework-aware AI fix prompt |
 | Quick Markdown/HTML export & local snapshot diff | `render --output`/`--html` & `compare` | `render_report` & `compare_reports` | 1-click Markdown copy, A4 print-ready standalone HTML export (no branding options) & localStorage snapshot diff | 1-click Markdown copy, A4 print-ready standalone HTML export (no branding options) & local snapshot diff |
@@ -84,7 +84,7 @@ These differences existed before the parity rule and are still open. Close them 
 - The extension does not explain why a selected `localhost` URL or a failed selected-URL audit shows the current tab.
 - The AI fix prompt exists only on the web and extension.
 - The public audit API and current-tab audit collect one page. Saved crawl topology and readiness are available in all report viewers.
-- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or page collection errors. Sitemap read failures are counted as FAIL.
+- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or count page collection errors as FAIL. Alerts with `--notify-baseline` do report how many pages could not be read. Sitemap read failures are counted as FAIL.
 - Only the CLI applies white-label branding. The web and extension HTML exports have no brand input, and `compare` / `--compare` reject branding options, so comparison and trend reports are never branded.
 - The multi-site portfolio table exists only on the web and extension import pages. CLI and MCP comparisons and downloaded files do not include it.
 - Monitoring reports are en or ko only. A Monitor YAML copied from the Japanese, Spanish or Chinese web or extension screen writes English reports.

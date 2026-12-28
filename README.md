@@ -91,7 +91,10 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` compares with the `report.json` of an earlier audit and names up to five new and five resolved issues with their pages. Issues on pages that could not be read are not counted as resolved. Pages missing from the earlier report are listed separately, and their issues are not counted as new. Reports with different audit rule versions or languages are not compared.
 
 ## Install the Chrome extension
 
