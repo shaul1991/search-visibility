@@ -63,8 +63,39 @@ function sitemapState(report) {
 // 문제가 없는 쪽(absent)에서만 읽지 못한 사이트맵이 있으면 그 안의 선언을 확인할 수 없다.
 const sitemapsKnown = (absent, present) => !absent.partial && [...absent.unread].every(target => present.unread.has(target));
 
+// 여러 페이지의 같은 제목·설명 경고(duplicate-meta.mjs)
+const isSharedMeta = detail => /^(다른 색인 대상 페이지 \d+개와|Same (title|description) as \d+ other indexable page)/.test(detail);
+
+/** 문제에 적힌 상대 페이지(all이면 모든 페이지)를 문제가 없는 쪽(absent)에서 읽지 못했는지 확인한다. */
+function missesCounterpart(detail, absent, present, all = false) {
+  // 루트 주소가 다른 주소의 앞부분과 맞지 않게 주소가 끝나는 곳을 확인한다.
+  const mentioned = url => url && detail.split(url).slice(1).some(rest => !/^(?:[\w/?#%&=~+-]|\.\w)/.test(rest));
+  return present.site.pages.some(page => page.target !== present.page.target &&
+    (all || [page.target, page.finalUrl, page.hreflang?.url].some(mentioned)) &&
+    !absent.site.pages.some(other => other.target === page.target && !unreadPage(other)));
+}
+
+/**
+ * 같은 제목·설명 경고가 새로 나왔을 때, 적힌 상대 페이지를 지난 결과(absent)에서 하나도 읽지 못했는지 확인한다.
+ * 하나라도 읽었다면 그때는 그 페이지와 같지 않았으므로 새 문제다.
+ */
+function sharedOnlyWithUnread(detail, absent, present) {
+  let list = `, ${detail.slice(detail.indexOf(": ") + 2).replace(/( 외 \d+개| and \d+ more)$/, "")}, `;
+  const unread = page => !absent.site.pages.some(other => other.target === page.target && !unreadPage(other));
+  const others = present.site.pages.filter(page => page.target !== present.page.target);
+  const labelsOf = page => [page.target, page.finalUrl, page.hreflang?.url].filter(Boolean);
+  // 파일 이름에 쉼표가 있을 수 있어 긴 이름부터 목록에서 찾아 지운다.
+  for (const label of [...new Set(others.flatMap(labelsOf))].sort((a, b) => b.length - a.length)) {
+    if (!list.includes(`, ${label}, `)) continue;
+    if (others.some(page => labelsOf(page).includes(label) && !unread(page))) return false;
+    list = list.replace(`, ${label}, `, () => ", , ");
+  }
+  // 목록에서 생략한 페이지까지 모두 읽지 못한 페이지일 수 있는지 수로 확인한다.
+  return others.filter(unread).length >= Number(detail.match(/\d+/)[0]);
+}
+
 /** 문제가 없는 쪽(absent)이 그 문제를 확인할 근거를 읽지 못했는지 판단한다. 각 쪽은 { site, sitemaps, page }다. */
-function lacksEvidence({ label, detail }, absent, present) {
+function lacksEvidence({ label, detail }, absent, present, isNew) {
   if (/^(hreflang|canonical target)/i.test(label)) {
     // 잘못된 코드처럼 선언 자체의 문제는 선언한 곳만, 누락 문제는 양쪽의 사이트맵 선언까지 읽어야 비교할 수 있다.
     const fromSitemap = /XML (사이트맵|sitemap)/.test(detail);
@@ -72,13 +103,11 @@ function lacksEvidence({ label, detail }, absent, present) {
     if (usesSitemap && absent.sitemaps.read !== present.sitemaps.read) return true;
     if (usesSitemap && (unreadRobots(absent.page) || !sitemapsKnown(absent.sitemaps, present.sitemaps))) return true;
     if (usesSitemap && !fromSitemap && (unreadRobots(present.page) || !sitemapsKnown(present.sitemaps, absent.sitemaps))) return true;
-    if (!/target|reciprocity/i.test(label)) return false;
-    // 루트 주소가 다른 주소의 앞부분과 맞지 않게 주소가 끝나는 곳을 확인한다.
-    const mentioned = url => url && detail.split(url).slice(1).some(rest => !/^(?:[\w/?#%&=~+-]|\.\w)/.test(rest));
-    return present.site.pages.some(page => page.target !== present.page.target &&
-      [page.target, page.finalUrl, page.hreflang?.url].some(mentioned) &&
-      !absent.site.pages.some(other => other.target === page.target && !unreadPage(other)));
+    return /target|reciprocity/i.test(label) && missesCounterpart(detail, absent, present);
   }
+  if (isSharedMeta(detail) && isNew) return sharedOnlyWithUnread(detail, absent, present);
+  // 목록에서 생략한 페이지는 이름을 알 수 없으므로 읽지 못한 페이지가 하나라도 있으면 확인하지 못한 것으로 본다.
+  if (isSharedMeta(detail)) return missesCounterpart(detail, absent, present, /( 외 \d+개| and \d+ more)$/.test(detail));
   if (/^(색인 제외 의도|Exclusion intent)$/.test(label)) return unreadRobots(absent.page);
   if (/^og:image (?!응답|response)/.test(label)) {
     return absent.page.results.some(({ item, detail: found }) => /^og:image (응답|response)$/.test(item) ||
@@ -90,9 +119,9 @@ function lacksEvidence({ label, detail }, absent, present) {
 }
 
 // 글자 수나 용량처럼 숫자만 달라진 문제는 이어지는 문제로 본다. 주소 안의 숫자는 구분한다.
-// 전체 봇 규칙의 적용 봇 목록과 JSON-LD 블록의 순번은 다른 곳을 고쳐도 바뀐다.
+// 전체 봇 규칙의 적용 봇 목록, 제목·설명이 같은 상대 페이지 목록, JSON-LD 블록의 순번은 다른 곳을 고쳐도 바뀐다.
 const issueIdentity = ({ level, label, detail }) => JSON.stringify([level, label.replace(/^JSON-LD #\d+/, "JSON-LD"),
-  label === "robots.txt *" ? "" : detail.replace(/https?:\/\/\S+|\d[\d.,]*/gi, part => (/^http/i.test(part) ? part : "#"))]);
+  label === "robots.txt *" ? "" : isSharedMeta(detail) ? "shared" : detail.replace(/https?:\/\/\S+|\d[\d.,]*/gi, part => (/^http/i.test(part) ? part : "#"))]);
 
 function dropContinuing(resolved, regressed) {
   const remaining = [...resolved];
@@ -123,7 +152,7 @@ function comparePages(previous, current, changes) {
     const [resolved, regressed] = dropContinuing(diff.resolved, diff.regressed);
     const [was, is] = [old.page?.indexing?.intent, page?.indexing?.intent];
     const sameIntent = !was || !is || was === is;
-    const unknownNew = item => !sameIntent || (page && lacksEvidence(item, { ...oldSite, page: old.page }, { ...newSite, page }));
+    const unknownNew = item => !sameIntent || (page && lacksEvidence(item, { ...oldSite, page: old.page }, { ...newSite, page }, true));
     const unknownGone = item => !sameIntent || (page && lacksEvidence(item, { ...newSite, page }, { ...oldSite, page: old.page }));
     push(changes.added, target, regressed.filter(item => !unknownNew(item)));
     push(changes.resolved, target, resolved.filter(item => !unknownGone(item)));

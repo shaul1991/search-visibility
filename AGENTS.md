@@ -45,6 +45,7 @@ Only these limits are accepted. Details and the open gaps that still need work a
 
 - Web and selected-URL audits accept public HTTP(S) URLs only, read the first 2 MiB of HTML, and see repeated response headers joined together.
 - The extension's current-tab audit reads the DOM only (no HTTP status, redirects or response headers) and cannot read a cross-origin robots.txt redirect without CORS.
+- Web and extension audits read one page at a time, so they cannot compare titles or descriptions across pages.
 - The browser import page cannot fetch pages in `targets` or `sitemap`, and matches config file references by file name.
 - Webhook notifications are CLI only by design.
 

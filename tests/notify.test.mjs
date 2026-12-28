@@ -243,7 +243,7 @@ test("issue lists are grouped, capped and escaped", async () => {
 });
 
 // 실제 점검 결과로 비교한다. routes(state)는 경로별 응답이고, state를 바꾸어 두 번 점검한다.
-async function auditTwice(t, routes, options = {}) {
+async function auditTwice(t, routes, options = {}, locale = "ko") {
   let state = "before";
   const { origin } = await startHttpFixture(t, url => {
     const route = routes(state, url.origin)[url.pathname] ?? { status: 404 };
@@ -253,9 +253,9 @@ async function auditTwice(t, routes, options = {}) {
     const { crawl, targets = ["/"], ...rest } = typeof options === "function" ? options(state, origin) : options;
     const site = crawl ? { ruleset: 4, pages: [], discoveryErrors: [], truncated: false, crawl: (await crawlSite(origin + "/", crawl)).report }
       : await auditSite({ targets: targets.map(path => origin + path), ...rest });
-    return { schemaVersion: 1, locale: "ko", generatedAt: "2026-12-21T00:00:00.000Z", site, ai: {} };
+    return { schemaVersion: 1, locale, generatedAt: "2026-12-21T00:00:00.000Z", site, ai: {} };
   };
-  return withLocale("ko", async () => {
+  return withLocale(locale, async () => {
     const before = await audit();
     state = "after";
     const after = await audit();
@@ -447,4 +447,78 @@ test("a sitemap that was not verified is neither new nor resolved", () => {
   const capped = { ...site({ failed: [{ target: at("/other.xml"), error: "HTTP 503" }], read: 9 }), truncated: true };
   const both = site({ failed: [failure, { target: at("/other.xml"), error: "HTTP 503" }] });
   assert.deepEqual(compared(shapes[0](both), shapes[0](capped)), { added: [], resolved: [], unverified: [name] });
+});
+
+test("shared titles and descriptions are not resolved or new when a counterpart page was not read", async t => {
+  const page = name => `<html lang="ko"><head><title>${name}</title><meta name="description" content="${name} 설명"></head><body><h1>제목</h1>본문</body></html>`;
+  const shared = list => list.filter(name => /^(<title>|meta description) /.test(name)).sort();
+  const both = (...paths) => ["<title>", "meta description"].flatMap(label => paths.map(path => `${label} ${path}`));
+  const targets = ["/a", "/b"];
+  const pair = { "/a": page("같음"), "/b": page("같음") };
+  const failures = {
+    "HTTP error": { status: 503 },
+    "bot challenge": { headers: { "Content-Type": "text/html", "cf-mitigated": "challenge" }, body: page("같음") },
+    "no response": { status: 302, headers: { Location: "/b" } },
+  };
+  for (const locale of ["ko", "en"]) {
+    for (const [name, failure] of Object.entries(failures)) {
+      const down = { ...pair, "/b": failure };
+      const lost = await auditTwice(t, state => (state === "before" ? pair : down), { targets }, locale);
+      assert.deepEqual([shared(lost.added), shared(lost.resolved), shared(lost.unverified)], [[], [], both("/a", "/b")], `${locale} ${name}`);
+      const back = await auditTwice(t, state => (state === "before" ? down : pair), { targets }, locale);
+      assert.deepEqual([shared(back.added), shared(back.resolved), shared(back.unverified)], [[], [], both("/a", "/b")], `${locale} ${name} recovery`);
+    }
+    const fixed = await auditTwice(t, state => ({ ...pair, ...(state === "after" && { "/b": page("다름") }) }), { targets }, locale);
+    assert.deepEqual([shared(fixed.added), shared(fixed.resolved), shared(fixed.unverified)], [[], both("/a", "/b"), []], locale);
+    const appeared = await auditTwice(t, state => ({ ...pair, ...(state === "before" && { "/b": page("다름") }) }), { targets }, locale);
+    assert.deepEqual([shared(appeared.added), shared(appeared.resolved), shared(appeared.unverified)], [both("/a", "/b"), [], []], locale);
+
+    // The remaining pages still share the value, so their warning continues with a shorter list.
+    const three = { ...pair, "/c": page("같음") };
+    const partial = await auditTwice(t, state => ({ ...three, ...(state === "after" && { "/c": { status: 503 } }) }), { targets: ["/a", "/b", "/c"] }, locale);
+    assert.deepEqual([shared(partial.added), shared(partial.resolved), shared(partial.unverified)], [[], [], both("/c")], locale);
+
+    // The warning lists 20 pages, so an unread page can be among the omitted ones.
+    const many = Array.from({ length: 23 }, (_, n) => `/${n}`);
+    const omitted = await auditTwice(t, state => Object.fromEntries(many.map((path, n) => [path,
+      state === "before" || n === 0 ? page("같음") : n > 20 ? { status: 503 } : page(`다름 ${n}`)])), { targets: many }, locale);
+    assert.ok(!omitted.resolved.includes("<title> /0") && omitted.unverified.includes("<title> /0"), locale);
+  }
+
+  const narrower = await auditTwice(t, () => pair, state => ({ targets: state === "before" ? targets : ["/a"] }));
+  assert.deepEqual([shared(narrower.resolved), shared(narrower.unverified)], [[], both("/a", "/b")]);
+});
+
+test("titles that become shared are new even when another counterpart was not read before", async t => {
+  const page = name => `<html lang="ko"><head><title>${name}</title></head><body><h1>제목</h1>본문</body></html>`;
+  const titles = list => list.filter(name => name.startsWith("<title> ")).sort();
+  const names = paths => paths.map(path => `<title> ${path}`).sort();
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, n) => `/p${from + n}`);
+  // before: each page has its own title. after: every page has the same one.
+  const spread = (paths, down = []) => state => Object.fromEntries(paths.map(path =>
+    [path, state === "after" ? page("같음") : down.includes(path) ? { status: 503 } : page(path)]));
+  const old = range(1, 5);
+  for (const locale of ["ko", "en"]) {
+    const added = await auditTwice(t, spread([...old, "/new"]), state => ({ targets: state === "before" ? old : [...old, "/new"] }), locale);
+    assert.deepEqual([titles(added.added), titles(added.unverified)], [names(old), ["<title> /new"]], locale);
+    const recovered = await auditTwice(t, spread(old, ["/p5"]), { targets: old }, locale);
+    assert.deepEqual([titles(recovered.added), titles(recovered.unverified)], [names(range(1, 4)), ["<title> /p5"]], locale);
+
+    // Every listed counterpart was unread, but the warning leaves out pages that were read.
+    const many = range(1, 23);
+    const listed = await auditTwice(t, spread(many, range(1, 21)), { targets: many, limit: 30 }, locale);
+    assert.deepEqual(titles(listed.added), names(["/p22", "/p23"]), locale);
+    const unknown = await auditTwice(t, spread(many, range(1, 22)), { targets: many, limit: 30 }, locale);
+    assert.deepEqual(titles(unknown.added), [], locale);
+  }
+
+  // Local file names can end with, or contain after a comma, the name of a file that was read before.
+  const local = (known, added, listed) => {
+    const files = (names, detail) => reportOf(names.map(target => ({ target, results: detail && target === "z.html" ? [finding("WARN", "<title>", detail)] : [] })));
+    const { added: isNew, unverified } = compareForNotification(files(known), files([...known, ...added], `다른 색인 대상 페이지 1개와 제목이 같음: ${listed}`));
+    return [isNew.length, unverified.length];
+  };
+  assert.deepEqual(local(["z.html", "index.html"], ["blog/index.html"], "blog/index.html"), [0, 1]);
+  assert.deepEqual(local(["z.html", "b.html"], ["a, b.html"], "a, b.html"), [0, 1]);
+  assert.deepEqual(local(["z.html", "a, b.html"], ["new.html"], "a, b.html"), [1, 0]);
 });

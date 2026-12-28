@@ -425,6 +425,8 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     ...(pageAccess ? { pageAccess } : { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) }),
     ciRules,
     ciScore: scoreCiPages([{ ciRules }]),
+    // 사이트 감사가 페이지끼리 비교한 뒤 지운다.
+    ...(deferHreflang && !pageAccess && { head: { title: parsed.title, description: parsed.meta.description, lang: parsed.lang } }),
   };
   if (!deferHreflang && !pageAccess) {
     // 사이트 감사와 달리 한 페이지만 보므로 웹 결과처럼 읽지 않은 범위를 밝힌다.
