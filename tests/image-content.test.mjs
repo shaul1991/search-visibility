@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import vm from "node:vm";
 import { evaluatePageSnapshot, evaluateSelectedAudit, buildExtensionPrompt, SUPPORTED_LANGS } from "../extension/evaluator.mjs";
+import { createSnapshotRecord, diffSnapshots } from "../extension/popup-export.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { run } from "../skills/seo-orchestrator/scripts/seo-check.mjs";
 import { runWebAudit } from "../web/audit.mjs";
@@ -112,6 +113,25 @@ test("the popup passes the rendered body to the shared judgement with a 2 MiB li
   assert.equal(evaluatePageSnapshot(snapshot, "ko").images.imageOnly, true);
   const cut = await collect(body + " ".repeat(2 * 1024 * 1024));
   assert.deepEqual([cut.bodyHtml.length, cut.bodyTruncated], [2 * 1024 * 1024, true]);
+});
+
+test("a snapshot comparison keeps the same image warning when only its counts change", async () => {
+  const page = (images, text = "") => document(`<main><p>${text}</p>${'<img src="/a.png">'.repeat(images)}</main>`);
+  for (const audit of [web, tab]) {
+    for (const lang of ["en", "ko"]) {
+      const snapshot = async (html) => createSnapshotRecord(await audit(html, lang));
+      const before = await snapshot(page(3));
+      assert.ok(before.items.some(({ checkId }) => checkId === "image-content"));
+      // 글자가 0자일 때만 JavaScript 안내 문장이 붙으므로 문장이 달라지는 경우도 본다.
+      for (const html of [page(4), page(3, "문의 02")]) {
+        const { resolved, regressed, unchangedCount } = diffSnapshots(before, await snapshot(html));
+        assert.deepEqual([resolved, regressed], [[], []]);
+        assert.equal(unchangedCount, before.items.filter(({ level }) => level === "WARN" || level === "FAIL").length);
+      }
+      const fixed = diffSnapshots(before, await snapshot(page(3, "충분한 설명 글입니다. ".repeat(30))));
+      assert.deepEqual([fixed.resolved.map(({ checkId }) => checkId), fixed.regressed], [["image-content"], []]);
+    }
+  }
 });
 
 test("the image warning reaches the AI fix prompt in all five languages", async () => {
