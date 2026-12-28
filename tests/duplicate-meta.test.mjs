@@ -64,6 +64,20 @@ test("missing titles and descriptions are not reported as duplicates", async (t)
   none(report);
 });
 
+test("titles and descriptions that could not be decoded are not compared", async (t) => {
+  // EUC-KR의 '공지사항'과 '고객센터'는 UTF-8로 읽으면 같은 대체 문자열이 된다.
+  const [notice, support] = ["b0f8c1f6bbe7c7d7", "b0edb0b4bcbec5cd"].map((hex) => Buffer.from(hex, "hex"));
+  assert.equal(notice.toString(), support.toString());
+  const page = (title, description) => ({
+    headers: { "content-type": "text/html; charset=euc-kr" },
+    body: Buffer.concat(["<html><head><title>", title, '</title><meta name="description" content="', description, '"></head></html>'].map((part) => Buffer.from(part))),
+  });
+  none((await site(t, { "/notice": page(notice, notice), "/support": page(support, support) })).report);
+  // 읽을 수 있는 값은 같은 페이지에서도 계속 비교한다.
+  const { report } = await site(t, { "/a": page("Notice", notice), "/b": page("Notice", support) });
+  assert.deepEqual(report.pages.map((entry) => [titles(entry).length, descriptions(entry).length]), [[1, 0], [1, 0]]);
+});
+
 test("long page lists are shortened with the omitted count", async (t) => {
   const { report } = await site(t, Object.fromEntries(Array.from({ length: 23 }, (_, index) => [`/${index}`, doc()])));
   assert.match(titles(report.pages[0])[0].detail, /^다른 색인 대상 페이지 22개와 제목이 같음: .* 외 2개$/);

@@ -5,7 +5,8 @@ import { comparableUrl } from "./link-header.mjs";
 import { t } from "./locale.mjs";
 
 const MAX_LISTED = 20;
-const normalize = (text) => (text ?? "").replace(/\s+/g, " ").trim().normalize("NFC");
+// UTF-8이 아닌 페이지에서는 서로 다른 글자가 같은 대체 문자(U+FFFD)로 깨지므로, 깨진 값은 없는 값으로 보고 비교하지 않는다.
+const normalize = (text) => (text?.includes("\uFFFD") ? "" : text ?? "").replace(/\s+/g, " ").trim().normalize("NFC");
 
 // 로컬 파일의 상대 canonical은 파일 위치를 기준으로 해석한다. 배포 주소는 모르지만 같은 파일을 가리키는지는 알 수 있다.
 // 인코딩 표기와 프래그먼트만 다른 값은 같은 파일로 보고, 파일 주소가 아닌 값은 버린다.
