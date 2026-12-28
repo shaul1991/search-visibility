@@ -263,3 +263,14 @@ test("a sitemap read for another target is not reported as skipped, and credenti
   assert.ok(warnings.some(w => w.includes("https://***@example.invalid/map.xml")));
   assert.ok(!warnings.some(w => w.includes("secret")));
 });
+
+test("skipped sitemap warnings mask credentials in malformed URLs and keep @ in valid paths", async (t) => {
+  const values = ["https://user:se/cret@example.invalid/m.xml", "https:user:secret@example.invalid/m.xml", "https:\\\\user:secret@example.invalid/m.xml",
+    "user:secret@example.invalid/m.xml", "https://us er:secret@example.invalid/m.xml", "https://cdn.example.invalid/@team/m.xml"];
+  const { origin } = await startHttpFixture(t, (url) => url.pathname === "/robots.txt"
+    ? { body: values.map(value => `Sitemap: ${value}\n`).join("") } : { body: html });
+  const skipped = (await auditSite({ targets: [origin + "/"] })).warnings.filter(w => w.includes("건너뛰었습니다")).join("\n");
+  assert.equal(skipped.match(/\*\*\*@example\.invalid\/m\.xml/g)?.length, 5, skipped);
+  assert.doesNotMatch(skipped, /secret|se\/cret|user/);
+  assert.ok(skipped.includes("https://cdn.example.invalid/@team/m.xml"));
+});

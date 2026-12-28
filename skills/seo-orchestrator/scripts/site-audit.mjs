@@ -128,7 +128,9 @@ function skippedSitemapWarnings(skipped) {
   return Object.keys(reasons).flatMap(reason => {
     const urls = [...skipped].filter(([, value]) => value === reason).map(([url]) => url);
     if (!urls.length) return [];
-    const list = urls.slice(0, MAX_LISTED_SITEMAPS).map(url => url.replace(/\/\/[^/\s]*@/, "//***@").slice(0, 300)).join(", ") + (urls.length > MAX_LISTED_SITEMAPS ? ` … +${urls.length - MAX_LISTED_SITEMAPS}` : "");
+    // 올바르지 않은 URL은 인증정보의 위치를 알 수 없으므로 마지막 @ 앞을 모두 가린다.
+    const show = url => (reason === "invalid" ? url.replace(/^(https?:[\\/]*)?.*@/is, "$1***@") : url).slice(0, 300);
+    const list = urls.slice(0, MAX_LISTED_SITEMAPS).map(show).join(", ") + (urls.length > MAX_LISTED_SITEMAPS ? ` … +${urls.length - MAX_LISTED_SITEMAPS}` : "");
     return [t(`사이트맵 ${urls.length}개를 읽지 않고 건너뛰었습니다. 이유: ${reasons[reason]} — ${list}`,
       `Sitemaps skipped without reading: ${urls.length}. Reason: ${reasons[reason]} — ${list}`)];
   });
@@ -140,7 +142,7 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
   let skipped = 0, cappedSitemaps = roots.length > MAX_SITEMAPS, totalBytes = 0;
   // 점검 상한에 도달해도 사이트맵의 언어 선언은 읽는다. 문서 수는 MAX_SITEMAPS로 제한한다.
   while (queue.length && totalBytes < SITEMAP_TOTAL_BYTES) {
-    // 상한 이후의 사이트맵은 언어 선언 확인용이므로 읽기 실패를 수집 오류로 세지 않는다.
+    // 상한 이후의 사이트맵은 언어 선언 확인용이므로 읽기 실패를 수집 오류(discoveryErrors)로 세지 않는다.
     const beyondLimit = selected.size >= report.limit;
     if (beyondLimit) report.truncated = true;
     const target = queue.shift();
