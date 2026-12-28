@@ -1,5 +1,5 @@
 import { t, withLocale } from "./locale.mjs";
-import { changeLines, compareForNotification } from "./notify-changes.mjs";
+import { changeLines, compareForNotification, pageLine, unreadPageErrors } from "./notify-changes.mjs";
 
 const NOTIFY_TIMEOUT_MS = 10_000;
 
@@ -15,6 +15,9 @@ export function summarizeReportForNotification(report) {
       else if (item.level === "INFO") info += 1;
     }
   }
+  // 접속 실패처럼 결과 없이 끝난 페이지와 읽지 못한 --crawl 시작 페이지도 FAIL에 더한다.
+  const unreadPages = [...unreadPageErrors(report).keys()];
+  fail += unreadPages.length;
   // 사이트맵 읽기 실패는 페이지 결과에 없으므로 따로 세어 FAIL에 더한다. --crawl의 실패는 crawl.sitemap에 있다.
   const sitemapErrors = [report?.site, report?.site?.crawl?.sitemap]
     .reduce((sum, source) => sum + (source?.sitemapsFailed ?? source?.discoveryErrors?.length ?? 0), 0);
@@ -24,7 +27,7 @@ export function summarizeReportForNotification(report) {
   const aiTotal = report?.ai?.total || 0;
   const mentionRate = typeof report?.ai?.mentionRate === "number" ? Math.round(report.ai.mentionRate * 1000) / 10 : null;
   const citationRate = typeof report?.ai?.citationRate === "number" ? Math.round(report.ai.citationRate * 1000) / 10 : null;
-  const target = report?.brand || pages[0]?.target || "Search Visibility";
+  const target = report?.brand || pages[0]?.target || report?.site?.crawl?.start || "Search Visibility";
 
   return {
     target,
@@ -32,6 +35,7 @@ export function summarizeReportForNotification(report) {
     fail,
     warn,
     info,
+    unreadPages,
     sitemapErrors,
     brokenLinks,
     orphanPages,
@@ -64,6 +68,11 @@ export function formatSummaryLines(summary, locale = "ko", escape) {
         `Pages: ${summary.pages} · FAIL ${summary.fail} · WARN ${summary.warn} · INFO ${summary.info}`
       ),
     ];
+    // 지난 결과와 비교하면 changeLines가 읽지 못한 페이지를 모두 알린다.
+    if (summary.unreadPages?.length && (!summary.changes || summary.changes.notCompared)) {
+      const count = summary.unreadPages.length;
+      lines.push(pageLine(t(`읽지 못한 페이지 ${count}개(FAIL에 포함)`, `Pages that could not be read: ${count} (included in FAIL)`), summary.unreadPages, escape));
+    }
     if (summary.sitemapErrors > 0) {
       lines.push(t(`사이트맵 읽기 실패 ${summary.sitemapErrors}건(FAIL에 포함)`, `Sitemaps that could not be read: ${summary.sitemapErrors} (included in FAIL)`));
     }

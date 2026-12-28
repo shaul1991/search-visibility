@@ -153,11 +153,17 @@ function comparePages(previous, current, changes) {
     const [resolved, regressed] = dropContinuing(diff.resolved, diff.regressed);
     const [was, is] = [old.page?.indexing?.intent, page?.indexing?.intent];
     const sameIntent = !was || !is || was === is;
-    const unknownNew = item => !sameIntent || (page && lacksEvidence(item, { ...oldSite, page: old.page }, { ...newSite, page }, true));
+    // 양쪽 모두 읽지 못했으면 접속 실패, HTTP 오류, 빈 본문처럼 이유만 바뀐 것이므로 이어지는 실패다.
+    // robots.txt와 llms.txt는 심각도가 달라졌으면 이어지는 문제로 보지 않는다.
+    const sameIssue = ({ level, label }) => [old.record, record].every(({ items }) => items.some(item => item.level === level && item.label === label));
+    const continues = item => old.record.unreadable && record.unreadable && (key.startsWith("page ")
+      ? /^(HTTP 상태|HTTP status|페이지 본문|Page content)$/.test(item.label) : sameIssue(item));
+    // 접속하지 못한 실행에서는 robots.txt의 상태도 알 수 없다.
+    const unknownNew = item => !sameIntent || (item.label === "robots.txt" && old.page?.error) || (page && lacksEvidence(item, { ...oldSite, page: old.page }, { ...newSite, page }, true));
     const unknownGone = item => !sameIntent || (page && lacksEvidence(item, { ...newSite, page }, { ...oldSite, page: old.page }));
-    push(changes.added, target, regressed.filter(item => !unknownNew(item)));
-    push(changes.resolved, target, resolved.filter(item => !unknownGone(item)));
-    push(changes.unverified, target, [...diff.unverified, ...regressed.filter(unknownNew), ...resolved.filter(unknownGone)]);
+    push(changes.added, target, regressed.filter(item => !continues(item) && !unknownNew(item)));
+    push(changes.resolved, target, resolved.filter(item => !continues(item) && !unknownGone(item)));
+    push(changes.unverified, target, [...diff.unverified, ...regressed.filter(unknownNew), ...resolved.filter(unknownGone)].filter(item => !continues(item)));
   }
   for (const [key, { target, record }] of before) {
     if (!after.has(key)) push(changes.unverified, target, issues(record));
@@ -171,6 +177,38 @@ function compareSitemaps(previous, current, changes) {
   const item = ([target, error]) => ({ level: "FAIL", label: t("사이트맵 읽기 실패", "Sitemap could not be read"), detail: error, target });
   for (const entry of after.errors) if (!before.errors.has(entry[0])) (known(entry[0], before, after) ? changes.added : changes.unverified).push(item(entry));
   for (const entry of before.errors) if (!after.errors.has(entry[0])) (known(entry[0], after, before) ? changes.resolved : changes.unverified).push(item(entry));
+}
+
+/** --crawl의 시작 페이지를 읽지 못하면 페이지 결과가 없고 크롤링 기록에만 이유가 남는다. */
+function crawlStartFailure({ start, startStatus, errors, blocked }) {
+  if (startStatus != null && !okStatus(startStatus)) return `HTTP ${startStatus}`;
+  const [failure] = records(errors);
+  if (failure) return /^https?:\/\/[^/]+\/robots\.txt$/i.test(failure.url) && !/\/robots\.txt$/i.test(start) ? `robots.txt: ${failure.error}` : failure.error;
+  return records(blocked).length ? t("robots.txt 차단", "Blocked by robots.txt") : t("읽을 수 있는 HTML 응답 없음", "No readable HTML response");
+}
+
+/** 결과 없이 끝난 페이지와 그 이유. HTTP 오류처럼 페이지 결과에 FAIL로 남는 실패는 넣지 않는다. */
+export function unreadPageErrors({ site } = {}) {
+  const pages = records(site?.pages);
+  const failures = new Map(pages.filter(page => page.error).map(page => [page.target, page.error]));
+  if (!pages.length && site?.crawl?.start) failures.set(site.crawl.start, crawlStartFailure(site.crawl));
+  return failures;
+}
+
+function comparePageErrors(previous, current, changes) {
+  const [before, after] = [unreadPageErrors(previous), unreadPageErrors(current)];
+  const item = ([target, error]) => ({ level: "FAIL", label: t("페이지 읽기 실패", "Page could not be read"), detail: error, target });
+  const compare = (present, absent, { site }, changed) => {
+    for (const entry of present) {
+      if (absent.has(entry[0])) continue;
+      const page = site.pages.find(({ target }) => target === entry[0]);
+      if (!page) changes.unverified.push(item(entry));
+      // 다른 쪽에서는 HTTP 오류로 읽지 못했다면 이어지는 실패다.
+      else if (!unreadPage(page)) changed.push(item(entry));
+    }
+  };
+  compare(after, before, previous, changes.added);
+  compare(before, after, current, changes.resolved);
 }
 
 function compareBrokenLinks(previous, current, changes) {
@@ -208,12 +246,12 @@ export function compareForNotification(previous, current) {
   // 문제 이름과 근거가 보고서 언어로 저장된다.
   if ((previous.locale ?? "ko") !== (current.locale ?? "ko")) return { ...changes, notCompared: "locale-differs" };
   comparePages(previous, current, changes);
+  comparePageErrors(previous, current, changes);
   compareSitemaps(previous, current, changes);
   compareBrokenLinks(previous, current, changes);
-  const { pages, crawl } = current.site;
-  // 크롤링 시작 페이지를 읽지 못하면 페이지 결과가 하나도 없다.
-  changes.unreadPages = pages.length || !crawl?.start ? pages.filter(unreadPage).map(page => page.target) : [crawl.start];
-  const known = new Set(previous.site.pages.map(page => page.target));
+  const { pages } = current.site;
+  changes.unreadPages = [...new Set([...unreadPageErrors(current).keys(), ...pages.filter(unreadPage).map(page => page.target)])];
+  const known = new Set([...unreadPageErrors(previous).keys(), ...previous.site.pages.map(page => page.target)]);
   changes.firstPages = pages.filter(page => !known.has(page.target)).map(page => page.target);
   return changes;
 }
@@ -247,6 +285,12 @@ function listLines(heading, items, escape) {
   return lines;
 }
 
+export function pageLine(label, pages, escape = value => value) {
+  const more = pages.length > 1 ? t(` 외 ${pages.length - 1}곳`, ` and ${pages.length - 1} more`) : "";
+  const target = escape(clip(pages[0], 150), true);
+  return `${label} — ${target.length > 300 ? escape(clip(pages[0], 60), true) : target}${more}`;
+}
+
 /** escape(text, isTarget): 점검한 사이트에서 온 글자를 채널의 서식으로 해석하지 않게 바꾼다. */
 export function changeLines(changes, escape = value => value) {
   const time = Date.parse(changes.previousAt);
@@ -263,14 +307,8 @@ export function changeLines(changes, escape = value => value) {
     ...listLines(t("새로 생김", "New"), added, escape),
     ...listLines(t("해결됨", "Resolved"), resolved, escape),
   ];
-  const pageLine = (label, pages) => {
-    if (!pages.length) return;
-    const more = pages.length > 1 ? t(` 외 ${pages.length - 1}곳`, ` and ${pages.length - 1} more`) : "";
-    const target = escape(clip(pages[0], 150), true);
-    lines.push(`${label} — ${target.length > 300 ? escape(clip(pages[0], 60), true) : target}${more}`);
-  };
-  pageLine(t(`읽지 못한 페이지 ${unreadPages.length}개`, `Pages that could not be read: ${unreadPages.length}`), unreadPages);
-  pageLine(t(`지난 결과에 없던 페이지 ${firstPages.length}개`, `Pages not in the previous report: ${firstPages.length}`), firstPages);
+  if (unreadPages.length) lines.push(pageLine(t(`읽지 못한 페이지 ${unreadPages.length}개`, `Pages that could not be read: ${unreadPages.length}`), unreadPages, escape));
+  if (firstPages.length) lines.push(pageLine(t(`지난 결과에 없던 페이지 ${firstPages.length}개`, `Pages not in the previous report: ${firstPages.length}`), firstPages, escape));
   if (unverified.length) {
     lines.push(t(`비교하지 못한 문제 ${unverified.length}건(접속 실패 또는 점검 범위 차이)`,
       `Issues that could not be compared: ${unverified.length} (access failure or different audit scope)`));

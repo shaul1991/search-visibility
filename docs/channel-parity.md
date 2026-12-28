@@ -88,7 +88,7 @@ These differences existed before the parity rule and are still open. Close them 
 - The AI fix prompt exists only on the web and extension.
 - The public audit API and current-tab audit collect one page. Saved crawl topology and readiness are available in all report viewers.
 - An internal link crawl (`--crawl`, `audit_site` with `crawl`) runs the full page checks on the start page only, so it does not compare shared titles or descriptions. Audit the pages through `targets` or a sitemap without the crawl.
-- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or count page collection errors as FAIL. Alerts with `--notify-baseline` do report how many pages could not be read. Sitemap read failures are counted as FAIL.
+- Webhook summaries do not include AI answer observations (`report.ai.total` is never set). Pages and sitemaps that could not be read are counted as FAIL.
 - Only the CLI applies white-label branding. The web and extension HTML exports have no brand input, and `compare` / `--compare` reject branding options, so comparison and trend reports are never branded.
 - The multi-site portfolio table exists only on the web and extension import pages. CLI and MCP comparisons and downloaded files do not include it.
 - Monitoring reports are en or ko only. A Monitor YAML copied from the Japanese, Spanish or Chinese web or extension screen writes English reports.

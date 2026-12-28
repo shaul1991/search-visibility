@@ -149,7 +149,7 @@ test("issues on a page that failed to load are never resolved", async () => {
   const before = reportOf([readPage("/", []), readPage("/a", [issue])]);
   const http500 = readPage("/a", [finding("FAIL", "HTTP 상태", "500")], { status: 500, pageAccess: { reason: "page-http-error", httpStatus: 500 } });
   assert.deepEqual(compared(before, reportOf([readPage("/"), http500])), { added: ["HTTP 상태 /a"], resolved: [], unverified: ["<title> /a"] });
-  assert.deepEqual(compared(before, reportOf([readPage("/"), { target: at("/a"), results: [], error: "timeout" }])), { added: [], resolved: [], unverified: ["<title> /a"] });
+  assert.deepEqual(compared(before, reportOf([readPage("/"), { target: at("/a"), results: [], error: "timeout" }])), { added: ["페이지 읽기 실패 /a"], resolved: [], unverified: ["<title> /a"] });
   assert.deepEqual(compared(before, reportOf([readPage("/")])), { added: [], resolved: [], unverified: ["<title> /a"] });
   // Recovery resolves the HTTP error, but the content issues may have been there all along.
   assert.deepEqual(compared(reportOf([readPage("/"), http500]), before), { added: [], resolved: ["HTTP 상태 /a"], unverified: ["<title> /a"] });
@@ -168,12 +168,12 @@ test("issues that depend on an unread file or counterpart page are not resolved"
     readPage("/", [finding("FAIL", "robots.txt", "HTTP 503"), finding("WARN", "/llms.txt", "HTTP 503")], { robots: { fetch: { state: "server-error" } }, llms: [{ ...llms[0], status: 503 }] }),
     readPage("/a"), { target: at("/b"), results: [], error: "timeout" },
   ]);
-  assert.deepEqual(compared(before, unread), { added: ["/llms.txt /llms.txt", "robots.txt /"], resolved: [],
+  assert.deepEqual(compared(before, unread), { added: ["/llms.txt /llms.txt", "robots.txt /", "페이지 읽기 실패 /b"], resolved: [],
     unverified: ["/llms.txt /llms.txt", "hreflang reciprocity /a", "robots.txt Googlebot /"] });
 
   // llms.txt findings move to another page when the first page is not read.
   const moved = reportOf([{ target: at("/"), results: [], error: "timeout" }, readPage("/a", [heading], { llms }), readPage("/b")]);
-  assert.deepEqual(compared(before, moved), { added: [], resolved: ["hreflang reciprocity /a"], unverified: ["robots.txt Googlebot /"] });
+  assert.deepEqual(compared(before, moved), { added: ["페이지 읽기 실패 /"], resolved: ["hreflang reciprocity /a"], unverified: ["robots.txt Googlebot /"] });
 });
 
 test("audits with other rules, languages, intents or incomplete scope do not report false changes", async () => {
@@ -251,7 +251,9 @@ async function auditTwice(t, routes, options = {}, locale = "ko") {
   });
   const audit = async () => {
     const { crawl, targets = ["/"], ...rest } = typeof options === "function" ? options(state, origin) : options;
-    const site = crawl ? { ruleset: 4, pages: [], discoveryErrors: [], truncated: false, crawl: (await crawlSite(origin + "/", crawl)).report }
+    const scope = crawl && await crawlSite(origin + "/", crawl);
+    // 시작 페이지를 읽었을 때만 페이지 결과가 있다.
+    const site = scope ? { ruleset: 4, pages: scope.seedPage ? [readPage("/", [], { target: origin + "/" })] : [], discoveryErrors: [], truncated: false, crawl: scope.report }
       : await auditSite({ targets: targets.map(path => origin + path), ...rest });
     return { schemaVersion: 1, locale, generatedAt: "2026-12-21T00:00:00.000Z", site, ai: {} };
   };
@@ -371,6 +373,88 @@ test("crawl alerts name an unread start page and skip a guessed sitemap", async 
   const query = `/?${"a=1&".repeat(70)}`;
   const { slack } = await received(reportOf([readPage(query, [finding("FAIL", "<title>", "없음")])]), { baseline: reportOf([readPage(query)]) });
   assert.match(slack, /새로 생김: FAIL &lt;title&gt;/);
+});
+
+// 시작 페이지를 읽지 못하는 경우. 일반 점검과 --crawl에서 같은 사이트가 모두 실패로 나와야 한다.
+const outages = {
+  "503 everywhere": [{ "/": { status: 503 }, "/robots.txt": { status: 503 } }, "robots.txt: HTTP 503"],
+  "503 with a readable robots.txt": [{ "/": { status: 503 }, "/robots.txt": { headers: { "Content-Type": "text/plain" }, body: "User-agent: *\nAllow: /\n" } }, "HTTP 503"],
+  "503 without robots.txt": [{ "/": { status: 503 } }, "HTTP 503"],
+  "blocked by robots.txt": [{ "/": doc(), "/robots.txt": { headers: { "Content-Type": "text/plain" }, body: "User-agent: *\nDisallow: /\n" } }, "robots.txt 차단"],
+  "not HTML": [{ "/": { headers: { "Content-Type": "image/png" }, body: "x" } }, "읽을 수 있는 HTML 응답 없음"],
+};
+
+test("an unread start page counts as FAIL and is sent by every --notify-on mode", async t => {
+  for (const [name, [routes, reason]] of Object.entries(outages)) {
+    const { before, after, changes } = await auditTwice(t, state => (state === "after" ? routes : { "/": doc() }), { crawl: 5 });
+    const start = after.site.crawl.start;
+    const summary = summarizeReportForNotification(after);
+    assert.deepEqual([summary.fail, summary.target, summary.unreadPages], [1, start, [start]], name);
+    for (const mode of ["always", "warn", "fail"]) assert.equal(shouldSendNotification(summary, mode), true, `${name} ${mode}`);
+    assert.equal(buildDiscordPayload(summary).embeds[0].color, 0xdc2626, name);
+    const { slack } = await received(after, {});
+    assert.equal(slack, `페이지 0개 · FAIL 1 · WARN 0 · INFO 0\n읽지 못한 페이지 1개(FAIL에 포함) — ${start}`, name);
+
+    assert.deepEqual(changes.added, [{ level: "FAIL", label: "페이지 읽기 실패", detail: reason, target: start }], name);
+    assert.deepEqual(changes.resolved, [], name);
+    const again = compareForNotification(after, after);
+    assert.deepEqual([again.added, again.resolved, again.unverified, again.firstPages], [[], [], [], []], name);
+    assert.equal((await received(after, { baseline: before })).slack.match(/읽지 못한 페이지/g).length, 1, name);
+    // 시작 페이지는 지난번에도 점검 대상이었으므로 복구해도 처음 보는 페이지가 아니다.
+    const page = readPage("/", [], { target: start });
+    const back = compareForNotification(after, { ...before, site: { ...before.site, pages: [page] } });
+    assert.deepEqual([back.added, back.resolved.map(({ label }) => label), back.firstPages], [[], ["페이지 읽기 실패"], []], name);
+  }
+});
+
+test("a refused connection counts as FAIL in audits and crawls", async t => {
+  const { createServer } = await import("node:http");
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  const start = `http://127.0.0.1:${server.address().port}/`;
+  await new Promise(resolve => server.close(resolve));
+  const shell = site => ({ schemaVersion: 1, locale: "ko", site: { ruleset: 4, pages: [], discoveryErrors: [], ...site }, ai: {} });
+  const audit = shell(await auditSite({ targets: [start] }));
+  audit.site.ruleset = 4;
+  const crawl = shell({ crawl: (await crawlSite(start, 5)).report });
+  for (const report of [audit, crawl]) {
+    const summary = summarizeReportForNotification(report);
+    assert.deepEqual([summary.fail, summary.target], [1, start]);
+    assert.equal(shouldSendNotification(summary, "fail"), true);
+    const change = compareForNotification(shell({ pages: [readPage("/", [], { target: start })] }), report);
+    assert.deepEqual(change.added.map(({ label }) => label), ["페이지 읽기 실패"]);
+  }
+  // 점검 방식이 달라도 같은 장애로 본다.
+  for (const [a, b] of [[audit, crawl], [crawl, audit]]) assert.deepEqual([compareForNotification(a, b).added, compareForNotification(a, b).resolved], [[], []]);
+});
+
+test("a page that keeps failing in another way is not a new or resolved failure", () => {
+  const http503 = readPage("/a", [finding("FAIL", "HTTP 상태", "503")], { status: 503 });
+  const refused = { target: at("/a"), results: [], error: "ECONNREFUSED" };
+  const [one, two] = [reportOf([readPage("/"), http503]), reportOf([readPage("/"), refused])];
+  assert.deepEqual(compared(one, two), { added: [], resolved: [], unverified: [] });
+  assert.deepEqual(compared(two, one), { added: [], resolved: [], unverified: [] });
+  const http500 = readPage("/a", [finding("FAIL", "HTTP 상태", "500")], { status: 500 });
+  const empty = readPage("/a", [finding("FAIL", "페이지 본문", "콘텐츠 없음")], { pageAccess: { reason: "page-content-unavailable", httpStatus: 200 } });
+  for (const [a, b] of [[http500, http503], [http503, empty], [empty, refused], [refused, empty]]) {
+    assert.deepEqual(compared(reportOf([readPage("/"), a]), reportOf([readPage("/"), b])), { added: [], resolved: [], unverified: [] });
+  }
+  // 접속하지 못했을 때는 robots.txt의 상태도 알 수 없었다. 읽지 못하는 robots.txt의 이유만 바뀌면 이어지는 문제다.
+  const robots = (detail, state = "server-error") => ({ ...http503, results: [...http503.results, finding("FAIL", "robots.txt", detail)], robots: { fetch: { state } } });
+  assert.deepEqual(compared(two, reportOf([readPage("/"), robots("HTTP 503")])), { added: [], resolved: [], unverified: ["robots.txt /a"] });
+  assert.deepEqual(compared(reportOf([readPage("/"), robots("HTTP 503")]), reportOf([readPage("/"), robots("시간 초과", "timeout")])), { added: [], resolved: [], unverified: [] });
+  assert.deepEqual(compared(two, reportOf([readPage("/"), readPage("/a")])).resolved, ["페이지 읽기 실패 /a"]);
+  assert.deepEqual(compared(two, reportOf([readPage("/")])).unverified, ["페이지 읽기 실패 /a"]);
+  assert.deepEqual(compared(reportOf([readPage("/")]), two).unverified, ["페이지 읽기 실패 /a"]);
+  // 심각도가 올라간 실패는 새 문제다.
+  const readable = (level, detail, state) => reportOf([readPage("/", [finding(level, "robots.txt", detail)], { robots: { fetch: { state } } })]);
+  assert.deepEqual(compared(readable("WARN", "HTTP 429", "rate-limited"), readable("FAIL", "HTTP 503", "server-error")).added, ["robots.txt /"]);
+  const llms = status => reportOf([{ ...http503, results: [...http503.results, finding("WARN", "/llms.txt", `HTTP ${status}`)], llms: [{ path: "/llms.txt", url: at("/llms.txt"), status }] }]);
+  assert.deepEqual(compared(llms(503), llms(500)), { added: [], resolved: [], unverified: [] });
+  assert.equal(summarizeReportForNotification(two).fail, 1);
+  assert.equal(compareForNotification(reportOf([], { crawl: { start: "손상된 주소", errors: [{ url: "x", error: "오류" }] } }), one).resolved.length, 0);
+  // HTTP 오류는 페이지 결과에 FAIL로 있으므로 다시 세지 않는다.
+  assert.equal(summarizeReportForNotification(one).fail, 1);
 });
 
 test("a new issue is still named when unrelated parts of the audit changed or stay broken", async t => {
