@@ -7,10 +7,14 @@ import { t } from "./locale.mjs";
 const MAX_LISTED = 20;
 const normalize = (text) => (text ?? "").replace(/\s+/g, " ").trim().normalize("NFC");
 
-// 로컬 파일의 상대 canonical은 파일 위치를 기준으로 해석한다. 배포 주소는 모르지만 같은 대상을 가리키는지는 알 수 있다.
+// 로컬 파일의 상대 canonical은 파일 위치를 기준으로 해석한다. 배포 주소는 모르지만 같은 파일을 가리키는지는 알 수 있다.
+// 인코딩 표기와 프래그먼트만 다른 값은 같은 파일로 보고, 파일 주소가 아닌 값은 버린다.
 function localTarget(href, source) {
+  const value = href.trim();
   try {
-    return href?.trim() ? new URL(href.trim(), pathToFileURL(source)).href : null;
+    const { protocol, host, pathname, search } = new URL(value, pathToFileURL(source));
+    if (protocol !== "file:" || (!host && value.startsWith("//"))) return null;
+    return `file://${host}${decodeURIComponent(pathname)}${search}`;
   } catch {
     return null;
   }
@@ -25,21 +29,22 @@ function record(source, page) {
   const canonicals = [...page.canonical.html, ...page.canonical.header]
     .map((link) => (link.url ? comparableUrl(link.url) : url ? null : localTarget(link.href, source))).filter(Boolean);
   const build = (site, id, urls, label) => {
-    // 자기 참조 hreflang이 있으면 html lang보다 우선한다.
-    const own = declarations.find((entry) => usable(entry) && entry.lang !== "x-default" && urls.includes(entry.url));
+    // 자기 참조 hreflang이 있으면 html lang보다 우선한다. 최종 주소의 선언을 먼저 보고, 여러 지역이면 모두 남긴다.
+    const own = urls.map((address) => declarations.filter((entry) => usable(entry) && entry.lang !== "x-default" && entry.url === address))
+      .find((entries) => entries.length);
     return {
       site, id, urls, label, declarations, title: normalize(page.head.title), description: normalize(page.head.description),
-      lang: (own?.lang ?? page.head.lang ?? "").trim().toLowerCase().replaceAll("_", "-").split("-"),
+      languages: (own?.map(({ lang }) => lang) ?? [page.head.lang ?? ""]).map((lang) => lang.trim().toLowerCase().replaceAll("_", "-").split("-")),
     };
   };
   // 로컬 파일은 canonical을 그 페이지의 주소로 본다.
-  if (!url) return build("local", canonicals[0] ?? pathToFileURL(source).href, canonicals, page.target);
+  if (!url) return build("local", canonicals[0] ?? localTarget(pathToFileURL(source).href, source), canonicals, page.target);
   const addresses = [...new Set([url, comparableUrl(source)])];
   // 대표 주소가 다른 페이지는 색인 대상이 아니다. 호스트만 다르면 운영 주소를 적은 스테이징 사본으로 보고 비교한다.
   const path = (value) => { const { pathname, search } = new URL(value); return pathname + search; };
   const own = canonicals.filter((value) => addresses.some((address) => path(address) === path(value)));
   if (canonicals.length && !own.length) return null;
-  return build(new URL(url).origin, url, [...new Set([...addresses, ...own])], url);
+  return build(new URL(url).origin, own[0] ?? url, [...new Set([...addresses, ...own])], url);
 }
 
 // ko와 ko-KR은 같은 언어로, zh-CN과 zh-TW는 다른 언어판으로 본다. lang이 없으면 알 수 없으므로 구분하지 않는다.
@@ -65,7 +70,7 @@ function languageSets(records) {
 }
 
 function languageVersions(a, b, sets) {
-  return differentLanguage(a.lang, b.lang) || sets.some((languagesOf) => {
+  return a.languages.every((first) => b.languages.every((second) => differentLanguage(first, second))) || sets.some((languagesOf) => {
     const [first, second] = [languagesOf(a), languagesOf(b)];
     if (!first || !second) return false;
     return !first.size || !second.size || [...first].some((lang) => [...second].some((other) => other !== lang));

@@ -160,6 +160,50 @@ test("pages whose canonical is the requested URL that redirects to them are comp
   assert.equal(titles(report.pages[0])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/t/`);
 });
 
+test("a page keeps its own language when another language's address redirects to it", async (t) => {
+  // 번역이 없는 /ko/1은 영어 페이지로 넘어간다. 그 페이지의 언어는 최종 주소의 선언을 따른다.
+  const { origin } = await site(t, {
+    "/ko/1": { status: 302, headers: { location: "/en/1" } },
+    "/en/1": (at) => doc({ head: alternate("ko", `${at}/ko/1`) + alternate("x-default", `${at}/en/1`) + alternate("en", `${at}/en/1`) }), "/en/2": doc(),
+  });
+  const report = await auditSite({ targets: [`${origin}/ko/1`, `${origin}/en/2`] });
+  assert.equal(titles(report.pages[0])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/en/2`);
+  // 자기 참조가 x-default뿐이면 언어를 알 수 없으므로 html lang을 따른다.
+  const { report: fallback } = await site(t, { "/a": (at) => doc({ head: alternate("x-default", `${at}/a`) }), "/b": doc() });
+  assert.equal(titles(fallback.pages[0]).length, 1);
+  // 한 페이지가 여러 지역을 맡으면 하나라도 겹치는 페이지와 비교한다.
+  const regions = (at, path, langs) => doc({ head: langs.map((lang) => alternate(lang, at + path)).join("") });
+  const { report: regional } = await site(t, { "/a": (at) => regions(at, "/a", ["en-us", "en-gb"]), "/b": (at) => regions(at, "/b", ["en-gb", "en-us"]) });
+  assert.equal(titles(regional.pages[0]).length, 1);
+});
+
+test("redirected variants that declare one canonical are one page, and conflicting canonicals do not hide a duplicate", async (t) => {
+  const page = (at) => doc({ head: canonical(`${at}/p`) });
+  const { origin } = await site(t, {
+    "/p": { status: 302, headers: { location: "/p?sid=1" } }, "/%70": { status: 302, headers: { location: "/p?sid=2" } }, "/p?sid=1": page, "/p?sid=2": page,
+  });
+  none(await auditSite({ targets: [`${origin}/p`, `${origin}/%70`] }));
+  const { report } = await site(t, { "/a": (at) => doc({ head: canonical(`${at}/b`) + canonical(`${at}/a`) }), "/b": doc() });
+  assert.equal(titles(report.pages[0]).length, 1);
+});
+
+test("a local page and copies that name it as canonical are one page", async (t) => {
+  const baseDir = await mkdtemp(join(tmpdir(), "duplicate-meta-"));
+  t.after(() => rm(baseDir, { recursive: true, force: true }));
+  const audit = async (files) => {
+    for (const [name, head] of Object.entries(files)) await writeFile(join(baseDir, name), doc({ head }));
+    return auditSite({ baseDir, targets: Object.keys(files) });
+  };
+  for (const [name, href] of [["[slug].html", "[slug].html"], ["~u.html", "~u.html"], ["a-b.html", "a%2Db.html"], ["한글 1.html", "한글 1.html"], ["d.html", "d.html#top"]]) {
+    none(await audit({ [name]: "", "print.html": canonical(href) }));
+  }
+  // 주소로 쓸 수 없는 canonical은 같은 값이어도 같은 페이지라는 근거가 아니다.
+  for (const href of ["", "//", "javascript:void(0)", "ftp://h/"]) {
+    const report = await audit({ "x.html": canonical(href), "y.html": canonical(href) });
+    assert.equal(titles(report.pages[0]).length, 1, href);
+  }
+});
+
 test("redirects to one page are listed once", async (t) => {
   const { origin, report } = await site(t, { "/a": doc(), "/b": doc(), "/old": { status: 301, headers: { location: "/b" } } });
   assert.equal(titles(report.pages[0])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/b`);
