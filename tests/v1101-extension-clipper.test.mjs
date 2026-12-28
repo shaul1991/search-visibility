@@ -792,7 +792,7 @@ async function openPopup({ tabUrl = "https://demo.example/docs", languages = ["e
     localStorage: { getItem: () => null, setItem() {} },
     fetch: async () => ({ ok: false }),
     chrome: {
-      runtime: { getManifest: () => ({ version: "1.10.1" }) },
+      runtime: { getManifest: () => ({ version: "1.11.0" }) },
       action: {},
       storage: { local: {
         get: async (keys) => Object.fromEntries(keys.filter((key) => key in stored).map((key) => [key, stored[key]])),

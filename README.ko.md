@@ -151,7 +151,7 @@ npx -y search-visibility --init-monitor --url https://example.com --lang ko
 - **점검 URL.** `--url` 값은 기본 URL `SEARCH_VISIBILITY_DEFAULT_URL`로 들어가며 출처와 경로만 남습니다. 계정 정보·쿼리·`#` 조각은 빠집니다. 저장소 변수 `SEARCH_VISIBILITY_URL`(Settings → Secrets and variables → Actions → Variables)이 있으면 그 값이 우선합니다. 둘 다 없으면 점검 단계가 이 설정 위치를 안내하고 종료 코드 2로 실패합니다.
 - **선택 시크릿.** `SLACK_WEBHOOK_URL`, `DISCORD_WEBHOOK_URL`은 점검 단계의 알림에 쓰입니다. `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `PERPLEXITY_API_KEY`는 AI 프로브 단계에만 전달되며, 이 단계는 저장소 최상위에 `prompts.json`(`--probe` 형식)이 있을 때만 실행됩니다. 프로브가 실패해도 실행은 계속됩니다. 공급자 API 호출에는 비용이 발생할 수 있습니다.
 - **권한.** `audit` job은 읽기 전용입니다(`contents: read`, 자격 증명을 남기지 않는 checkout). 점검·선택 프로브·대시보드를 실행하고 `reports/`를 1일 보관 artifact로 `commit` job에 넘깁니다. `contents: write` 권한은 보고서를 커밋하는 `commit` job에만 있습니다. push가 403으로 실패하면 Settings → Actions → General → Workflow permissions에서 Read and write permissions를 허용하고 브랜치 보호 규칙을 확인하세요.
-- **버전 고정.** 모든 `npx` 호출은 파일을 만든 릴리스로 고정됩니다(예: `search-visibility@1.10.1`). 올리려면 파일 안의 `@<버전>`을 모두 바꿉니다.
+- **버전 고정.** 모든 `npx` 호출은 파일을 만든 릴리스로 고정됩니다(예: `search-visibility@1.11.0`). 올리려면 파일 안의 `@<버전>`을 모두 바꿉니다.
 - **일정.** 매주 월요일 00:00 UTC(`cron: "0 0 * * 1"`)에 `--crawl`로 점검합니다. 바로 실행하려면 Actions → Search Visibility Monitor → Run workflow 또는 `gh workflow run search-visibility-monitor.yml`을 사용합니다.
 - **결과 보기.** 실행마다 `reports/history/<날짜>/`와 대시보드 `reports/dashboard/index.html`을 커밋합니다. 첫 실행은 그 회차 보고서를 복사하고, 2회차는 두 실행의 전후 비교, 3회차부터는 최근 최대 10회의 추이 보고서가 됩니다. 저장소에 커밋되는 정적 HTML이므로 로컬에서 열거나 GitHub Pages로 게시해서 봅니다.
 - **보고서 언어.** `--lang en`과 `--lang ko`만 지원합니다. `--lang`이 없으면 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어입니다. 웹·확장의 일본어·스페인어·중국어 화면에서 복사한 워크플로는 영어 보고서를 만듭니다.
