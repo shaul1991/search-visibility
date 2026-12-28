@@ -299,3 +299,34 @@ test("background badge helpers classify local URLs and severity counts", () => {
   assert.deepEqual(badgeForCounts({ FAIL: 0, WARN: 0, PASS: 9 }), { text: "✓", color: "#16a34a" });
   assert.deepEqual(badgeForCounts({ FAIL: 120, WARN: 0, PASS: 0 }), { text: "99+", color: "#dc2626" });
 });
+
+test("issues on a page that could not be read are not counted as resolved in the CLI, web and extension copies", async () => {
+  const page = (extra, items) => ({ url: "https://example.org/docs", ...extra, items });
+  const title = { category: "indexing", level: "FAIL", label: "<title>", detail: "Missing", checkId: "title" };
+  const http500 = { category: "access", level: "FAIL", label: "HTTP status", detail: "HTTP 500", checkId: "http-status" };
+  const extension = await import("../extension/popup-export.mjs");
+  const { default: worker } = await import("../web/worker.mjs");
+  const served = await (await worker.fetch(new Request("https://checker.example/"), {})).text();
+  const inlined = (name, next) => served.slice(served.indexOf(`const ${name} = `), served.indexOf(`const ${next} = `));
+  const web = new Function(`${inlined("normalizeSnapshotKey", "createSnapshotRecord")}${inlined("createSnapshotRecord", "diffSnapshots")}${inlined("diffSnapshots", "renderSnapshotDiff")}
+    return { createSnapshotRecord, diffSnapshots };`)();
+
+  for (const api of [{ createSnapshotRecord, diffSnapshots }, extension, web]) {
+    const readable = api.createSnapshotRecord(page({ status: 200 }, [title]));
+    for (const failure of [{ status: 500, pageAccess: { reason: "page-http-error", httpStatus: 500 } }, { status: 500 }, { error: "timeout" }]) {
+      const failed = api.createSnapshotRecord(page(failure, failure.status ? [http500] : []));
+      const down = api.diffSnapshots(readable, failed);
+      assert.deepEqual(down.resolved, []);
+      assert.deepEqual(down.unverified.map(item => item.label), ["<title>"]);
+      assert.deepEqual(down.regressed.map(item => item.label), failure.status ? ["HTTP status"] : []);
+
+      // The page was unread before, so its content issues are not known to be new.
+      const back = api.diffSnapshots(failed, readable);
+      assert.deepEqual(back.regressed, []);
+      assert.deepEqual(back.unverified.map(item => item.label), ["<title>"]);
+      assert.deepEqual(back.resolved.map(item => item.label), failure.status ? ["HTTP status"] : []);
+    }
+    const fixed = api.diffSnapshots(readable, api.createSnapshotRecord(page({ status: 200 }, [])));
+    assert.deepEqual([fixed.resolved.length, fixed.unverified.length], [1, 0]);
+  }
+});

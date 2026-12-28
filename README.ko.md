@@ -91,7 +91,10 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang ko
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang ko
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang ko
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang ko
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang ko
 ```
+
+`--notify-baseline`에 이전 점검의 `report.json`을 주면 새로 생긴 문제와 해결된 문제의 이름과 페이지를 각각 최대 다섯 줄로 알립니다. 읽지 못한 페이지의 문제는 해결로 세지 않습니다. 이전 보고서에 없던 페이지는 따로 알리고 그 문제를 새 문제로 세지 않습니다. 점검 규칙 버전이나 언어가 다른 보고서와는 비교하지 않습니다.
 
 ## Chrome 확장 설치
 
@@ -300,7 +303,7 @@ npx search-visibility http://127.0.0.1:4321 --crawl --fail-on-findings 를 실�
 - **JSON-LD**는 블록별로 문법 오류, `@type` 없음, 필수 속성 누락, 검사한 속성 확인, 상세 검사 미지원을 구분합니다. 통과는 나열한 속성 범위만 뜻합니다.
 - **hreflang**은 HTML, HTTP `Link` 헤더, XML 사이트맵 선언을 인정하고 코드·자기 참조·반환 링크·충돌을 검사합니다. 수집 범위 밖 대상은 미확인, `x-default` 부재는 선택 안내입니다.
 - **같은 제목·설명**: 한 번에 여러 페이지를 점검하면(`targets`, 사이트맵, `audit_site`) 같은 사이트의 색인 대상 페이지 중 제목이나 설명이 같은 페이지에 WARN을 표시하고 나머지 페이지를 나열합니다. 색인 제외 페이지, 점검에 실패한 페이지, 언어판, canonical이 다른 URL을 가리키는 페이지는 비교하지 않습니다. 호스트만 다른 canonical(스테이징 사본 등)은 그 페이지 자신으로 봅니다. EUC-KR처럼 UTF-8이 아니어서 글자가 깨진 제목과 설명은 비교하지 않습니다. 한 페이지 점검(웹 체크리스트, 확장, `audit_url`)과 `--crawl` 실행에서는 비교하지 않습니다.
-- **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.
+- **`compare`**는 Search Console과 AI 결과에 비교 가능·조건 다름·조건 미확인을 표시하고, 조건이 다르거나 없으면 사유와 함께 `delta: null`을 반환합니다. Search Console은 속성·보고서·검색 유형·집계 단위·시간대·필터와 길이가 같고 겹치지 않는 완료된 기간이 필요합니다. AI 답변은 질문 원문·엔진·`mode`·`locale`·`region`·`run`이 같은 것끼리 짝짓고, 한글 이름의 언급 집계 규칙이 다른 버전의 보고서와는 증감을 계산하지 않습니다. 사이트 FAIL·WARN 증감은 같은 페이지·색인 목표·규칙 버전이고 robots.txt를 읽었을 때만 계산합니다.
 - **모든 채널이 같은 판정**을 사용합니다. CLI, MCP, 웹 체크리스트, 확장은 같은 크롤러 목록을 같은 수준으로 점검하고(예: Googlebot 차단은 FAIL), robots.txt는 앞 500KiB(Google 문서의 상한)까지 읽으며, 복사하는 확인 명령의 URL은 따옴표로 감쌉니다. 채널이 관측할 수 없는 항목은 화면에 알립니다([채널 일치 범위와 플랫폼 제한](docs/channel-parity.md)). `compare`가 비교하지 않는 입력은 `notCompared`에 나열합니다.
 
 [판정 기준 문서](docs/page-signals.ko.md) · [Search Console 조건](docs/search-console.ko.md) · [AI 전후 비교](docs/ai-comparison.ko.md) · [다국어 URL](docs/localized-pages.ko.md)
@@ -389,7 +392,7 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 
 **몇 페이지를 검사하고 언어는 어떻게 바꾸나요?**
 
-기본 최대 25페이지를 한 번에 4개씩 점검합니다. 사이트맵을 설정하면 해당 사이트맵을 쓰며, 생략하면 최종 URL의 같은 출처 `robots.txt`에 선언된 사이트맵을 찾습니다. 보고서는 한국어가 기본이며 `--lang en|ko`가 설정 파일의 `locale`보다 우선합니다. `--lang`이 없으면 `--help`, `--init-ci`, `--init-monitor`와 입력 없는 실행은 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어로 나옵니다.
+기본 최대 25페이지를 한 번에 4개씩 점검합니다. 사이트맵을 설정하면 해당 사이트맵을 쓰며, 생략하면 최종 URL의 같은 출처 `robots.txt`에 선언된 사이트맵을 찾습니다. 출처가 다르거나 주소가 올바르지 않아 건너뛴 사이트맵은 이유와 함께 보고서 경고로 알립니다. 사이트맵 하나는 압축을 푼 크기로 50 MiB까지 읽고, 합계 100 MiB를 읽으면 나머지는 읽지 않습니다. 웹훅 알림은 읽지 못한 사이트맵을 FAIL로 셉니다. 응답이 없는 서버도 FAIL이지만, 읽는 중에 도구의 시간이 다 되어 확인하지 못한 사이트맵은 보고서 경고로만 알립니다. 보고서는 한국어가 기본이며 `--lang en|ko`가 설정 파일의 `locale`보다 우선합니다. `--lang`이 없으면 `--help`, `--init-ci`, `--init-monitor`와 입력 없는 실행은 `LC_ALL`, `LC_MESSAGES`, `LANG` 중 먼저 설정된 값이 `ko`로 시작할 때 한국어, 그 밖에는 영어로 나옵니다.
 
 **로컬 페이지도 진단할 수 있나요?**
 
@@ -419,7 +422,7 @@ CLI가 집계하는 실적과 답변은 사용자가 제공한 데이터입니�
 }
 ```
 
-언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
+언급률과 인용률의 분모는 전체 관측 답변 수입니다. 답변 하나에서 브랜드별 언급과 인용은 각각 최대 한 번 집계합니다. 한글 이름은 `가온에서는`처럼 조사가 붙어도 언급으로 세고, `가온누리`처럼 다른 이름은 제외합니다. SoV의 분모는 자사와 모든 설정 경쟁사의 언급 건수 합계입니다. 인용 격차에는 경쟁사를 인용했지만 자사 출처가 빠진 개별 질문 실행을 기록합니다. 소유 출처 설정이 없는 브랜드의 인용률은 측정 안 됨으로 표시합니다.
 
 HTML과 JSON은 전체·엔진별·브랜드별 언급률과 인용률에 Wilson 95% 신뢰구간을 제공합니다. JSON의 `mentionInterval`과 `citationInterval`은 0~1 범위의 `lower`/`upper` 값을 담습니다. 관측이 없거나 소유 출처를 설정하지 않은 인용률의 구간은 `null`입니다. 표본 신뢰도(`sampleConfidence`)는 답변 수 30개 미만이면 `low`, 30–99개면 `medium`, 100개 이상이면 `high`입니다. 구간은 독립 표본을 가정하며 질문 선택이나 반복 응답의 편향은 반영하지 않습니다.
 

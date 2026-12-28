@@ -51,7 +51,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 搜索与 AI 爬虫 robots.txt 检查 | 涵盖主流及区域搜索引擎（`Googlebot`、`Bingbot`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`Yeti`）与 AI 爬虫（`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Kimi-SearchBot`、`GPTBot`）规则，及 `baidu-site-verification`、`yandex-verification` 等站长验证标签 |
 | 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、Hatena (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
-| AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
+| AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间。韩语品牌名带助词（`가온에서는`）时也计为提及，`가온누리` 等其他名称不计入 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
 | 白标 HTML 报告（CLI） | 在审计、`render` 或已保存报告的 `--output` 中使用 `--brand-name`、`--brand-logo`、`--accent-color`，再通过浏览器打印保存为 A4 PDF。[详情](#白标报告) |
 | Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、Markdown 复制与适合 A4 打印的 HTML 导出（不含白标）、快照对比、实时爬虫视图（原始 SSR vs DOM）对比、AI 引用采集器（仅在检测到 AI 回答时采集，无需 API 即可导出 `observations.config.json`）与提问播放列表（Perplexity、ChatGPT、Google、Naver）、一键复制定期监控 YAML（`--init-monitor`）与实时 SVG 徽章、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词。[通过 GitHub Release ZIP 安装](#安装-chrome-扩展) |
@@ -62,7 +62,10 @@ npx search-visibility compare before/report.json after/report.json --out compari
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` 会与先前审查的 `report.json` 比较，列出新出现和已解决的问题及其页面，各最多五行。无法读取的页面上的问题不计为已解决。先前报告中没有的页面会单独列出，其问题不计为新问题。审查规则版本或语言不同的报告不作比较。
 
 ## 安装 Chrome 扩展
 
@@ -214,7 +217,8 @@ CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用�
 - **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
 - **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
 - **相同的标题和描述**：一次运行审计多个页面时（`targets`、站点地图或 `audit_site`），同一站点中标题或描述相同的可索引页面会显示 WARN，并列出其他页面。不比较已排除索引的页面、审计失败的页面、不同语言版本，以及 canonical 指向其他 URL 的页面。仅主机不同的 canonical（例如预发布副本）视为页面自身。无法按 UTF-8 读取而出现乱码的标题和描述（例如 EUC-KR 页面）不参与比较。单页审计（网页清单、扩展、`audit_url`）和 `--crawl` 运行不进行此比较。
-- **`compare`** 为 Search Console 和 AI 结果标注可比较、条件不同或条件未确认；条件不同或缺失时给出原因并返回 `delta: null`。Search Console 需要资源、报告、搜索类型、汇总单位、时区、过滤条件以及长度相同、互不重叠且完整的时间段。AI 回答按原始问题、引擎、`mode`、`locale`、`region` 和 `run` 配对。站点 FAIL/WARN 的增减仅在页面、索引目标和规则版本相同且可读取 robots.txt 时计算。
+- **Sitemap**：CLI 和 MCP 每个文件最多读取解压后 50 MiB，累计读取达到 100 MiB 后不再读取其余文件。因来源不同或 URL 无效而跳过的 sitemap 会连同原因列在报告警告中。Webhook 通知将无法读取的 sitemap 计为 FAIL。服务器无响应同样计为 FAIL，但因工具时间用尽而未读完的 sitemap 只在报告中给出警告。
+- **`compare`** 为 Search Console 和 AI 结果标注可比较、条件不同或条件未确认；条件不同或缺失时给出原因并返回 `delta: null`。Search Console 需要资源、报告、搜索类型、汇总单位、时区、过滤条件以及长度相同、互不重叠且完整的时间段。AI 回答按原始问题、引擎、`mode`、`locale`、`region` 和 `run` 配对；若两份报告统计韩语名称提及的规则版本不同，则不计算增减。站点 FAIL/WARN 的增减仅在页面、索引目标和规则版本相同且可读取 robots.txt 时计算。
 - **所有渠道使用同一套判定。** CLI、MCP、网页清单和扩展以相同级别检查同一份爬虫列表（例如屏蔽 Googlebot 为 FAIL），robots.txt 读取前 500 KiB（Google 文档记载的上限），复制的验证命令会为 URL 加引号。某个渠道无法观测的项目会在界面中说明（[渠道一致范围与平台限制](docs/channel-parity.md)，英文）。`compare` 不对比的输入会列在 `notCompared` 中。
 
 详情（英文）：[判定规则](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI 对比](docs/ai-comparison.en.md) · [多语言 URL](docs/localized-pages.en.md)

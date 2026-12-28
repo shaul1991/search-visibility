@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { crawlSite } from "../skills/seo-orchestrator/scripts/internal-crawl.mjs";
+import { auditSite } from "../skills/seo-orchestrator/scripts/site-audit.mjs";
+import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
+import { startHttpFixture } from "./loopback.mjs";
 import {
   buildDiscordPayload,
   buildSlackPayload,
@@ -8,6 +12,7 @@ import {
   shouldSendNotification,
   summarizeReportForNotification,
 } from "../skills/seo-orchestrator/scripts/notify.mjs";
+import { compareForNotification } from "../skills/seo-orchestrator/scripts/notify-changes.mjs";
 
 const sampleReport = {
   brand: "Acme Cloud",
@@ -38,6 +43,18 @@ test("summarizeReportForNotification and shouldSendNotification evaluate thresho
   assert.equal(shouldSendNotification({ ...summary, fail: 0, brokenLinks: 0 }, "fail"), false);
   assert.equal(shouldSendNotification({ ...summary, fail: 0, brokenLinks: 0 }, "warn"), true);
   assert.equal(shouldSendNotification({ ...summary, fail: 0, warn: 0, brokenLinks: 0 }, "warn"), false);
+});
+
+test("sitemap read failures count as FAIL in audits and crawls", () => {
+  const discoveryErrors = [{ target: "https://acme.example/sitemap.xml", error: "HTTP 503" }];
+  for (const site of [{ pages: [], discoveryErrors }, { pages: [], discoveryErrors: [], crawl: { sitemap: { discoveryErrors } } }]) {
+    const summary = summarizeReportForNotification({ site });
+    assert.equal(summary.fail, 1);
+    assert.equal(summary.sitemapErrors, 1);
+    assert.equal(shouldSendNotification(summary, "fail"), true);
+    assert.match(buildSlackPayload(summary, "ko").text, /FAIL 1[\s\S]*사이트맵 읽기 실패 1건/);
+    assert.match(buildSlackPayload(summary, "en").text, /could not be read: 1/);
+  }
 });
 
 test("build payloads for Discord, Slack, and Telegram", () => {
@@ -80,4 +97,354 @@ test("sendNotifications posts to Discord, Slack, and Telegram webhooks", async (
   assert.equal(calls.length, 3);
   assert.equal(calls[2].url, "https://api.telegram.org/bot123456%3AABCDEF/sendMessage");
   assert.equal(calls[2].body.chat_id, "-100999");
+});
+
+const at = path => `https://acme.example${path}`;
+const finding = (level, item, detail, extra = {}) => ({ level, item, detail, skill: "google-search", checkId: item, ...extra });
+const readPage = (path, results = [], extra = {}) => ({
+  target: at(path), finalUrl: at(path), status: 200, results, robots: { fetch: { state: "read" } }, ...extra,
+});
+const reportOf = (pages, site = {}, extra = {}) => ({
+  schemaVersion: 1, locale: "ko", brand: "Acme", generatedAt: "2026-12-21T00:00:00.000Z",
+  site: { ruleset: 4, truncated: false, sitemapsRead: 0, sitemapsFailed: 0, discoveryErrors: [], pages, ...site }, ai: {}, ...extra,
+});
+const names = list => list.map(({ label, target }) => `${label} ${target.replace("https://acme.example", "")}`).sort();
+const compared = (before, after) => {
+  const { added, resolved, unverified } = compareForNotification(before, after);
+  return { added: names(added), resolved: names(resolved), unverified: names(unverified) };
+};
+
+async function received(report, options) {
+  const bodies = [];
+  await sendNotifications(report, { slack: "http://127.0.0.1/slack", discord: "http://127.0.0.1/discord", telegram: "1:a:2", ...options },
+    async (_, init) => { bodies.push(JSON.parse(init.body)); return new Response("ok"); });
+  const [discord, slack, telegram] = bodies;
+  return { discord: discord.embeds[0].description, slack: slack.blocks[1].text.text, telegram: telegram.text };
+}
+
+test("notifications without a baseline keep the previous wording", async () => {
+  const one = reportOf([readPage("/", [finding("FAIL", "<title>", "없음")])]);
+  const { slack, discord } = await received(one, {});
+  assert.equal(slack, "페이지 1개 · FAIL 1 · WARN 0 · INFO 0");
+  assert.equal(discord, slack);
+});
+
+test("a baseline names new and resolved issues with their pages", async () => {
+  const before = reportOf([readPage("/", [finding("FAIL", "<title>", "없음")]), readPage("/a", [finding("WARN", "canonical", "없음")])]);
+  const after = reportOf([readPage("/", [finding("FAIL", "robots meta", "robots: noindex")]), readPage("/a", [finding("WARN", "canonical", "없음")])]);
+  const { slack, discord, telegram } = await received(after, { baseline: before });
+  assert.equal(slack, [
+    "페이지 2개 · FAIL 1 · WARN 1 · INFO 0",
+    "지난 결과 (2026-12-21) 대비 새로 생긴 문제 1건 · 해결된 문제 1건",
+    "• 새로 생김: FAIL robots meta (robots: noindex) — https://acme.example/",
+    "• 해결됨: FAIL &lt;title&gt; (없음) — https://acme.example/",
+  ].join("\n"));
+  assert.match(discord, /해결됨: FAIL \\<title\\> \(없음\)/);
+  assert.match(telegram, /해결됨: FAIL <title> \(없음\)/);
+  assert.match((await received(after, { baseline: { ...before, locale: "en" }, locale: "en" })).slack, /report languages differ/);
+});
+
+test("issues on a page that failed to load are never resolved", async () => {
+  const issue = finding("FAIL", "<title>", "없음");
+  const before = reportOf([readPage("/", []), readPage("/a", [issue])]);
+  const http500 = readPage("/a", [finding("FAIL", "HTTP 상태", "500")], { status: 500, pageAccess: { reason: "page-http-error", httpStatus: 500 } });
+  assert.deepEqual(compared(before, reportOf([readPage("/"), http500])), { added: ["HTTP 상태 /a"], resolved: [], unverified: ["<title> /a"] });
+  assert.deepEqual(compared(before, reportOf([readPage("/"), { target: at("/a"), results: [], error: "timeout" }])), { added: [], resolved: [], unverified: ["<title> /a"] });
+  assert.deepEqual(compared(before, reportOf([readPage("/")])), { added: [], resolved: [], unverified: ["<title> /a"] });
+  // Recovery resolves the HTTP error, but the content issues may have been there all along.
+  assert.deepEqual(compared(reportOf([readPage("/"), http500]), before), { added: [], resolved: ["HTTP 상태 /a"], unverified: ["<title> /a"] });
+  const { slack } = await received(reportOf([readPage("/"), http500]), { baseline: before });
+  assert.match(slack, /해결된 문제 0건/);
+  assert.match(slack, /읽지 못한 페이지 1개 — https:\/\/acme\.example\/a\n비교하지 못한 문제 1건/);
+});
+
+test("issues that depend on an unread file or counterpart page are not resolved", () => {
+  const blocked = finding("FAIL", "robots.txt Googlebot", "/ — 차단");
+  const llms = [{ path: "/llms.txt", url: at("/llms.txt"), status: 200 }];
+  const heading = finding("WARN", "/llms.txt", "제목 없음");
+  const before = reportOf([readPage("/", [blocked, heading], { llms }), readPage("/a", [finding("WARN", "hreflang reciprocity", `${at("/b")}에 반환 선언 없음`)]), readPage("/b")]);
+
+  const unread = reportOf([
+    readPage("/", [finding("FAIL", "robots.txt", "HTTP 503"), finding("WARN", "/llms.txt", "HTTP 503")], { robots: { fetch: { state: "server-error" } }, llms: [{ ...llms[0], status: 503 }] }),
+    readPage("/a"), { target: at("/b"), results: [], error: "timeout" },
+  ]);
+  assert.deepEqual(compared(before, unread), { added: ["/llms.txt /llms.txt", "robots.txt /"], resolved: [],
+    unverified: ["/llms.txt /llms.txt", "hreflang reciprocity /a", "robots.txt Googlebot /"] });
+
+  // llms.txt findings move to another page when the first page is not read.
+  const moved = reportOf([{ target: at("/"), results: [], error: "timeout" }, readPage("/a", [heading], { llms }), readPage("/b")]);
+  assert.deepEqual(compared(before, moved), { added: [], resolved: ["hreflang reciprocity /a"], unverified: ["robots.txt Googlebot /"] });
+});
+
+test("audits with other rules, languages, intents or incomplete scope do not report false changes", async () => {
+  const issue = [finding("WARN", "viewport", "없음")];
+  const before = reportOf([readPage("/")]);
+  const other = reportOf([readPage("/", issue)], { ruleset: 5 });
+  assert.deepEqual(compared(before, other), { added: [], resolved: [], unverified: [] });
+  assert.deepEqual(compared(other, before), { added: [], resolved: [], unverified: [] });
+  assert.match((await received(other, { baseline: before })).slack, /\n지난 결과 \(2026-12-21\)와 문제를 비교하지 못함: 점검 규칙 버전이 다름$/);
+  assert.equal(compareForNotification({ ...before, locale: "en" }, before).notCompared, "locale-differs");
+
+  const intent = value => ({ indexing: { intent: value } });
+  assert.deepEqual(compared(reportOf([readPage("/", [], intent("exclude"))]), reportOf([readPage("/", issue, intent("index"))])).added, []);
+
+  const added = reportOf([readPage("/"), readPage("/new", issue)]);
+  assert.deepEqual(compared(before, added), { added: [], resolved: [], unverified: ["viewport /new"] });
+  assert.match((await received(added, { baseline: before })).slack, /지난 결과에 없던 페이지 1개 — https:\/\/acme\.example\/new\n비교하지 못한 문제 1건/);
+});
+
+test("sitemap failures and broken links are named without counting them twice", () => {
+  const down = [{ target: at("/map.xml"), error: "HTTP 503" }];
+  const ok = reportOf([readPage("/")], { sitemapsRead: 1 });
+  const failed = reportOf([readPage("/")], { sitemapsFailed: 1, discoveryErrors: down });
+  assert.deepEqual(compared(ok, failed).added, ["사이트맵 읽기 실패 /map.xml"]);
+  assert.deepEqual(compared(failed, ok).resolved, ["사이트맵 읽기 실패 /map.xml"]);
+  // robots.txt was not read, so the sitemap was not requested.
+  assert.deepEqual(compared(failed, reportOf([readPage("/")])).unverified, ["사이트맵 읽기 실패 /map.xml"]);
+  assert.equal(summarizeReportForNotification(failed).fail, 1);
+
+  const crawl = (statuses, brokenLinks = [], extra = {}) => reportOf([readPage("/")], { crawl: {
+    maxPages: 10, truncated: false, errors: [], brokenLinks, topology: Object.entries(statuses).map(([path, status]) => ({ url: at(path), finalUrl: at(path), status })),
+    readiness: Object.keys(statuses).filter(path => statuses[path] === 200).map(path => ({ url: at(path) })), ...extra } });
+  const broken = crawl({ "/": 200, "/x": 404 }, [{ url: at("/x"), status: 404, sources: [at("/")] }]);
+  assert.deepEqual(compared(crawl({ "/": 200, "/x": 200 }), broken).added, ["깨진 내부 링크 /x"]);
+  assert.deepEqual(compared(broken, crawl({ "/": 200, "/x": 200 })).resolved, ["깨진 내부 링크 /x"]);
+  assert.deepEqual(compared(broken, crawl({ "/": 200 })).resolved, ["깨진 내부 링크 /x"]);
+  assert.deepEqual(compared(broken, crawl({ "/": 500 })), { added: [], resolved: [], unverified: ["깨진 내부 링크 /x"] });
+  assert.deepEqual(compared(broken, reportOf([readPage("/")])).unverified, ["깨진 내부 링크 /x"]);
+});
+
+test("issue lists are grouped, capped and escaped", async () => {
+  const long = "가".repeat(400);
+  const pages = Array.from({ length: 25 }, (_, n) => readPage(`/${n}`, [
+    finding("WARN", "viewport", "없음"),
+    ...Array.from({ length: 6 }, (_, k) => finding("FAIL", `규칙 ${k}`, `${long}${n}`)),
+    finding("FAIL", "<title>", `<!channel> [x](https://evil.example) & ${n}`),
+  ]));
+  const clean = pages.map(page => ({ ...page, results: [] }));
+  for (const [before, after] of [[clean, pages], [pages, clean]]) {
+    const { slack, discord, telegram } = await received(reportOf(after), { baseline: reportOf(before) });
+    for (const text of [slack, discord, telegram]) {
+      assert.ok(text.length < 3000, String(text.length));
+      assert.equal(text.match(/^• .* — https/gm).length <= 5, true);
+      assert.match(text, /그 밖의 \d+건/);
+    }
+    assert.ok(!slack.includes("<!channel>"));
+  }
+  const query = n => `/${n}?${"&".repeat(170)}`;
+  const issues = (from, count) => Array.from({ length: count }, (_, k) => finding("FAIL", `규칙 ${from + k}`, "&".repeat(80)));
+  const worst = await received(reportOf([readPage(query(1), issues(9, 9)), readPage(query(2)), { target: at(query(3)), results: [], error: "timeout" }]),
+    { baseline: reportOf([readPage(query(1), issues(0, 9))]) });
+  assert.ok(worst.slack.length < 3000, String(worst.slack.length));
+  const injected = finding("FAIL", "<title>", "<!channel> [x](https://evil.example)");
+  const { slack, discord } = await received(reportOf([readPage("/", [injected]), readPage("/b", [injected])]), { baseline: reportOf([readPage("/"), readPage("/b")]) });
+  assert.match(slack, /&lt;!channel&gt;.* — https:\/\/acme\.example\/ 외 1곳$/m);
+  assert.match(discord, /\\\[x\\\]\\\(/);
+});
+
+// 실제 점검 결과로 비교한다. routes(state)는 경로별 응답이고, state를 바꾸어 두 번 점검한다.
+async function auditTwice(t, routes, options = {}) {
+  let state = "before";
+  const { origin } = await startHttpFixture(t, url => {
+    const route = routes(state, url.origin)[url.pathname] ?? { status: 404 };
+    return typeof route === "string" ? { headers: { "Content-Type": "text/html" }, body: route } : route;
+  });
+  const audit = async () => {
+    const { crawl, targets = ["/"], ...rest } = typeof options === "function" ? options(state, origin) : options;
+    const site = crawl ? { ruleset: 4, pages: [], discoveryErrors: [], truncated: false, crawl: (await crawlSite(origin + "/", crawl)).report }
+      : await auditSite({ targets: targets.map(path => origin + path), ...rest });
+    return { schemaVersion: 1, locale: "ko", generatedAt: "2026-12-21T00:00:00.000Z", site, ai: {} };
+  };
+  return withLocale("ko", async () => {
+    const before = await audit();
+    state = "after";
+    const after = await audit();
+    const changes = compareForNotification(before, after);
+    const short = list => list.map(({ label, target }) => `${label} ${target.replace(origin, "")}`);
+    return { before, after, changes, added: short(changes.added), resolved: short(changes.resolved), unverified: short(changes.unverified) };
+  });
+}
+const doc = (body = "본문", head = "") => `<html lang="ko"><head><title>제목</title>${head}</head><body><h1>제목</h1>${body}</body></html>`;
+const robotsFile = body => ({ headers: { "Content-Type": "text/plain" }, body });
+
+test("a broken link is resolved only when the link was checked again", async t => {
+  const link = '<a href="/x">x</a>';
+  const cases = {
+    fixed: [{ "/": doc(link), "/x": doc() }, 10, 1],
+    removed: [{ "/": doc() }, 10, 1],
+    "page limit": [{ "/": doc(`<a href="/1">1</a><a href="/2">2</a>${link}`), "/1": doc(), "/2": doc() }, 3, 0],
+    "blocked by robots.txt": [{ "/": doc(link), "/robots.txt": robotsFile("User-agent: *\nDisallow: /x\n") }, 10, 0],
+    "empty source": [{ "/": doc('<a href="/s">s</a>'), "/s": " " }, 10, 0, { "/": doc('<a href="/s">s</a>'), "/s": doc(link) }],
+  };
+  for (const [name, [after, crawl, resolved, before = { "/": doc(link) }]] of Object.entries(cases)) {
+    const result = await auditTwice(t, state => (state === "before" ? before : after), { crawl });
+    assert.equal(result.before.site.crawl.brokenLinks.length, 1, name);
+    assert.deepEqual([result.resolved.length, result.unverified.length], [resolved, 1 - resolved], name);
+  }
+});
+
+test("hreflang issues are not compared when a sitemap or counterpart page was not read", async t => {
+  const alternate = (origin, path) => `<link rel="alternate" hreflang="${path === "/" ? "ko" : "en"}" href="${origin}${path}">`;
+  const pair = origin => ({ "/": doc("본문", alternate(origin, "/") + alternate(origin, "/b")), "/b": doc() });
+  const hreflang = list => list.filter(name => name.startsWith("hreflang"));
+
+  const narrower = await auditTwice(t, (state, origin) => pair(origin), state => ({ targets: state === "before" ? ["/", "/b"] : ["/"] }));
+  assert.ok(hreflang(narrower.unverified).length > 0);
+  assert.deepEqual([...hreflang(narrower.resolved), ...hreflang(narrower.added)], []);
+  const wider = await auditTwice(t, (state, origin) => pair(origin), state => ({ targets: state === "before" ? ["/"] : ["/", "/b"] }));
+  assert.deepEqual(hreflang(wider.added), []);
+
+  const sitemap = await auditTwice(t, (state, origin) => ({
+    "/": doc(), "/robots.txt": robotsFile(`Sitemap: ${origin}/map.xml\n`),
+    "/map.xml": state === "after" ? { status: 503 } : { body: `<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>${origin}/</loc><xhtml:link rel="alternate" hreflang="en_US" href="${origin}/"/></url></urlset>` },
+  }));
+  assert.ok(hreflang(sitemap.unverified).length > 0);
+  assert.deepEqual([sitemap.added, sitemap.resolved], [["사이트맵 읽기 실패 /map.xml"], []]);
+
+  // robots.txt gains a Sitemap line, or loses it, while the sitemap itself is unchanged.
+  for (const listed of ["before", "after"]) {
+    const result = await auditTwice(t, (state, origin) => ({
+      "/": doc(), "/robots.txt": robotsFile(state === listed ? `Sitemap: ${origin}/map.xml\n` : "User-agent: *\nAllow: /\n"),
+      "/map.xml": { body: `<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>${origin}/</loc><xhtml:link rel="alternate" hreflang="en_US" href="${origin}/"/></url></urlset>` },
+    }));
+    assert.deepEqual([...hreflang(result.added), ...hreflang(result.resolved)], []);
+    assert.ok(hreflang(result.unverified).length > 0);
+  }
+
+  // The self reference is declared only in the sitemap, so its failure must not look like a new HTML issue.
+  const self = await auditTwice(t, (state, origin) => ({
+    "/": doc("본문", alternate(origin, "/b")), "/robots.txt": robotsFile(`Sitemap: ${origin}/map.xml\n`),
+    "/map.xml": state === "after" ? { status: 503 } : { body: `<urlset xmlns:xhtml="http://www.w3.org/1999/xhtml"><url><loc>${origin}/</loc><xhtml:link rel="alternate" hreflang="ko" href="${origin}/"/></url></urlset>` },
+  }));
+  assert.deepEqual([self.added, hreflang(self.unverified)], [["사이트맵 읽기 실패 /map.xml"], ["hreflang self /"]]);
+
+  const fixed = await auditTwice(t, (state, origin) => ({ ...pair(origin), ...(state === "after" && { "/b": doc("본문", alternate(origin, "/") + alternate(origin, "/b")) }) }), { targets: ["/", "/b"] });
+  assert.ok(hreflang(fixed.resolved).length > 0);
+});
+
+test("a failed image or robots.txt request does not resolve the issues that depend on it", async t => {
+  const image = await auditTwice(t, (state, origin) => ({
+    "/": doc("본문", `<meta property="og:image" content="${origin}/i.png">`),
+    "/i.png": state === "after" ? { status: 503 } : { body: Buffer.alloc(3000) },
+  }));
+  assert.deepEqual([image.added, image.resolved, image.unverified], [["og:image 응답 /"], [], ["og:image 용량 /"]]);
+
+  const robots = await auditTwice(t, state => ({
+    "/": doc("본문", '<meta name="robots" content="noindex">'),
+    "/robots.txt": state === "after" ? { status: 503 } : robotsFile("User-agent: *\nDisallow: /\n"),
+  }), (state, origin) => ({ intentionallyExcluded: [origin + "/"] }));
+  assert.deepEqual(robots.resolved, []);
+  assert.ok(robots.unverified.includes("색인 제외 의도 /"));
+
+  // The severity of the wildcard rule depends on the page's noindex.
+  const down = await auditTwice(t, state => ({
+    "/": state === "after" ? { status: 500 } : doc("본문", '<meta name="robots" content="noindex">'),
+    "/robots.txt": robotsFile("User-agent: *\nDisallow: /\n"),
+  }));
+  assert.deepEqual([down.added, down.resolved], [["HTTP 상태 /"], []]);
+});
+
+test("pages first seen after an outage are not reported as new issues", async t => {
+  // A redirect loop makes the page fail without a response.
+  for (const [broken, failure] of [["/", { status: 302, headers: { Location: "/" } }], ["/robots.txt", { status: 503 }]]) {
+    const result = await auditTwice(t, (state, origin) => ({
+      "/": doc(), "/a": doc(), "/robots.txt": robotsFile(`Sitemap: ${origin}/map.xml\n`),
+      "/map.xml": { body: `<urlset><url><loc>${origin}/a</loc></url></urlset>` },
+      ...(state === "before" && { [broken]: failure }),
+    }));
+    assert.deepEqual(result.added.filter(name => name.endsWith(" /a")), [], broken);
+    assert.ok(result.unverified.some(name => name.endsWith(" /a")), broken);
+  }
+});
+
+test("an issue whose measured number changed continues", async t => {
+  const result = await auditTwice(t, state => ({ "/": doc(state === "after" ? "본문 하나 더" : "본문") }));
+  assert.deepEqual([result.added, result.resolved, result.unverified], [[], [], []]);
+});
+
+test("crawl alerts name an unread start page and skip a guessed sitemap", async t => {
+  const start = await auditTwice(t, state => ({ "/": state === "after" ? { status: 500 } : doc() }), { crawl: 5 });
+  assert.equal(start.changes.unreadPages.length, 1);
+  const guessed = await auditTwice(t, state => ({ "/": doc(), "/sitemap.xml": state === "after" ? { status: 500 } : { body: "<urlset/>" } }), { crawl: 5 });
+  assert.deepEqual([guessed.added, summarizeReportForNotification(guessed.after).fail], [[], 0]);
+
+  const query = `/?${"a=1&".repeat(70)}`;
+  const { slack } = await received(reportOf([readPage(query, [finding("FAIL", "<title>", "없음")])]), { baseline: reportOf([readPage(query)]) });
+  assert.match(slack, /새로 생김: FAIL &lt;title&gt;/);
+});
+
+test("a new issue is still named when unrelated parts of the audit changed or stay broken", async t => {
+  const invalid = '<link rel="alternate" hreflang="en_US" href="https://acme.example/">';
+  const urls = (origin, paths) => ({ body: `<urlset>${paths.map(path => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>` });
+  const scope = (state, origin, paths, extra) => ({ "/": doc("본문", state === "after" ? invalid : ""), "/b": doc(), "/c": doc(),
+    "/robots.txt": robotsFile(`Sitemap: ${origin}/map.xml\nSitemap: ${origin}/dead.xml\n`), "/map.xml": urls(origin, paths), ...extra });
+  for (const [routes, options] of [
+    [(state, origin) => scope(state, origin, ["/b", "/c"]), { limit: 2 }],
+    [(state, origin) => scope(state, origin, state === "after" ? ["/b", "/c"] : ["/b"]), {}],
+    [(state, origin) => scope(state, origin, ["/b", "/gone"]), {}],
+  ]) {
+    const result = await auditTwice(t, routes, options);
+    assert.ok(result.added.includes("hreflang /"), JSON.stringify(result.unverified));
+  }
+
+  const blocked = await auditTwice(t, state => ({ "/": state === "after" ? { status: 500 } : doc(),
+    "/robots.txt": robotsFile(state === "after" ? "User-agent: *\nDisallow: /\n" : "User-agent: *\nAllow: /\n") }), { expectIndexable: true });
+  assert.ok(blocked.added.includes("robots.txt * /"));
+
+  const second = await auditTwice(t, (state, origin) => ({ "/": doc(), "/robots.txt": robotsFile(`Sitemap: ${origin}/dead.xml\nSitemap: ${origin}/two.xml\nSitemap: ${origin}/ok.xml\n`),
+    "/ok.xml": urls(origin, ["/"]), "/two.xml": state === "after" ? { status: 503 } : urls(origin, ["/"]) }));
+  assert.deepEqual(second.added, ["사이트맵 읽기 실패 /two.xml"]);
+});
+
+test("issues whose surrounding text or image response changed are not resolved", async t => {
+  const wildcard = "User-agent: *\nDisallow: /\n";
+  const robots = await auditTwice(t, state => ({ "/": doc(), "/robots.txt": robotsFile(wildcard + (state === "after" ? "User-agent: Bingbot\nAllow: /\n" : "")) }));
+  assert.deepEqual([...robots.added, ...robots.resolved].filter(name => name.startsWith("robots.txt *")), []);
+
+  const block = body => `<script type="application/ld+json">${body}</script>`;
+  const jsonld = await auditTwice(t, state => ({ "/": doc("본문", (state === "after" ? block('{"@context":"https://schema.org","@type":"Thing","name":"a"}') : "") + block("{broken")) }));
+  assert.deepEqual([...jsonld.added, ...jsonld.resolved].filter(name => /JSON-LD/.test(name)), []);
+
+  const image = await auditTwice(t, (state, origin) => ({ "/": doc("본문", `<meta property="og:image" content="${origin}/i.png">`),
+    "/i.png": { body: state === "after" ? "<html>".padEnd(6000) : Buffer.alloc(3000) } }));
+  assert.deepEqual([image.resolved, image.unverified], [[], ["og:image 용량 /"]]);
+});
+
+test("a sitemap that fails after the page limit is named as new and as resolved", async t => {
+  const paths = Array.from({ length: 4 }, (_, n) => `/p${n}`);
+  const urlset = (origin, list) => ({ body: `<urlset>${list.map(path => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>` });
+  const routes = failing => (state, origin) => ({
+    ...Object.fromEntries(["/", ...paths].map(path => [path, doc()])), "/robots.txt": robotsFile(`Sitemap: ${origin}/index.xml\n`),
+    "/index.xml": { body: `<sitemapindex>${["/posts.xml", "/products.xml"].map(path => `<sitemap><loc>${origin}${path}</loc></sitemap>`).join("")}</sitemapindex>` },
+    "/posts.xml": urlset(origin, paths), "/products.xml": state === failing ? { status: 503 } : urlset(origin, ["/"]),
+  });
+  const name = "사이트맵 읽기 실패 /products.xml";
+  const failed = await auditTwice(t, routes("after"), { limit: 2 });
+  assert.deepEqual(failed.after.site.discoveryErrors, []);
+  assert.deepEqual([failed.added, failed.resolved, failed.unverified], [[name], [], []]);
+  const recovered = await auditTwice(t, routes("before"), { limit: 2 });
+  assert.deepEqual([recovered.added, recovered.resolved, recovered.unverified], [[], [name], []]);
+});
+
+test("a sitemap that was not verified is neither new nor resolved", () => {
+  const failure = { target: at("/map.xml"), error: "HTTP 503" };
+  const site = ({ failed = [], unread = [], read = 1 }) => ({ sitemapsRead: read, sitemapsFailed: failed.length, failedSitemaps: failed, unreadSitemaps: unread, truncated: unread.length > 0 });
+  const name = "사이트맵 읽기 실패 /map.xml";
+  const failed = site({ failed: [failure] });
+  const shapes = [state => reportOf([readPage("/")], state), state => reportOf([readPage("/")], { crawl: { sitemap: state } })];
+  for (const report of shapes) {
+    for (const reason of ["time-limit", "size-limit"]) {
+      const unread = site({ unread: [{ target: failure.target, reason }] });
+      assert.deepEqual(compared(report(failed), report(unread)), { added: [], resolved: [], unverified: [name] }, reason);
+      assert.deepEqual(compared(report(unread), report(failed)), { added: [], resolved: [], unverified: [name] }, reason);
+      assert.deepEqual(compared(report(site({})), report(unread)), { added: [], resolved: [], unverified: [] }, reason);
+    }
+    // The page limit also sets truncated, but every sitemap was read.
+    assert.deepEqual(compared(report(site({})), report(failed)).added, [name]);
+    assert.deepEqual(compared(report(failed), report(site({}))).resolved, [name]);
+  }
+  // Ten documents were requested, one of them failed, so other sitemaps may have been left out.
+  const capped = { ...site({ failed: [{ target: at("/other.xml"), error: "HTTP 503" }], read: 9 }), truncated: true };
+  const both = site({ failed: [failure, { target: at("/other.xml"), error: "HTTP 503" }] });
+  assert.deepEqual(compared(shapes[0](both), shapes[0](capped)), { added: [], resolved: [], unverified: [name] });
 });
