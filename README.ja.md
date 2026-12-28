@@ -62,7 +62,10 @@ npx search-visibility compare before/report.json after/report.json --out compari
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` に以前の診断の `report.json` を渡すと、新しい問題と解決した問題の名前とページをそれぞれ最大5行で通知します。読み取れなかったページの問題は解決済みとして数えません。以前のレポートにないページは別に示し、その問題を新しい問題として数えません。診断ルールのバージョンや言語が異なるレポートとは比較しません。
 
 ## Chrome拡張機能のインストール
 

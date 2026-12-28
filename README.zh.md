@@ -62,7 +62,10 @@ npx search-visibility compare before/report.json after/report.json --out compari
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` 会与先前审查的 `report.json` 比较，列出新出现和已解决的问题及其页面，各最多五行。无法读取的页面上的问题不计为已解决。先前报告中没有的页面会单独列出，其问题不计为新问题。审查规则版本或语言不同的报告不作比较。
 
 ## 安装 Chrome 扩展
 

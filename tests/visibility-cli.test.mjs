@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -433,4 +434,48 @@ test("AI referral CLI supports standalone input and overrides config-relative pa
     ["--ai-referrals", "missing.csv"], ["--ai-referrals", csv, "--ai-referrals", csv],
     ["init", "--ai-referrals", csv], ["compare", "before.json", "after.json", "--ai-referrals", csv],
   ]) assert.equal(run(cwd, ...args).status, 2);
+});
+
+test("--notify-baseline names new and resolved issues in the webhook and rejects unusable input", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "visibility-notify-"));
+  t.after(() => rm(cwd, {recursive: true, force: true}));
+  let down = false, title = "";
+  const {origin, tcp} = await startHttpFixture(t, url => {
+    if (url.pathname === "/a" && down) return {status: 500};
+    if (["/", "/a"].includes(url.pathname)) return {headers: {"Content-Type": "text/html"}, body: `<html lang="en"><head>${url.pathname === "/" ? title : ""}</head><body>Hello</body></html>`};
+    return {status: 404};
+  });
+  if (!tcp) return t.skip("CLI subprocess needs a loopback server.");
+  const received = [];
+  const receiver = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    received.push(JSON.parse(body));
+    response.end("ok");
+  });
+  await new Promise(resolve => receiver.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => receiver.close(resolve)));
+  const hook = `http://127.0.0.1:${receiver.address().port}/hook`;
+  await writeFile(join(cwd, "config.json"), JSON.stringify({targets: [origin + "/", origin + "/a"], locale: "en"}));
+  const audit = (...args) => exec(process.execPath, [cli, "config.json", "--notify-slack", hook, ...args], {cwd, timeout: 15000});
+
+  await audit("--out", "first");
+  assert.doesNotMatch(received[0].blocks[1].text.text, /previous report/);
+  title = "<title>Home page</title>";
+  down = true;
+  await audit("--out", "second", "--notify-baseline", "first/report.json");
+  const text = received[1].blocks[1].text.text;
+  assert.match(text, /Since the previous report \(\d{4}-\d\d-\d\d\): 1 new · 1 resolved/);
+  assert.ok(text.includes(`New: FAIL HTTP status (500) — ${origin}/a`), text);
+  assert.ok(text.includes(`Resolved: FAIL &lt;title&gt; (Missing) — ${origin}/`), text);
+  assert.ok(text.includes(`Pages that could not be read: 1 — ${origin}/a`), text);
+
+  await writeFile(join(cwd, "bad.json"), "{}");
+  for (const args of [
+    ["config.json", "--notify-baseline", "first/report.json"],
+    ["config.json", "--notify-slack", hook, "--notify-baseline", "bad.json"],
+    ["config.json", "--notify-slack", hook, "--notify-baseline", "missing.json"],
+    ["compare", "first/report.json", "second/report.json", "--notify-slack", hook, "--notify-baseline", "first/report.json"],
+  ]) assert.equal(run(cwd, ...args, "--out", "rejected").status, 2);
+  assert.equal(received.length, 2);
 });

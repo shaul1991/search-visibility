@@ -62,7 +62,10 @@ npx search-visibility compare before/report.json after/report.json --out compari
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` compara con el `report.json` de una auditoría anterior y muestra hasta cinco problemas nuevos y cinco resueltos con sus páginas. Los problemas de páginas que no se pudieron leer no se cuentan como resueltos. Las páginas ausentes del informe anterior se indican aparte y sus problemas no se cuentan como nuevos. No se comparan informes con versiones de reglas o idiomas distintos.
 
 ## Instalar la extensión de Chrome
 
