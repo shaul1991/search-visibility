@@ -488,3 +488,37 @@ test("shared titles and descriptions are not resolved or new when a counterpart 
   const narrower = await auditTwice(t, () => pair, state => ({ targets: state === "before" ? targets : ["/a"] }));
   assert.deepEqual([shared(narrower.resolved), shared(narrower.unverified)], [[], both("/a", "/b")]);
 });
+
+test("titles that become shared are new even when another counterpart was not read before", async t => {
+  const page = name => `<html lang="ko"><head><title>${name}</title></head><body><h1>제목</h1>본문</body></html>`;
+  const titles = list => list.filter(name => name.startsWith("<title> ")).sort();
+  const names = paths => paths.map(path => `<title> ${path}`).sort();
+  const range = (from, to) => Array.from({ length: to - from + 1 }, (_, n) => `/p${from + n}`);
+  // before: each page has its own title. after: every page has the same one.
+  const spread = (paths, down = []) => state => Object.fromEntries(paths.map(path =>
+    [path, state === "after" ? page("같음") : down.includes(path) ? { status: 503 } : page(path)]));
+  const old = range(1, 5);
+  for (const locale of ["ko", "en"]) {
+    const added = await auditTwice(t, spread([...old, "/new"]), state => ({ targets: state === "before" ? old : [...old, "/new"] }), locale);
+    assert.deepEqual([titles(added.added), titles(added.unverified)], [names(old), ["<title> /new"]], locale);
+    const recovered = await auditTwice(t, spread(old, ["/p5"]), { targets: old }, locale);
+    assert.deepEqual([titles(recovered.added), titles(recovered.unverified)], [names(range(1, 4)), ["<title> /p5"]], locale);
+
+    // Every listed counterpart was unread, but the warning leaves out pages that were read.
+    const many = range(1, 23);
+    const listed = await auditTwice(t, spread(many, range(1, 21)), { targets: many, limit: 30 }, locale);
+    assert.deepEqual(titles(listed.added), names(["/p22", "/p23"]), locale);
+    const unknown = await auditTwice(t, spread(many, range(1, 22)), { targets: many, limit: 30 }, locale);
+    assert.deepEqual(titles(unknown.added), [], locale);
+  }
+
+  // Local file names can end with, or contain after a comma, the name of a file that was read before.
+  const local = (known, added, listed) => {
+    const files = (names, detail) => reportOf(names.map(target => ({ target, results: detail && target === "z.html" ? [finding("WARN", "<title>", detail)] : [] })));
+    const { added: isNew, unverified } = compareForNotification(files(known), files([...known, ...added], `다른 색인 대상 페이지 1개와 제목이 같음: ${listed}`));
+    return [isNew.length, unverified.length];
+  };
+  assert.deepEqual(local(["z.html", "index.html"], ["blog/index.html"], "blog/index.html"), [0, 1]);
+  assert.deepEqual(local(["z.html", "b.html"], ["a, b.html"], "a, b.html"), [0, 1]);
+  assert.deepEqual(local(["z.html", "a, b.html"], ["new.html"], "a, b.html"), [1, 0]);
+});
