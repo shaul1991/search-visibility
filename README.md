@@ -417,7 +417,7 @@ Set `brand` and your `domains` or `ownedUrlPrefixes` in the config alongside the
 }
 ```
 
-Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
+Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. A Korean name still counts with particles attached (`가온에서는`), while a different name such as `가온누리` does not. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
 
 HTML and JSON include Wilson 95% intervals for mention and citation rates overall, by engine and by tracked brand. JSON fields `mentionInterval` and `citationInterval` contain `lower` and `upper` bounds on a 0–1 scale. Intervals are `null` for empty samples or citations without ownership tracking. The answer-count badge (`sampleConfidence`) is `low` below 30, `medium` at 30–99, and `high` at 100 or more. The intervals assume independent answers. Prompt selection bias and repeated answers can affect coverage.
 

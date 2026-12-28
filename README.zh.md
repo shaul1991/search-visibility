@@ -51,7 +51,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 搜索与 AI 爬虫 robots.txt 检查 | 涵盖主流及区域搜索引擎（`Googlebot`、`Bingbot`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`Yeti`）与 AI 爬虫（`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Kimi-SearchBot`、`GPTBot`）规则，及 `baidu-site-verification`、`yandex-verification` 等站长验证标签 |
 | 社交与通讯软件预览 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、Hatena (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) 爬虫规则及 HTTPS `og:image` 校验 |
 | Google 搜索与 AI 引流 | 多语言 Search Console CSV + GA4/服务器日志中 ChatGPT、Perplexity、Gemini、Claude 引流统计 |
-| AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间 |
+| AI 回答与竞品对比 | 品牌提及率、自有来源引用率、竞品声量占比 (SoV)、引用缺口 (Citation Gap) 与 Wilson 95% 置信区间。韩语品牌名带助词（`가온에서는`）时也计为提及，`가온누리` 等其他名称不计入 |
 | Webhook 通知与本地 MCP | 支持 Discord / Telegram / Slack 告警通知 (`--notify-*` / `--notify-on`)、前后对比 (`compare`) 与本地 stdio MCP (`mcp`) |
 | 白标 HTML 报告（CLI） | 在审计、`render` 或已保存报告的 `--output` 中使用 `--brand-name`、`--brand-logo`、`--accent-color`，再通过浏览器打印保存为 A4 PDF。[详情](#白标报告) |
 | Chrome 扩展 (MV3) | 一键检测当前标签页（支持 `localhost`）、**划词选中的 URL** 或右键链接，支持社交卡片可视化预览（X、LinkedIn、Slack、Discord、KakaoTalk）、Markdown 复制与适合 A4 打印的 HTML 导出（不含白标）、快照对比、实时爬虫视图（原始 SSR vs DOM）对比、AI 引用采集器（仅在检测到 AI 回答时采集，无需 API 即可导出 `observations.config.json`）与提问播放列表（Perplexity、ChatGPT、Google、Naver）、一键复制定期监控 YAML（`--init-monitor`）与实时 SVG 徽章、本地/固定域名角标提醒、爬虫开关与框架感知 AI 修复提示词。[通过 GitHub Release ZIP 安装](#安装-chrome-扩展) |

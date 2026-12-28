@@ -51,7 +51,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 検索・AIクローラーのrobots.txtチェック | `Googlebot`（Yahoo! JAPAN含む）、`Bingbot`、`Yeti`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot` などの規則と `baidu-site-verification`・`yandex-verification` を含む所有確認メタ |
 | SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、はてなブックマーク (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) のクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
-| AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
+| AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間。韓国語のブランド名は助詞が付いた形（`가온에서는`）も言及として数え、`가온누리` のような別の名前は除外 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
 | ホワイトラベル HTML レポート（CLI） | 診断・`render`・保存レポートの `--output` に `--brand-name`・`--brand-logo`・`--accent-color` を適用し、ブラウザーの印刷で A4 PDF に保存。[詳細](#ホワイトラベルレポート) |
 | Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・Markdownコピーと A4 印刷向け HTML 出力（ホワイトラベルなし）・スナップショット差分・ボットビュー（生SSR vs DOM）比較・AI引用クリッパー（AI回答を検出したときだけクリップし、APIキー不要で `observations.config.json` を出力）＆プロンプトプレイリスト（Perplexity・ChatGPT・Google・Naver）・監視YAML（`--init-monitor`）＆ライブSVGバッジコピー・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト。[GitHub Release の ZIP でインストール](#chrome拡張機能のインストール) |

@@ -1,5 +1,9 @@
 # 변경 이력
 
+## Unreleased
+
+- **Fixed — AI 답변 언급률**: 한글 브랜드 이름에 조사가 겹쳐 붙거나 '이다'의 활용이 붙으면(`가온에서는`, `가온만의`, `가온이라는`, `가온이며`) 언급으로 세지 않던 문제를 고쳤습니다. 이름의 받침에 맞는 조사 결합만 인정하고, `가온누리`처럼 다른 이름은 계속 제외합니다. 한글로 끝나지 않는 이름의 판정은 그대로입니다. CLI, MCP, 웹·확장 가져오기 화면에 같은 판정을 적용합니다. **같은 답변이라도 이전 버전보다 언급률이 높게 나올 수 있고**, 경쟁사를 함께 집계하면 SoV와 첫 언급 순서도, AI 프로브 답변에서는 감성 판정도 달라질 수 있습니다. 이전 보고서와 비교할 때는 저장해 둔 관측 파일을 새 버전으로 다시 집계하세요.
+
 ## 1.10.1 (2026-12-11)
 
 - **Fixed — 웹 체크리스트(workers.dev)**: Worker 주소에서 점검 결과 대신 `__name is not defined`가 뜨던 문제를 Worker 번들 설정(`keep_names: false`)으로 고쳤습니다. Worker를 workers.dev 주소로 열어도 canonical, `og:url`, JSON-LD `url`, `sitemap.xml`, `robots.txt`의 Sitemap, `llms.txt` 링크는 공식 도메인 `https://search-visibility.js.org/`를 가리키고, 점검·배지 API는 Worker 주소를 그대로 씁니다.
