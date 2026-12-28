@@ -8,6 +8,7 @@ import { verifyCommand } from "./command.mjs";
 import { analyzeHreflang, describeHreflang, pageDeclarations, summarizeDeclarations } from "./hreflang.mjs";
 import { comparableUrl } from "./link-header.mjs";
 import { llmsContentFinding, llmsHttpFinding, llmsPromptLines, localizeLlmsItems } from "./llms-status.mjs";
+import { imageEvidence, imageFindings, localizeImageItems } from "./image-content.mjs";
 import { describeBlock, describeCrawlBlock, describeIndexing, indexingRules, indexingStatus, isExclusion, unreadableExclusions } from "./index-status.mjs";
 import { describePageAccess, normalizePageAccessReport, pageAccessIssue, pageAccessPrompt, PAGE_ACCESS_COPY } from "./page-access.mjs";
 import { blockedCrawlers, CRAWLERS, CRAWLER_SCOPE_NOTES, describePrivateAccess, describeRobotsFetch, describeRobotsHandling, evaluateRobots, readRobots, robotsEngine, robotsPathFor } from "./robots.mjs";
@@ -301,7 +302,8 @@ export function evaluateSelectedAudit(response, targetUrl, lang = "en") {
   const status = data.status ?? data.indexing?.httpStatus;
   return {
     locale: lang,
-    url: data.finalUrl || targetUrl, status, host: data.host, isPublic: true, score: data.score, counts: data.counts, items: data.items,
+    url: data.finalUrl || targetUrl, status, host: data.host, isPublic: true, score: data.score, counts: data.counts, items: data.items && localizeImageItems(data.items, data.images, lang),
+    ...(data.images && { images: data.images }),
     ciRules: data.ciRules, ciScore: data.ciScore, generation: data.generation, renderingEvidence: data.renderingEvidence,
     crawlerMatrix: data.crawlerMatrix, crawlerUnverified: data.crawlerUnverified, llms: data.llms, indexing: data.indexing,
     robots: data.robots, canonical: data.canonical, hreflang: data.hreflang, structuredData: data.structuredData,
@@ -358,6 +360,8 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     ...evaluateRobots(robots, bot.agent, robotsPath),
   }));
   const content = pageAccess ? null : inspectPageIndexing(snapshot, evaluated, goal, locale, push);
+  const images = !pageAccess && typeof snapshot.bodyHtml === "string" ? imageEvidence(snapshot.bodyHtml, { bodyComplete: !snapshot.bodyTruncated }) : undefined;
+  for (const { level, label, detail, checkId } of imageFindings(images, lang)) push("indexing", level, label, detail, checkId);
   const indexing = content?.indexing ?? indexingStatus({ rules: [], intent: goal, headersObserved: false, bodyComplete: false });
 
   // robots.txt & Crawlers
@@ -453,6 +457,7 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
     ...(drafts && { generation: drafts }),
     ...(preview && { preview }),
     ...(framework && { framework }),
+    ...(images && { images }),
     ...(!pageAccess && Number.isSafeInteger(snapshot.visibleBodyChars) && { renderedEvidence: {
       title: snapshot.title?.trim().replace(/\s+/gu, " ").slice(0, 240) || null,
       description: snapshot.meta?.description?.trim().replace(/\s+/gu, " ").slice(0, 400) || null,

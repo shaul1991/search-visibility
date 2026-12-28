@@ -13,6 +13,7 @@ import { isCliEntry } from "./cli-entry.mjs";
 
 import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./html.mjs";
 import { renderingEvidence } from "./rendering-evidence.mjs";
+import { imageEvidence, imageFindings } from "./image-content.mjs";
 import { extractSocialPreview } from "./social-preview.mjs";
 import { detectFramework } from "./framework-detect.mjs";
 import { auditLlms } from "./llms-audit.mjs";
@@ -109,7 +110,7 @@ export function robotsBlocksRoot(txt, agent) {
 
 // ---------- 메인 점검 ----------
 
-export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = [], expectIndexable = false, expectExcluded = false, headersObserved = Boolean(baseUrl), httpStatus = null } = {}) {
+export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = [], expectIndexable = false, expectExcluded = false, headersObserved = Boolean(baseUrl), httpStatus = null, images = null } = {}) {
   const abs = (u) => /^https?:\/\//i.test(u || "");
   // 제목
   if (!p.title) add("FAIL", t("공통", "General"), "<title>", t("없음", "Missing"), "google-search");
@@ -162,7 +163,8 @@ export function checkPage(p, add, baseUrl, { robotsHeaders = [], linkHeader = []
   if (p.meta["theme-color"]) add("INFO", t("브라우저", "Browser"), "theme-color", p.meta["theme-color"], "browser-compat");
   if (p.meta["apple-mobile-web-app-title"]) add("INFO", "Apple", "apple-mobile-web-app-title", p.meta["apple-mobile-web-app-title"], "browser-compat");
   // 본문·링크
-  if (p.bodyTextLength < 200) add("WARN", t("공통", "General"), t("서버 HTML 본문", "Server-rendered HTML body"), (currentLocale() === "en" ? `${p.bodyTextLength} characters of text. Search crawlers may miss content rendered on the client` : `텍스트 ${p.bodyTextLength}자 — 클라이언트 렌더링이면 검색로봇이 본문을 못 볼 수 있음`), "google-search");
+  for (const { level, label, detail } of imageFindings(images, currentLocale())) add(level, t("공통", "General"), label, detail, "google-search");
+  if (p.bodyTextLength < 200 && !images?.imageOnly) add("WARN", t("공통", "General"), t("서버 HTML 본문", "Server-rendered HTML body"), (currentLocale() === "en" ? `${p.bodyTextLength} characters of text. Search crawlers may miss content rendered on the client` : `텍스트 ${p.bodyTextLength}자 — 클라이언트 렌더링이면 검색로봇이 본문을 못 볼 수 있음`), "google-search");
   const hashLinks = p.anchors.filter((h) => /^#\/|^#!/.test(h));
   const jsLinks = p.anchors.filter((h) => /^javascript:/i.test(h));
   if (hashLinks.length) add("WARN", t("공통", "General"), t("fragment 링크", "Fragment links"), (currentLocale() === "en" ? `${hashLinks.length} links (#/ or #!). Google and Naver treat these as part of the same page` : `${hashLinks.length}개(#/ 또는 #!) — Google·네이버 모두 별도 페이지로 보지 않음`), "naver-search");
@@ -369,11 +371,12 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     if (/http-equiv\s*=\s*["']?refresh/i.test(html)) add("WARN", t("네이버", "Naver"), "meta refresh", t("있음 — 네이버 소유 확인·수집에서 해석하지 않음. HTTP 리다이렉트 사용", "Present. Naver does not interpret this for verification or crawling. Use an HTTP redirect"), "naver-search");
   }
   const parsed = parseHtml(pageAccess ? "" : html);
+  const images = pageAccess ? undefined : imageEvidence(html);
   const linkHeader = page && !pageAccess ? parseLinkHeader(page.linkHeaders ?? [], baseUrl) : [];
   const intent = expectExcluded ? "exclude" : normalizeIntent(expectIndexable);
   const checked = pageAccess
     ? { indexing: indexingStatus({ rules: [], intent, headersObserved: false, httpStatus: status }), pageNoindex: false }
-    : checkPage(parsed, add, baseUrl, { robotsHeaders: page?.robotsHeaders, linkHeader, expectIndexable, expectExcluded, httpStatus: status });
+    : checkPage(parsed, add, baseUrl, { robotsHeaders: page?.robotsHeaders, linkHeader, expectIndexable, expectExcluded, httpStatus: status, images });
   const structuredData = pageAccess ? analyzeJsonLd([]) : checkJsonLd(parsed.jsonLd, add);
   if (pageAccess && expectExcluded) {
     if (pageAccess.reason === "page-http-error") reportIndexing([], add, intent, checked.indexing);
@@ -422,6 +425,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     canonical,
     ...(preview && { preview }),
     ...(framework && { framework }),
+    ...(images && { images }),
     ...(pageAccess ? { pageAccess } : { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) }),
     ciRules,
     ciScore: scoreCiPages([{ ciRules }]),

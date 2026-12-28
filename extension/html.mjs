@@ -3,9 +3,9 @@ import { canonicalDeclarations, describeCanonical, evaluateCanonical, httpUrl } 
 
 // 서버 HTML에 실제로 선언된 메타데이터만 읽습니다. JavaScript를 실행하지 않습니다.
 const HEAD_ELEMENTS = new Set("html head base basefont bgsound link meta noframes noscript script style template title".split(" "));
-const RAW_TEXT = new Set("script style title textarea iframe xmp noembed noframes noscript".split(" "));
+export const RAW_TEXT = new Set("script style title textarea iframe xmp noembed noframes noscript".split(" "));
 
-function decodeEntities(value) {
+export function decodeEntities(value) {
   const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
   return value.replace(/&(amp|lt|gt|quot|apos|nbsp|#\d+|#x[\da-f]+);/gi, (entity, key) => {
     if (key[0] !== "#") return entities[key.toLowerCase()];
@@ -25,7 +25,7 @@ function parseAttrs(source) {
 }
 
 // 속성의 따옴표 안 '>'와 주석·원시 텍스트 안의 태그 모양 문자열을 건너뜁니다.
-function* tokens(html) {
+export function* tokens(html) {
   const tag = /<!--([\s\S]*?)(?:--!?>|$)|<![^>]*>|<\?[^>]*>|<(\/?)([a-z][^\s/>]*)((?:[^"'<>]|"[^"]*"|'[^']*')*)>/gi;
   let end = 0;
   for (let match; (match = tag.exec(html));) {
@@ -136,7 +136,7 @@ export function parseHtml(html) {
 }
 
 const NON_CONTENT = new Set("aside footer form header iframe nav script style template math svg noscript textarea".split(" "));
-const VOID_ELEMENTS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+export const VOID_ELEMENTS = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
 const CONTENT_LIMIT = 6000;
 
 // Extract observed text for draft files. Prefer main/article and skip inert or explicitly hidden elements.

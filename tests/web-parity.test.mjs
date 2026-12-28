@@ -1,4 +1,5 @@
 // 웹 체크리스트가 CLI·공용 모듈과 같은 판정을 내는지 확인한다. 외부 네트워크는 쓰지 않는다.
+import { imageFindings } from "../skills/seo-orchestrator/scripts/image-content.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { test } from "node:test";
@@ -137,6 +138,18 @@ test("a checklist share link restores the CI policy and localizes the result and
     assert.ok(markup.includes(copy.status.fail), language);
     assert.ok(markup.includes(copy.prompt), language);
     assert.match(markup, /--fail-on noindex/);
+  }
+});
+
+test("the checklist and its fix prompt show image findings in all five languages", async () => {
+  const report = await audit('<main><h1>Poster</h1><img src="/poster.png"></main>');
+  for (const language of LOCALES) {
+    const { context, element } = await openPage({ language });
+    context.renderReport(served(report));
+    const screen = element("results").innerHTML;
+    const [warning, counts] = imageFindings(report.images, language);
+    assert.equal(screen.split(warning.detail).length - 1, 2, `${language}: row and prompt`);
+    assert.ok(screen.includes(warning.label) && screen.includes(counts.detail), language);
   }
 });
 

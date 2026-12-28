@@ -22,6 +22,7 @@ on:
       - "skills/seo-orchestrator/scripts/social-preview.mjs"
       - "skills/seo-orchestrator/scripts/popup-export.mjs"
       - "skills/seo-orchestrator/scripts/framework-detect.mjs"
+      - "skills/seo-orchestrator/scripts/image-content.mjs"
       - "skills/seo-orchestrator/scripts/bot-view-gap.mjs"
       - "skills/seo-orchestrator/scripts/citation-clipper.mjs"
       - "skills/seo-orchestrator/scripts/badge-svg.mjs"

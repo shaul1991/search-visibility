@@ -120,8 +120,9 @@ function lacksEvidence({ label, detail }, absent, present, isNew) {
 
 // 글자 수나 용량처럼 숫자만 달라진 문제는 이어지는 문제로 본다. 주소 안의 숫자는 구분한다.
 // 전체 봇 규칙의 적용 봇 목록, 제목·설명이 같은 상대 페이지 목록, JSON-LD 블록의 순번은 다른 곳을 고쳐도 바뀐다.
+// 이미지 위주 본문은 글자가 0자일 때만 안내 문장이 붙는다.
 const issueIdentity = ({ level, label, detail }) => JSON.stringify([level, label.replace(/^JSON-LD #\d+/, "JSON-LD"),
-  label === "robots.txt *" ? "" : isSharedMeta(detail) ? "shared" : detail.replace(/https?:\/\/\S+|\d[\d.,]*/gi, part => (/^http/i.test(part) ? part : "#"))]);
+  label === "robots.txt *" || /^(이미지 위주 본문|Image-only content)$/.test(label) ? "" : isSharedMeta(detail) ? "shared" : detail.replace(/https?:\/\/\S+|\d[\d.,]*/gi, part => (/^http/i.test(part) ? part : "#"))]);
 
 function dropContinuing(resolved, regressed) {
   const remaining = [...resolved];

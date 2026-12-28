@@ -44,7 +44,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 
 | 功能 | 检测内容 |
 | --- | --- |
-| 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片与 JSON-LD |
+| 技术 SEO 审计 | HTTP 重定向、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、社交分享卡片、JSON-LD 与图片 alt |
 | `llms.txt` 检测 | 检查两个可选文件，即 Markdown 索引 `/llms.txt` 和完整文档合集 `/llms-full.txt`（含 `s`）。直接返回 HTTP 404 或 410 时标记为 INFO，HTTP 200 返回 HTML 时标记为 FAIL，HTTP 403 表示文件是否存在尚未确认。Google 搜索及其 AI 功能均不使用这些文件。 [索引提案](https://llmstxt.org/) · [文档合集约定](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 搜索指南](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=zh-cn#mythbusting) |
 | 站内链接爬取 (`--crawl`) | 遵守 `robots.txt` 的同源 BFS 爬取，发现 4xx/5xx 死链、多跳重定向链/循环与 sitemap 孤立页 |
 | CI 门禁 (`--fail-on`) | 在部署前验证选定的索引、canonical 和 AI 搜索爬虫规则（PR 门禁用 `--init-ci`；基于 GitHub Actions 的每周审计、历史记录、趋势看板、可选告警和可选 BYOK 探测用 `--init-monitor`，参见[每周监控](#每周监控---init-monitor)） |
@@ -214,6 +214,7 @@ CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用�
 - **robots.txt** 规则应用于最终 URL 的路径和查询参数。无法读取 robots.txt（429、5xx、超时或网络错误）时，爬虫访问为**未确认**，绝不显示为“允许”：网页清单和扩展会移除开关，AI 提示词也不会要求修改 robots.txt。JSON 中为 `"decision": "unknown"`、`"allowed": null`（网页 API 将这些爬虫放在 `crawlerUnverified`，与 `crawlerMatrix` 分开）。404 会显示文档记载的“无限制规则”依据。
 - **Kimi 和 DeepSeek。** 屏蔽 `Kimi-SearchBot`（搜索）或 `Kimi-User`（用户请求）的规则会触发 WARN。Kimi 说明，robots.txt 规则可能不会直接适用于用户发起的请求。屏蔽训练爬虫 `KimiBot` 仅记为 INFO。DeepSeek 的搜索文档未说明爬虫名称和 robots.txt 处理方式，因此无法判断其访问权限。
 - **索引阻止**（robots meta 或 `X-Robots-Tag` 中的 `noindex`、`none` 或日期已过的 `unavailable_after`；无法解析的日期不作判定）连同目标爬虫、来源和指令值显示在评分上方。有意排除的页面请用 `intentionallyExcluded`、`--expect-excluded` 或网页与扩展中的复选框标记。扩展检测当前标签页时，HTTP 状态和响应头显示为未观测。结果过多时，最多显示 50 条阻止来源和 200 个 JSON-LD 区块详情，并注明省略数量。
+- **图片**：显示图片数量以及缺少 `alt` 属性的图片数量。空 `alt` 表示装饰图片，不计为缺失。即使菜单和页脚包含大量文字，只要正文以图片为主且文字很少，就会发出警告。不检查 CSS 背景图片。
 - **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
 - **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
 - **相同的标题和描述**：一次运行审计多个页面时（`targets`、站点地图或 `audit_site`），同一站点中标题或描述相同的可索引页面会显示 WARN，并列出其他页面。不比较已排除索引的页面、审计失败的页面、不同语言版本，以及 canonical 指向其他 URL 的页面。仅主机不同的 canonical（例如预发布副本）视为页面自身。无法按 UTF-8 读取而出现乱码的标题和描述（例如 EUC-KR 页面）不参与比较。单页审计（网页清单、扩展、`audit_url`）和 `--crawl` 运行不进行此比较。

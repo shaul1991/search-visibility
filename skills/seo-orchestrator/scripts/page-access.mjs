@@ -97,6 +97,7 @@ export function normalizePageAccessReport(report, lang = report.locale) {
     hreflang: null,
     structuredData: null,
     renderingEvidence: undefined,
+    images: undefined,
     generation: undefined,
     preview: null,
     ...(robotsDenied && {

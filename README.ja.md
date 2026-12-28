@@ -44,7 +44,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 
 | 機能 | 確認できる内容 |
 | --- | --- |
-| 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD |
+| 技術SEO診断 | HTTPリダイレクト、`robots.txt`、`noindex`、`canonical`、`sitemap`、`hreflang`、OGP/Xカード、JSON-LD、画像の alt |
 | `llms.txt` 監査 | 任意の Markdown インデックス `/llms.txt` と、ドキュメントをまとめた任意の `/llms-full.txt`（`s` を含む）を確認します。直接の HTTP 404・410 は INFO、HTTP 200 で HTML を返す場合は FAIL、HTTP 403 ではファイルの有無は未確認です。Google 検索は AI 機能を含め、これらのファイルを使用しません。 [インデックスの提案](https://llmstxt.org/) · [ドキュメントの一括公開](https://www.mintlify.com/docs/ai/llmstxt#llms-full-txt) · [Google 検索ガイド](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide?hl=ja#mythbusting) |
 | 内部リンククロール (`--crawl`) | `robots.txt` 準拠の同一オリジンBFSクロールで4xx/5xxリンク切れ、2ホップ以上のリダイレクト、サイトマップ孤立ページを検出 |
 | CI ゲート (`--fail-on`) | 選択したインデックス、canonical、AI 検索クローラーのルールをデプロイ前に確認（PR ゲートは `--init-ci`、GitHub Actions の週次診断・履歴・推移ダッシュボード・任意の通知と BYOK プローブは `--init-monitor`。[週次モニタリング](#週次モニタリング---init-monitor)を参照） |
@@ -214,6 +214,7 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 - **robots.txt** の規則は最終URLのパスとクエリに適用します。robots.txt を読み取れない場合（429・5xx・タイムアウト・ネットワークエラー）、クローラーのアクセスは**未確認**であり「許可」とは表示しません。Webチェックリストと拡張機能はトグルを非表示にし、AIプロンプトも robots.txt の変更を指示しません。JSONは `"decision": "unknown"`、`"allowed": null` です（Web APIはこれらのボットを `crawlerMatrix` ではなく `crawlerUnverified` に入れます）。404 では文書化された「制限規則なし」の根拠を表示します。
 - **Kimi・DeepSeek**。`Kimi-SearchBot`（検索）と `Kimi-User`（ユーザーの要求）をブロックする規則は WARN です。Kimi によると、ユーザーの要求には robots.txt が直接適用されない場合があります。学習用の `KimiBot` のブロックは INFO です。DeepSeek の検索ドキュメントにはクローラー名と robots.txt の扱いの記載がないため、アクセス可否を判定できません。
 - **インデックス拒否**（robots メタ・`X-Robots-Tag` の `noindex`・`none`・期限を過ぎた `unavailable_after`。解釈できない日付は判定しません）は、対象ボット・出所・指示値とともにスコアの上に表示します。意図的に除外するページは `intentionallyExcluded`、`--expect-excluded`、またはWeb・拡張機能のチェックボックスで指定します。拡張機能の現在タブ診断では HTTP ステータスとヘッダーは未観測と表示します。結果が非常に多い場合は、拒否の根拠を50件、JSON-LD ブロックの詳細を200件まで表示し、省略した件数を示します。
+- **画像**: 画像の数と、`alt` 属性がない画像の数を表示します。空の `alt` は装飾用を示すため、不足として数えません。メニューやフッターに文字が多くても、本文が画像中心で文字が少ない場合は警告します。CSS の背景画像は確認しません。
 - **JSON-LD** はブロックごとに、構文エラー、`@type` なし、必須プロパティ不足、検査したプロパティの確認、詳細検査未対応を区別します。合格は列挙したプロパティの範囲のみを意味します。
 - **hreflang** は HTML、HTTP `Link` ヘッダー、XMLサイトマップの宣言を認め、コード・自己参照・戻りリンク・競合を検査します。収集範囲外の対象は未確認、`x-default` の欠如は任意の案内です。
 - **同じタイトル・説明**: 1回の実行で複数のページを診断すると（`targets`、サイトマップ、`audit_site`）、同じサイトのインデックス対象ページのうちタイトルまたは説明が同じものに WARN を表示し、該当する他のページを列挙します。インデックス除外ページ、診断に失敗したページ、言語版、canonical が別の URL を指すページは比較しません。ホストだけが異なる canonical（ステージング環境のコピーなど）はそのページ自身とみなします。EUC-KR など UTF-8 以外のページで文字化けしたタイトルと説明は比較しません。1ページの診断（Webチェックリスト、拡張機能、`audit_url`）と `--crawl` の実行では比較しません。

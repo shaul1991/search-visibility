@@ -78,7 +78,7 @@ function reportFromInline({ config, files = {} }) {
 }
 
 const tools = new Map([
-  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps, counterpart pages and titles or descriptions shared with other pages are not checked (use audit_site).", ["url"],
+  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, image alt text and image-only content, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps, counterpart pages and titles or descriptions shared with other pages are not checked (use audit_site).", ["url"],
     { url, expectIndexable: boolean, expectExcluded: boolean, failOn: failOnSchema, minScore: minScoreSchema, severity: severitySchema, sarif: boolean }, async args => {
       if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
       const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);

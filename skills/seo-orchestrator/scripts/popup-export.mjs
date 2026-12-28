@@ -234,7 +234,8 @@ export function diffSnapshots(previous, current) {
   if (!previous || !current) return null;
   const crossLang = Boolean(previous.lang && current.lang && previous.lang !== current.lang);
   const stableId = (i) => (i.checkId && i.checkId !== "general" && !/^JSON-LD #\d+$/.test(i.label || "") ? i.checkId : i.label || "");
-  const issueKey = (i) => (crossLang
+  // 이미지 위주 경고는 페이지에 한 건뿐이고 문장에 글자·이미지 수가 들어간다. 수만 바뀌면 이어지는 문제로 본다.
+  const issueKey = (i) => (crossLang || i.checkId === "image-content"
     ? `${i.category || ""}::${stableId(i)}::${i.level || ""}${i.sig ? `::${i.sig}` : ""}`
     : `${i.category || ""}::${stableId(i)}::${i.level || ""}::${i.detail || ""}`);
   const isIssue = (level) => level === "FAIL" || level === "WARN";
