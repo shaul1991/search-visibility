@@ -33,7 +33,7 @@ function record(source, page) {
     const own = urls.map((address) => declarations.filter((entry) => usable(entry) && entry.lang !== "x-default" && entry.url === address))
       .find((entries) => entries.length);
     return {
-      site, id, urls, label, declarations, title: normalize(page.head.title), description: normalize(page.head.description),
+      site, id, urls, label, declarations, declared: Boolean(own), title: normalize(page.head.title), description: normalize(page.head.description),
       languages: (own?.map(({ lang }) => lang) ?? [page.head.lang ?? ""]).map((lang) => lang.trim().toLowerCase().replaceAll("_", "-").split("-")),
     };
   };
@@ -55,25 +55,34 @@ function differentLanguage([a, ...restA], [b, ...restB]) {
 
 // 페이지마다 자신과 자신이 hreflang으로 선언한 URL을 한 묶음의 언어판으로 본다.
 function languageSets(records) {
-  return records.filter(({ declarations }) => declarations.some(usable)).map(({ urls, declarations }) => {
-    const languages = new Map(urls.map((url) => [url, new Set()]));
-    for (const { url, lang } of declarations.filter(usable)) {
-      if (!languages.has(url)) languages.set(url, new Set());
-      languages.get(url).add(lang);
-    }
-    // 자기 참조가 없으면 언어를 알 수 없으므로 선언한 대상과 다른 언어로 본다.
-    return ({ urls: candidates }) => {
-      const known = candidates.filter((url) => languages.has(url));
-      return known.length ? new Set(known.flatMap((url) => [...languages.get(url)])) : null;
+  return records.filter(({ declarations }) => declarations.some(usable)).map((owner) => {
+    const declared = new Map();
+    for (const { url, lang } of owner.declarations.filter(usable)) declared.set(url, [...(declared.get(url) ?? []), lang]);
+    return (entry) => {
+      const found = entry.urls.flatMap((url) => declared.get(url) ?? []);
+      if (!found.length && entry.id !== owner.id) return null;
+      const languages = found.filter((lang) => lang !== "x-default");
+      if (languages.length) return { declared: true, languages };
+      // x-default로만 선언된 주소는 자기 언어를 따로 밝혔을 때만, 자기 참조가 없는 페이지는 html lang으로 언어를 정한다.
+      const known = found.length ? entry.declared : entry.languages.every(([language]) => language);
+      return { languages: known ? entry.languages : [] };
     };
   });
 }
 
+// en-US 페이지가 en으로 선언된 주소와 같은 언어인 것처럼, 언어를 짐작한 쪽이 같거나 더 구체적이어야 같은 언어로 본다.
+const within = (guessed, other) => guessed.join("-") === other || guessed.join("-").startsWith(`${other}-`);
+
+// 한 묶음이 직접 선언한 언어끼리는 en과 en-GB도 구분한다. 언어를 모르면 서로 다른 언어판으로 본다.
 function languageVersions(a, b, sets) {
-  return a.languages.every((first) => b.languages.every((second) => differentLanguage(first, second))) || sets.some((languagesOf) => {
+  if (a.languages.every((x) => b.languages.every((y) => differentLanguage(x, y)))) return true;
+  return sets.some((languagesOf) => {
     const [first, second] = [languagesOf(a), languagesOf(b)];
     if (!first || !second) return false;
-    return !first.size || !second.size || [...first].some((lang) => [...second].some((other) => other !== lang));
+    if (first.declared && second.declared) return first.languages.some((x) => second.languages.some((y) => x !== y));
+    const [guessed, other] = first.declared ? [second, first] : [first, second];
+    const codes = other.declared ? other.languages : other.languages.map((lang) => lang.join("-"));
+    return !guessed.languages.some((x) => codes.some((y) => within(x, y)));
   });
 }
 

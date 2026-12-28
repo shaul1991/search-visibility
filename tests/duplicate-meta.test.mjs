@@ -177,6 +177,33 @@ test("a page keeps its own language when another language's address redirects to
   assert.equal(titles(regional.pages[0]).length, 1);
 });
 
+test("hreflang copied from another page does not hide duplicates in the same language", async (t) => {
+  // 목록의 2쪽이나 추적 매개변수가 붙은 주소는 자기 참조 없이 원래 주소의 언어판을 그대로 선언하곤 한다.
+  const set = (at) => alternate("en", `${at}/list`) + alternate("ko", `${at}/ko/list`);
+  const { origin, report } = await site(t, {
+    "/list": (at) => doc({ lang: "en-US", head: canonical(`${at}/list`) + set(at) }),
+    "/list?page=2": (at) => doc({ lang: "en-US", head: canonical(`${at}/list?page=2`) + set(at) }),
+    "/ko/list": (at) => doc({ lang: "ko", head: canonical(`${at}/ko/list`) + set(at) }),
+  });
+  assert.equal(titles(report.pages[0])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/list?page=2`);
+  assert.equal(titles(report.pages[1])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/list`);
+  none({ pages: [report.pages[2]] });
+  // 자기 참조가 없어도 서로를 다른 언어로 선언하면 html lang이 같아도 언어판이다.
+  none((await site(t, { "/en": (at) => doc({ head: alternate("ko", `${at}/ko`) }), "/ko": (at) => doc({ head: alternate("en", `${at}/en`) }) })).report);
+  // html lang이 ko인 페이지가 ko-KR을 선언하면 지역판이다.
+  none((await site(t, { "/ko": (at) => doc({ lang: "ko", head: alternate("ko-KR", `${at}/kr`) }), "/kr": doc({ lang: "ko" }) })).report);
+  // html lang도 자기 참조도 없으면 선언한 상대와 다른 언어로 본다.
+  none((await site(t, { "/x": (at) => doc({ lang: null, head: alternate("en", `${at}/en`) }), "/en": doc() })).report);
+});
+
+test("an x-default home page is compared in its own language, but a language selector is not", async (t) => {
+  const self = (at, path) => alternate("en", at + path) + alternate("x-default", `${at}/`);
+  const { origin, report } = await site(t, { "/": (at) => doc({ head: self(at, "/") + alternate("ko", `${at}/ko`) }), "/en/1": (at) => doc({ head: self(at, "/en/1") }) });
+  assert.equal(titles(report.pages[0])[0].detail, `다른 색인 대상 페이지 1개와 제목이 같음: ${origin}/en/1`);
+  none((await site(t, { "/": doc(), "/en": (at) => doc({ head: self(at, "/en") }) })).report);
+  none((await site(t, { "/": (at) => doc({ head: self(at, "/en") }), "/en": doc() })).report);
+});
+
 test("redirected variants that declare one canonical are one page, and conflicting canonicals do not hide a duplicate", async (t) => {
   const page = (at) => doc({ head: canonical(`${at}/p`) });
   const { origin } = await site(t, {
