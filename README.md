@@ -91,7 +91,10 @@ search-visibility --ai-referrals ./examples/ai-referrals/ga4.csv --lang en
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` compares with the `report.json` of an earlier audit and names up to five new and five resolved issues with their pages. Issues on pages that could not be read are not counted as resolved. Pages missing from the earlier report are listed separately, and their issues are not counted as new. Reports with different audit rule versions or languages are not compared.
 
 ## Install the Chrome extension
 
@@ -299,7 +302,8 @@ Find the affected URL and evidence in the report, then verify the public URL wit
 - **Images**: every audit shows the number of images and how many have no `alt` attribute. An empty `alt` marks a decorative image and is not counted as missing. When the main content is mostly images with little text, the audit warns about it, even if menus and footers contain plenty of text. CSS background images are not checked.
 - **JSON-LD** is judged per block: syntax error, no `@type`, missing required property, checked properties present, or detailed check unsupported. A pass covers only the listed properties.
 - **hreflang** accepts declarations in HTML, the HTTP `Link` header or XML sitemaps, checks codes, self and return references and conflicts, and marks targets outside the sample as unverified. A missing `x-default` is optional information.
-- **`compare`** labels Search Console and AI results comparable, different or unverified, and leaves `delta: null` with reasons when conditions differ or are missing. Search Console needs the property, report, search type, aggregation, time zone, filters and completed, non-overlapping periods of equal length. AI answers are paired by exact prompt, engine, `mode`, `locale`, `region` and `run`. Site FAIL/WARN changes require the same pages, intent and rule version with readable robots.txt.
+- **Shared titles and descriptions**: when one run audits several pages (`targets`, a sitemap or `audit_site`), indexable pages of the same site that use the same title or description get a WARN listing the other pages. Pages excluded from the index, failed pages, language versions and pages whose canonical names another URL are not compared; a canonical that differs only in host (such as a staging copy) still counts as the page itself. Titles and descriptions with characters that could not be read as UTF-8 (such as EUC-KR pages) are not compared. Single-page audits (the web checklist, the extension, `audit_url`) and `--crawl` runs do not make this comparison.
+- **`compare`** labels Search Console and AI results comparable, different or unverified, and leaves `delta: null` with reasons when conditions differ or are missing. Search Console needs the property, report, search type, aggregation, time zone, filters and completed, non-overlapping periods of equal length. AI answers are paired by exact prompt, engine, `mode`, `locale`, `region` and `run`; reports that counted a Korean name with different mention rules get no delta. Site FAIL/WARN changes require the same pages, intent and rule version with readable robots.txt.
 - **One judgement in every channel.** The CLI, MCP, web checklist and extension check the same crawler list at the same levels (for example, blocking Googlebot is a FAIL), read the first 500 KiB of robots.txt (Google's documented limit) and quote the URL in copied verification commands. Where a channel cannot observe something, it says so ([channel parity and platform limits](docs/channel-parity.md)). Inputs that `compare` does not compare are listed in `notCompared`.
 
 [Judgement rules](docs/page-signals.en.md) · [Search Console conditions](docs/search-console.en.md) · [AI comparison](docs/ai-comparison.en.md) · [Localized URLs](docs/localized-pages.en.md)
@@ -388,7 +392,7 @@ The CLI summarizes performance exports and answer observations you provide. The 
 
 **How many pages does it check, and how do I switch languages?**
 
-The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. Korean is the default for reports, and `--lang en|ko` overrides the config's `locale`. Without `--lang`, `--help`, `--init-ci`, `--init-monitor` and a run without input follow the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set: Korean when it starts with `ko`, English otherwise.
+The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. It lists sitemaps skipped for a different origin or an unusable URL as report warnings. Each sitemap can be up to 50 MiB uncompressed, and reading stops once 100 MiB in total has been read. Webhook alerts count unreadable sitemaps as FAIL. A server that never responds counts too, but a sitemap the tool ran out of time to finish only gets a warning in the report. Korean is the default for reports, and `--lang en|ko` overrides the config's `locale`. Without `--lang`, `--help`, `--init-ci`, `--init-monitor` and a run without input follow the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set: Korean when it starts with `ko`, English otherwise.
 
 **Can I audit local pages?**
 
@@ -418,7 +422,7 @@ Set `brand` and your `domains` or `ownedUrlPrefixes` in the config alongside the
 }
 ```
 
-Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
+Mention rate and citation rate use the number of recorded answers as their denominator. Each brand contributes at most one mention and one citation per answer. A Korean name still counts with particles attached (`가온에서는`), while a different name such as `가온누리` does not. SoV divides its mention count by the sum of mention counts across all tracked brands. A citation gap records a prompt execution that cited a tracked competitor while skipping your configured sources. Citation rates are unavailable for brands without configured sources.
 
 HTML and JSON include Wilson 95% intervals for mention and citation rates overall, by engine and by tracked brand. JSON fields `mentionInterval` and `citationInterval` contain `lower` and `upper` bounds on a 0–1 scale. Intervals are `null` for empty samples or citations without ownership tracking. The answer-count badge (`sampleConfidence`) is `low` below 30, `medium` at 30–99, and `high` at 100 or more. The intervals assume independent answers. Prompt selection bias and repeated answers can affect coverage.
 

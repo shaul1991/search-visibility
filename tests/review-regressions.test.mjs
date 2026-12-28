@@ -47,7 +47,7 @@ const sitePage = ({ state = "read", intent = "index", status = 200, fails = 2 } 
   target: "https://example.org/", finalUrl: "https://example.org/", status, robots: { fetch: { state } }, indexing: { intent },
   results: Array.from({ length: fails }, () => ({ level: "FAIL" })),
 });
-const site = (page, ruleset = 4) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
+const site = (page, ruleset = 5) => report({ site: { ...(ruleset && { ruleset }), pages: [page], discoveryErrors: [], truncated: false } });
 
 test("site finding changes are withheld when observation, intent or rules differ", () => {
   const same = compareReports(site(sitePage({ fails: 3 })), site(sitePage())).site;
@@ -57,7 +57,7 @@ test("site finding changes are withheld when observation, intent or rules differ
     ["server error", site(sitePage({ fails: 3 })), site(sitePage({ status: 503 })), "page-unavailable"],
     ["intent", site(sitePage({ fails: 3 })), site(sitePage({ intent: "exclude" })), "intent-differs"],
     ["legacy report without ruleset", site(sitePage({ fails: 3 }), null), site(sitePage()), "ruleset-differs"],
-    ["old and new rules", site(sitePage({ fails: 3 }), 3), site(sitePage()), "ruleset-differs"],
+    ["old and new rules", site(sitePage({ fails: 3 }), 4), site(sitePage()), "ruleset-differs"],
   ];
   for (const [name, before, after, code] of cases) {
     const result = compareReports(before, after);

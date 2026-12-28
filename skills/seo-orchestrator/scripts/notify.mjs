@@ -1,4 +1,5 @@
 import { t, withLocale } from "./locale.mjs";
+import { changeLines, compareForNotification } from "./notify-changes.mjs";
 
 const NOTIFY_TIMEOUT_MS = 10_000;
 
@@ -14,6 +15,10 @@ export function summarizeReportForNotification(report) {
       else if (item.level === "INFO") info += 1;
     }
   }
+  // 사이트맵 읽기 실패는 페이지 결과에 없으므로 따로 세어 FAIL에 더한다. --crawl의 실패는 crawl.sitemap에 있다.
+  const sitemapErrors = [report?.site, report?.site?.crawl?.sitemap]
+    .reduce((sum, source) => sum + (source?.sitemapsFailed ?? source?.discoveryErrors?.length ?? 0), 0);
+  fail += sitemapErrors;
   const brokenLinks = report?.site?.crawl?.brokenLinks?.length || 0;
   const orphanPages = report?.site?.crawl?.orphanPages?.length || 0;
   const aiTotal = report?.ai?.total || 0;
@@ -27,6 +32,7 @@ export function summarizeReportForNotification(report) {
     fail,
     warn,
     info,
+    sitemapErrors,
     brokenLinks,
     orphanPages,
     aiTotal,
@@ -43,7 +49,12 @@ export function shouldSendNotification(summary, notifyOn = "always") {
   return true;
 }
 
-export function formatSummaryLines(summary, locale = "ko") {
+// 점검한 사이트에서 온 글자가 Slack 멘션·링크나 Discord 서식으로 바뀌지 않게 한다.
+const escapeSlack = value => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// 주소에 백슬래시를 넣으면 Discord의 자동 링크가 끊긴다.
+const escapeDiscord = (value, isTarget) => (isTarget && /^https?:/i.test(value) ? value : value.replace(/[\\`*_~|[\]()<>#]/g, "\\$&"));
+
+export function formatSummaryLines(summary, locale = "ko", escape) {
   return withLocale(locale === "en" ? "en" : "ko", () => {
     const statusIcon = summary.fail > 0 || summary.brokenLinks > 0 ? "🔴" : summary.warn > 0 ? "🟡" : "🟢";
     const title = `${statusIcon} Search Visibility · ${summary.target}`;
@@ -53,6 +64,9 @@ export function formatSummaryLines(summary, locale = "ko") {
         `Pages: ${summary.pages} · FAIL ${summary.fail} · WARN ${summary.warn} · INFO ${summary.info}`
       ),
     ];
+    if (summary.sitemapErrors > 0) {
+      lines.push(t(`사이트맵 읽기 실패 ${summary.sitemapErrors}건(FAIL에 포함)`, `Sitemaps that could not be read: ${summary.sitemapErrors} (included in FAIL)`));
+    }
     if (summary.brokenLinks > 0 || summary.orphanPages > 0) {
       lines.push(
         t(
@@ -69,12 +83,13 @@ export function formatSummaryLines(summary, locale = "ko") {
         )
       );
     }
+    if (summary.changes) lines.push(...changeLines(summary.changes, escape));
     return { title, body: lines.join("\n") };
   });
 }
 
 export function buildDiscordPayload(summary, locale = "ko") {
-  const { title, body } = formatSummaryLines(summary, locale);
+  const { title, body } = formatSummaryLines(summary, locale, escapeDiscord);
   const color = summary.fail > 0 || summary.brokenLinks > 0 ? 0xdc2626 : summary.warn > 0 ? 0xd97706 : 0x16a34a;
   return {
     embeds: [
@@ -90,7 +105,7 @@ export function buildDiscordPayload(summary, locale = "ko") {
 }
 
 export function buildSlackPayload(summary, locale = "ko") {
-  const { title, body } = formatSummaryLines(summary, locale);
+  const { title, body } = formatSummaryLines(summary, locale, escapeSlack);
   return {
     text: `${title}\n${body}`,
     blocks: [
@@ -154,6 +169,7 @@ async function postJson(url, payload, fetchImpl) {
 export async function sendNotifications(report, options = {}, fetchImpl = fetch) {
   const locale = options.locale === "en" ? "en" : "ko";
   const summary = summarizeReportForNotification(report);
+  if (options.baseline) summary.changes = withLocale(locale, () => compareForNotification(options.baseline, report));
   const notifyOn = options.notifyOn || "always";
 
   const targets = [];

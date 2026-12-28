@@ -48,7 +48,7 @@ npm run visibility -- ./config.json
 
 `targets`는 URL과 HTML을 섞어 쓸 수 있습니다. 로컬 HTML에서는 파일 내용만, URL에서는 robots.txt·HTTP 응답 헤더·이미지도 확인합니다. `expectIndexable`은 공개·색인이 목표인 페이지에서 noindex를 실패로 처리합니다. 검색에서 의도적으로 제외한 페이지는 `intentionallyExcluded` 배열에 `targets`와 같은 표기로 적으면 noindex를 의도한 제외로 설명하고, 제외 지시가 없으면 경고합니다. [색인·robots.txt·JSON-LD 판정 기준](page-signals.ko.md)
 
-사이트맵은 HTTP(S)의 XML urlset, sitemapindex 및 gzip을 지원합니다. 명시한 대상을 먼저 점검하며 중복 페이지는 한 번만 셉니다. 기본 상한은 25페이지, 설정 가능 범위는 1~100페이지입니다. 자동 발견은 시작 사이트맵과 같은 출처(프로토콜·호스트·포트)에 한정됩니다. 다른 출처의 CDN 자산까지 점검하려면 해당 페이지를 `targets`에 명시하세요. 사이트맵은 최대 10개 문서·각 2 MiB, 페이지와 그 부속 리소스는 각각 4 MiB, 네트워크 페이지당 시간 예산은 15초입니다. 상한으로 빠진 대상이나 수집 오류는 보고서에서 확인합니다. [사이트맵 프로토콜](https://www.sitemaps.org/protocol.html)
+사이트맵은 HTTP(S)의 XML urlset, sitemapindex 및 gzip을 지원합니다. 명시한 대상을 먼저 점검하며 중복 페이지는 한 번만 셉니다. 기본 상한은 25페이지, 설정 가능 범위는 1~100페이지입니다. 자동 발견은 시작 사이트맵과 같은 출처(프로토콜·호스트·포트)에 한정됩니다. 다른 출처의 CDN 자산까지 점검하려면 해당 페이지를 `targets`에 명시하세요. robots.txt나 사이트맵 색인에 적혔지만 출처가 달라 건너뛴 사이트맵은 보고서 경고에 표시합니다. 사이트맵은 최대 10개 문서·압축을 푼 크기로 각 50 MiB이며 합계 100 MiB를 읽으면 나머지는 읽지 않습니다. 페이지와 그 부속 리소스는 각각 4 MiB, 네트워크 페이지당 시간 예산은 15초입니다. 상한으로 빠진 대상이나 수집 오류는 보고서에서 확인합니다. [사이트맵 프로토콜](https://www.sitemaps.org/protocol.html)
 
 ### Google Search Console 실적
 

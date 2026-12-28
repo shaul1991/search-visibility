@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { analyzeObservations as analyzeInExtension } from "../extension/observations.mjs";
 import { analyzeObservations } from "../skills/seo-orchestrator/scripts/observations.mjs";
 
 const sample = {
@@ -17,7 +18,7 @@ test("separates mentions from source citations and gives each observed answer on
     { ...sample, engine: "다른 엔진", answer: "다른 브랜드입니다." },
   ] });
   const { byEngine, records, definition, sampleConfidence, mentionInterval, citationInterval, ...totals } = result;
-  assert.deepEqual(definition, { brand: "가온", terms: ["c++", "gaon", "가온"], hosts: ["example.org"], prefixes: [] });
+  assert.deepEqual(definition, { brand: "가온", terms: ["c++", "gaon", "가온"], hosts: ["example.org"], prefixes: [], mentionRule: 2 });
   assert.deepEqual(totals, { sampleSize: 4, mentions: 2, citations: 2, mentionRate: 0.5, citationRate: 0.5 });
   assert.equal(sampleConfidence, "low");
   assert.equal(mentionInterval.lower.toFixed(4), "0.1500");
@@ -143,5 +144,48 @@ test("Wilson intervals cover empty, untracked and boundary outcomes with answer-
     assert.equal(observed.sampleConfidence, confidence);
     assert.equal(observed.byEngine[0].sampleConfidence, confidence);
     assert.equal(observed.mentionInterval.lower, 0);
+  }
+});
+
+// CLI·MCP가 쓰는 모듈과 웹·확장이 쓰는 사본의 판정이 같은지 함께 확인한다.
+const mentioned = (brand, answer) => {
+  const [result, copy] = [analyzeObservations, analyzeInExtension].map(analyze =>
+    analyze({ brand, observations: [{ ...sample, answer }] }).records[0].mentioned);
+  assert.equal(copy, result);
+  return result;
+};
+
+test("counts Korean brand names followed by single and combined particles", () => {
+  for (const suffix of [
+    // 이전부터 세던 조사
+    "은", "는", "이", "가", "을", "를", "의", "에", "에서", "에게", "와", "과", "도", "로", "으로", "만", "까지", "부터", "처럼", "보다", "입니다", "이다",
+    // 조사 결합과 '이다' 활용
+    "에서는", "만의", "이라는", "이며", "에는", "에서도", "에서의", "에게는", "으로는", "과의", "까지도", "보다는",
+    "이라고", "이란", "이지만", "이나", "이고", "뿐만", "께서", "마다", "에서만은", "으로부터의", "이라고도", "이었다", "인데",
+    "이었으며", "이었지만", "인가요", "에까지", "으로까지", "입니다만", "이거나", "이라",
+  ]) assert.equal(mentioned("가온", `추천 목록에서 가온${suffix} 눈에 띕니다.`), true, `가온${suffix}`);
+  for (const suffix of ["와의", "로는", "로부터", "라는", "라고", "란", "라면", "였다", "였으며", "이지만", "예요", "이며", "만을", "만이"]) {
+    assert.equal(mentioned("노바", `노바${suffix} 확인했습니다.`), true, `노바${suffix}`);
+  }
+  // ㄹ 받침 뒤에는 '으로'가 아니라 '로'가 온다.
+  assert.equal(mentioned("한글", "한글로는 쓸 수 있습니다."), true);
+});
+
+test("keeps other names that start with the brand name out of mentions", () => {
+  for (const name of [
+    "가온누리", "가온누리는", "가온길", "가온마을", "가온고", "가온중", "가온전선", "가온칩스", "가온미디어", "가온나라", "가온라이프",
+    "가온아이", "가온이엔지", "가온에너지", "가온에듀", "가온에프앤비", "가온의원", "가온만두", "가온도서관", "가온도시락", "가온과학",
+    "가온은행", "가온로지스", "가온인", "가온인테리어", "가온일보", "가온대로", "가온하다", "가온보다폰", "가온로는", "외가온에서는",
+  ]) assert.equal(mentioned("가온", `${name} 소식입니다.`), false, name);
+  // 받침이 맞지 않는 결합과 준말은 다른 낱말일 수 있다.
+  for (const [brand, word] of [["아리", "아리랑"], ["바나", "바나나"], ["노바", "노바고"], ["노바", "노바다"], ["신", "신라면"], ["사랑", "사랑하고"], ["지니", "지니며"], ["누리", "누리지만"]]) {
+    assert.equal(mentioned(brand, `${word} 이야기입니다.`), false, word);
+  }
+});
+
+test("keeps the particle rule for names that do not end in Hangul", () => {
+  for (const brand of ["Gaon", "C++", "가온24"]) {
+    for (const suffix of ["", "은", "에서", "입니다"]) assert.equal(mentioned(brand, `${brand}${suffix} 추천합니다.`), true, brand + suffix);
+    for (const suffix of ["에서는", "이라는", "누리", "x"]) assert.equal(mentioned(brand, `${brand}${suffix} 추천합니다.`), false, brand + suffix);
   }
 });

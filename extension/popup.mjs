@@ -44,6 +44,7 @@ const UI = {
     unknown: "Unverified",
     excludeIntent: "This page should stay out of search",
     tabScope: "Current tab: DOM only. HTTP status and headers are not observed.",
+    singlePageNote: "This audit reads one page. Whether other pages use the same title or description was not checked.",
     robotsUnread: "robots.txt rules were not read, so access is unverified.",
     source: "Source",
     target: "Target",
@@ -79,6 +80,7 @@ const UI = {
     unknown: "미확인",
     excludeIntent: "검색에서 제외하려는 페이지입니다",
     tabScope: "현재 탭: DOM만 확인합니다. HTTP 상태 코드와 헤더는 미관측입니다.",
+    singlePageNote: "한 페이지만 점검합니다. 다른 페이지와 제목이나 설명이 같은지는 확인하지 않았습니다.",
     robotsUnread: "robots.txt 규칙을 읽지 못해 허용 여부가 미확인입니다.",
     source: "출처",
     target: "대상",
@@ -114,6 +116,7 @@ const UI = {
     unknown: "未確認",
     excludeIntent: "このページは検索から除外する意図です",
     tabScope: "現在のタブ: DOMのみ確認します。HTTPステータスとヘッダーは未観測です。",
+    singlePageNote: "1ページのみを診断します。他のページとタイトルや説明が重複していないかは確認していません。",
     robotsUnread: "robots.txt の規則を読み取れず、許可状況は未確認です。",
     source: "出所",
     target: "対象",
@@ -149,6 +152,7 @@ const UI = {
     unknown: "Sin verificar",
     excludeIntent: "Esta página debe quedar fuera de la búsqueda",
     tabScope: "Pestaña actual: solo DOM. No se observan el estado HTTP ni las cabeceras.",
+    singlePageNote: "Esta auditoría lee una sola página. No se comprobó si otras páginas usan el mismo título o la misma descripción.",
     robotsUnread: "No se leyeron las reglas de robots.txt; el acceso está sin verificar.",
     source: "Origen",
     target: "Destino",
@@ -184,6 +188,7 @@ const UI = {
     unknown: "未确认",
     excludeIntent: "此页面应从搜索中排除",
     tabScope: "当前标签页：仅检查 DOM，未观测 HTTP 状态码和响应头。",
+    singlePageNote: "仅检查一个页面，未确认其他页面是否使用相同的标题或描述。",
     robotsUnread: "未读取到 robots.txt 规则，放行状态未确认。",
     source: "来源",
     target: "对象",
@@ -582,6 +587,7 @@ function render() {
       </div>
       <label class="intent"><input type="checkbox" id="exclude-intent"${excludeIntent ? " checked" : ""} /> ${esc(t.excludeIntent)}</label>
       ${mode === "tab" ? `<div class="scope-note">${esc(t.tabScope)}</div>` : ""}
+      ${report.pageAccess ? "" : `<div class="scope-note">${esc(t.singlePageNote)}</div>`}
       ${pinRow}
       <div class="actions">
         <button type="button" class="btn-primary" id="copy-prompt">${esc(t.copyPrompt)}</button>

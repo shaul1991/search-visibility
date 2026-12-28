@@ -186,12 +186,15 @@ export function createSnapshotRecord(report, now = Date.now()) {
     .filter((b) => b.allowed === false && b.role === "social")
     .map((b) => b.agent).sort().join(",");
   const llmsByPath = new Map((Array.isArray(report?.llms) ? report.llms : []).map((l) => [l.path, l]));
+  const httpStatus = report?.status ?? report?.indexing?.httpStatus ?? null;
+  const unreadable = Boolean(report?.pageAccess || report?.error || (httpStatus !== null && (httpStatus < 200 || httpStatus >= 300)));
 
   return {
     url,
     key: normalizeSnapshotKey(url),
     lang: report?.locale || report?.lang || null,
     checkedAt: now,
+    ...(unreadable && { unreadable }),
     score: typeof report?.score === "number" ? report.score : null,
     counts: {
       PASS: report?.counts?.PASS ?? 0,
@@ -255,16 +258,20 @@ export function diffSnapshots(previous, current) {
   const resolved = [];
   const regressed = [];
   const unchanged = [];
+  // 읽지 못한 쪽에 없는 문제는 해결됐는지, 새로 생겼는지 알 수 없다.
+  const unverified = [];
+  const gone = current.unreadable ? unverified : resolved;
+  const added = previous.unreadable && !current.unreadable ? unverified : regressed;
 
   for (const [k, prevList] of prevBuckets) {
     const currList = currBuckets.get(k) || [];
     const matched = Math.min(prevList.length, currList.length);
     for (let idx = 0; idx < matched; idx++) unchanged.push(currList[idx]);
-    for (let idx = matched; idx < prevList.length; idx++) resolved.push(prevList[idx]);
+    for (let idx = matched; idx < prevList.length; idx++) gone.push(prevList[idx]);
   }
   for (const [k, currList] of currBuckets) {
     const prevList = prevBuckets.get(k) || [];
-    for (let idx = prevList.length; idx < currList.length; idx++) regressed.push(currList[idx]);
+    for (let idx = prevList.length; idx < currList.length; idx++) added.push(currList[idx]);
   }
 
   const scoreDelta = typeof previous.score === "number" && typeof current.score === "number"
@@ -278,6 +285,7 @@ export function diffSnapshots(previous, current) {
     scoreDelta,
     resolved,
     regressed,
+    unverified,
     unchangedCount: unchanged.length,
     changed: Boolean((scoreDelta !== null && scoreDelta !== 0) || resolved.length || regressed.length),
   };

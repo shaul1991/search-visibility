@@ -14,6 +14,7 @@ import { auditSite } from "./site-audit.mjs";
 import { compareHistory, compareReports, renderComparison, renderHistory } from "./visibility-comparison.mjs";
 import { serveMcp } from "./mcp.mjs";
 import { sendNotifications } from "./notify.mjs";
+import { validateNotifyBaseline } from "./notify-changes.mjs";
 import { renderReport, renderSavedReport } from "./visibility-report.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciSiteFindings, scoreCiPages, validateMinScore } from "./ci-gate.mjs";
 import { html } from "./report-html.mjs";
@@ -60,6 +61,7 @@ Start an audit with an absolute HTTP(S) URL. init creates visibility.config.json
   The workflow pins search-visibility@${VERSION}. Reports are written in en or ko; without --lang, LC_ALL/LC_MESSAGES/LANG decide.
 --brand-name <name>, --brand-logo <https URL> and --accent-color <#hex> white-label the HTML report of a CLI audit or render.
   Open index.html and use the browser's Print → Save as PDF for an A4 PDF. Invalid values are ignored with a warning. compare does not support branding.
+--notify-baseline <report.json> adds new and resolved issues since that report to --notify-discord, --notify-slack or --notify-telegram.
 --probe --prompts <file> is equivalent to --probe <file>. --parse-logs and --generate accept --out to save an importable report.
 --format <json|markdown|sarif> outputs a CI summary and still writes report files.
 --output <new file.html> exports standalone HTML for an audit, a saved report or a comparison. Compare 3 or more reports for a history.
@@ -95,6 +97,7 @@ HTTP(S) 절대 URL을 입력하면 해당 URL에서 점검을 시작합니다. i
   워크플로는 search-visibility@${VERSION}으로 고정됩니다. 보고서 언어는 en 또는 ko이며, --lang이 없으면 LC_ALL/LC_MESSAGES/LANG을 따릅니다.
 --brand-name <이름>, --brand-logo <https URL>, --accent-color <#hex>는 CLI 점검과 render의 HTML 보고서를 화이트라벨로 만듭니다.
   index.html을 브라우저에서 열고 인쇄 → PDF로 저장하면 A4 PDF가 됩니다. 잘못된 값은 경고 후 무시합니다. compare는 브랜딩을 지원하지 않습니다.
+--notify-baseline <report.json>은 --notify-discord, --notify-slack, --notify-telegram 알림에 그 보고서 이후 새로 생긴 문제와 해결된 문제를 넣습니다.
 --probe --prompts <파일>은 --probe <파일>과 같습니다. --parse-logs와 --generate에 --out을 지정하면 가져오기용 보고서를 저장합니다.
 --format <json|markdown|sarif>는 CI 요약을 출력하고 보고서 파일도 생성합니다.
 --output <새 파일.html>은 점검·저장 보고서·비교를 단일 HTML로 내보냅니다. 보고서 3개 이상 비교 시 추이를 표시합니다.
@@ -459,7 +462,7 @@ async function main() {
     (argv[index + 1] === undefined || argv[index + 1].startsWith("-")) ? arg + "=" : arg);
   const {values, positionals, tokens} = parseArgs({args, allowPositionals:true, tokens:true, options:{
     "ai-referrals":{type:"string"}, "expect-excluded":{type:"boolean"}, crawl:{type:"boolean"}, "max-pages":{type:"string"}, out:{type:"string"}, url:{type:"string"}, lang:{type:"string"}, "fail-on-findings":{type:"boolean"},
-    "notify-discord":{type:"string"}, "notify-slack":{type:"string"}, "notify-telegram":{type:"string"}, "notify-on":{type:"string"},
+    "notify-discord":{type:"string"}, "notify-slack":{type:"string"}, "notify-telegram":{type:"string"}, "notify-on":{type:"string"}, "notify-baseline":{type:"string"},
     ci:{type:"boolean"}, "fail-on":{type:"string"}, "min-score":{type:"string"}, format:{type:"string"}, output:{type:"string"},
     generate:{type:"string"}, "out-dir":{type:"string"}, "site-url":{type:"string"}, "robots-policy":{type:"string"}, force:{type:"boolean"},
     probe:{type:"string"}, "dry-run":{type:"boolean"}, "max-requests":{type:"string"},
@@ -508,7 +511,7 @@ async function main() {
     for (const name of ["ci", "fail-on", "min-score", "format", "output", "generate", "probe", "parse-logs", "out-dir",
       "site-url", "robots-policy", "force", "prompts", "facts", "dry-run", "max-requests", "robots-file", "robots-url", "init-ci", "init-monitor", "ci-format", "html", "compare",
       "brand-name", "brand-logo", "accent-color",
-      "merge-signals", "gsc", "ga4", "ga4-origin", "rendered-html", "rendered-url", "static-html", "severity"]) {
+      "merge-signals", "gsc", "ga4", "ga4-origin", "rendered-html", "rendered-url", "static-html", "severity", "notify-baseline"]) {
       if (tokens.filter(token => token.kind === "option" && token.name === name).length > 1) {
         throw new Error(t(`--${name}은 한 번만 지정하세요.`, `Specify --${name} only once.`));
       }
@@ -577,7 +580,7 @@ async function main() {
       return 0;
     }
     if (input === "compare") {
-      if (ciOptions || positionals.length < 3 || positionals.length > 11 || values.url !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
+      if (ciOptions || positionals.length < 3 || positionals.length > 11 || values.url !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded || values["notify-baseline"] !== undefined) {
         throw new Error(help());
       }
       const inputs = await Promise.all(positionals.slice(1).map(readJson));
@@ -592,10 +595,18 @@ async function main() {
       return 0;
     }
     if (input === "init") {
-      if (ciOptions || brandOptions.length || positionals.length > 2 || values.url !== undefined || values.out !== undefined || values.output !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded) {
+      if (ciOptions || brandOptions.length || positionals.length > 2 || values.url !== undefined || values.out !== undefined || values.output !== undefined || values["fail-on-findings"] !== undefined || maxPages !== undefined || aiReferralsFile !== undefined || excluded || values["notify-baseline"] !== undefined) {
         throw new Error(help());
       }
       return initConfig(configPath ?? "visibility.config.json");
+    }
+    let notifyBaseline;
+    if (values["notify-baseline"] !== undefined) {
+      if (!values["notify-discord"] && !values["notify-slack"] && !values["notify-telegram"]) {
+        throw new Error(t("--notify-baseline은 --notify-discord, --notify-slack, --notify-telegram 중 하나와 함께 지정하세요.",
+          "Use --notify-baseline with --notify-discord, --notify-slack or --notify-telegram."));
+      }
+      notifyBaseline = validateNotifyBaseline(await readJson(values["notify-baseline"]));
     }
     const branding = brandingOption(values);
     if (values.url === undefined ? positionals.length !== 1 && !(positionals.length === 0 && aiReferralsFile) : positionals.length !== 0) {
@@ -617,7 +628,7 @@ async function main() {
         const projectTargets = targets.map(target => relative(cwd, join(root, target)));
         const report = await collectFrom({ targets: projectTargets, limit: 100, expectIndexable: true }, cwd,
           { lang: currentLocale(), minScore, failOn, aiReferralsFile, localAudit: true });
-        return writeAndSummarize(withBranding(report, branding), values);
+        return writeAndSummarize(withBranding(report, branding), values, notifyBaseline);
       }
       if (values.output !== undefined && !ciOptions && maxPages === undefined && aiReferralsFile === undefined && !values["fail-on-findings"]) {
         const saved = await readJson(absolute);
@@ -632,7 +643,7 @@ async function main() {
     const report = url === undefined && input !== undefined
       ? await collectReport(input, {lang: values.lang, maxPages, aiReferralsFile, failOn, minScore})
       : await collectFrom(urlConfig, process.cwd(), {lang: currentLocale(), maxPages, aiReferralsFile, failOn, minScore});
-    return withLocale(report.locale, () => writeAndSummarize(withBranding(report, branding), values));
+    return withLocale(report.locale, () => writeAndSummarize(withBranding(report, branding), values, notifyBaseline));
   });
 }
 
@@ -648,7 +659,7 @@ function indexingLines(pages) {
   return lines;
 }
 
-async function writeAndSummarize(report, values) {
+async function writeAndSummarize(report, values, notifyBaseline) {
   const { ciGate } = report;
   if (ciGate && values["fail-on-findings"]) {
     throw new Error(t("규칙별 게이트와 --fail-on-findings 중 하나만 지정하세요.", "Choose either a rule-specific gate or --fail-on-findings."));
@@ -683,7 +694,7 @@ async function writeAndSummarize(report, values) {
   } else {
     printAuditSummary(report, files);
   }
-  await notify(report, values, ciMode ? console.error : console.log);
+  await notify(report, values, notifyBaseline, ciMode ? console.error : console.log);
   if (ciMode) {
     return status === "pass" ? 0 : status === "fail" ? 1 : 2;
   }
@@ -744,7 +755,7 @@ function ciMarkdown({ status, rules, checks = [], findings = [], reason, score, 
     "", t("### 항목별 도움말", "### Check help"), ...explanation, ""].join("\n");
 }
 
-async function notify(report, values, log) {
+async function notify(report, values, baseline, log) {
   if (values["notify-discord"] || values["notify-slack"] || values["notify-telegram"]) {
     const notifyRes = await sendNotifications(report, {
       locale: currentLocale(),
@@ -752,6 +763,7 @@ async function notify(report, values, log) {
       slack: values["notify-slack"],
       telegram: values["notify-telegram"],
       notifyOn: values["notify-on"] || "always",
+      baseline,
     });
     if (!notifyRes.skipped) {
       const summaryLine = notifyRes.results.map(r => `${r.channel}:${r.ok ? "ok" : (r.error || r.status)}`).join(", ");

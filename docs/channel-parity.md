@@ -16,6 +16,7 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Contextual help for checks and report metrics | Finding `checkId` resolves to localized `checkHelp` in JSON. HTML reports have expandable help | Structured audit findings and report JSON use the same lookup | Expandable help in the checklist and report viewer. API JSON includes the lookup | Expandable help in the current-tab and selected-URL popup and report viewer |
 | Rule-, score- and severity-based CI gate | `--fail-on` accepts rule IDs or severity. `--min-score` and config `failOn` / `minScore` are supported. Exit codes, JSON, HTML, Markdown, SARIF and GitHub annotations. `--init-ci` creates a local workflow template | `audit_url` and `audit_site` accept the policy. `build_report` uses the same config | Select a policy in the checklist or pass it in the audit API query | Select a policy for the current-tab or selected-URL audit |
 | hreflang | HTML, `Link` header, sitemaps, cross-page | `audit_site` (same as CLI); `audit_url` reads one page | One response: HTML head and `Link` header | Current tab: DOM; selected URL: same as web |
+| Titles and descriptions shared by several pages | Runs with several `targets` or a sitemap: WARN on each indexable page, listing the others | `audit_site` and `build_report` (same as CLI); `audit_url` reads one page | One page only; the result says other pages were not compared. Saved reports show CLI and MCP findings on the import page | One page only; the popup says other pages were not compared. Same import page |
 | Search Console, Google AI, Bing AI, Naver, URL Inspection, AI answers, AI referrals | Config file | `build_report` | Import page (`/import/`) | Import page |
 | View a saved report, including crawl topology, readiness and merged signals | `render report.json --output report.html` or `--html` | `render_report` | Drop or select one `report.json` on the import page | Same import page |
 | Compare 2–10 saved reports | `compare` or `--compare`, with optional `--output` or `--html` | `compare_reports` and `compare_report_history` | Import page | Import page |
@@ -26,7 +27,7 @@ The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every c
 | Help configure external tools | Local CLI guide and project workflow template | `check_ecosystem`, `visibility://reports/latest`, `visibility://guides/mcp-ecosystem` and four workflow prompts | Local workflow instructions and report import | Local workflow instructions and report import |
 | Copied verification command with a quoted URL | — | — | AI fix prompt | AI fix prompt |
 | Internal link crawl collection (`--crawl`) | Yes | `audit_site` with `crawl` | View a saved crawl on the import page | Same import page |
-| Webhook notifications | Yes | No (CLI only by design) | No | No |
+| Webhook notifications, including new and resolved issues since a baseline report (`--notify-baseline`) | Yes | No (CLI only by design) | No | No |
 | Social preview metadata & visual cards | `preview` field in JSON | `audit_url`, `audit_site` (`preview` field) | `preview` field & 5-platform visual card simulator | `preview` field & 5-platform visual card simulator |
 | Framework detection & tailored AI fix prompts | `framework` field in JSON | `audit_url`, `audit_site` (`framework` field) | `framework` badge & framework-aware AI fix prompt | `framework` badge & framework-aware AI fix prompt |
 | Quick Markdown/HTML export & local snapshot diff | `render --output`/`--html` & `compare` | `render_report` & `compare_reports` | 1-click Markdown copy, A4 print-ready standalone HTML export (no branding options) & localStorage snapshot diff | 1-click Markdown copy, A4 print-ready standalone HTML export (no branding options) & local snapshot diff |
@@ -63,6 +64,7 @@ Page-level external signals attach to matched audited URLs. The import page, CLI
 | Web and selected-URL audits | The Fetch API joins repeated headers, so the target of an `X-Robots-Tag` directive can be unknown | "Scope unverified" |
 | Web and selected-URL audits | Only the first 2 MiB of HTML is read | Truncation warning; absence-based items are unverified |
 | Extension current tab | A robots.txt that redirects to another origin without CORS cannot be read | Crawler access unverified |
+| Web, selected-URL and current-tab audits | One audit reads one page, so titles and descriptions cannot be compared across pages | Note in the audit result |
 | Import page (web and extension) | Pages in `targets` and `sitemap` cannot be fetched from the browser, so page findings and current-URL comparisons are not produced | Notice on the page and in the report |
 | Import page (web and extension) | Browsers expose file names without folders, so config references are matched by file name | Missing or ambiguous file message |
 | Import page (web and extension) | Collection that requires provider API secrets runs in a local CLI or MCP process | Import the resulting observations config to view and compare the evidence |
@@ -78,14 +80,15 @@ These differences existed before the parity rule and are still open. Close them 
 - The web matches favicon and manifest tags on raw HTML, and that pattern is slow on pages with many unclosed `<link ` strings.
 - A canonical that points to another URL is a plain pass on the web and extension.
 - HTTPS and redirect findings differ between the CLI and web.
-- The web and extension do not fetch sitemaps; a declared but broken sitemap passes there.
+- The web and extension do not fetch sitemaps; a declared but broken sitemap, or one the CLI and MCP skip for its origin, passes there.
 - The extension current-tab score covers fewer items than the web score.
 - The web checklist download is its own JSON format, not a `report.json`; the import page explains this.
 - Findings are English or Korean on the web and extension for Japanese, Spanish and Chinese; some errors and the extension context menu are English only.
 - The extension does not explain why a selected `localhost` URL or a failed selected-URL audit shows the current tab.
 - The AI fix prompt exists only on the web and extension.
 - The public audit API and current-tab audit collect one page. Saved crawl topology and readiness are available in all report viewers.
-- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or page collection errors.
+- An internal link crawl (`--crawl`, `audit_site` with `crawl`) runs the full page checks on the start page only, so it does not compare shared titles or descriptions. Audit the pages through `targets` or a sitemap without the crawl.
+- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or count page collection errors as FAIL. Alerts with `--notify-baseline` do report how many pages could not be read. Sitemap read failures are counted as FAIL.
 - Only the CLI applies white-label branding. The web and extension HTML exports have no brand input, and `compare` / `--compare` reject branding options, so comparison and trend reports are never branded.
 - The multi-site portfolio table exists only on the web and extension import pages. CLI and MCP comparisons and downloaded files do not include it.
 - Monitoring reports are en or ko only. A Monitor YAML copied from the Japanese, Spanish or Chinese web or extension screen writes English reports.

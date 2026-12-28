@@ -78,7 +78,7 @@ function reportFromInline({ config, files = {} }) {
 }
 
 const tools = new Map([
-  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, image alt text and image-only content, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps and counterpart pages are not checked (use audit_site).", ["url"],
+  tool("audit_url", "Audit one HTTP(S) page for technical SEO, indexing, image alt text and image-only content, llms.txt and robots.txt crawler rules, including Kimi search, user requests and training. DeepSeek crawler access cannot be assessed from robots.txt. Set expectIndexable for a page meant for search or expectExcluded for a page intentionally kept out of search; without either, noindex is reported for confirmation. Sitemaps, counterpart pages and titles or descriptions shared with other pages are not checked (use audit_site).", ["url"],
     { url, expectIndexable: boolean, expectExcluded: boolean, failOn: failOnSchema, minScore: minScoreSchema, severity: severitySchema, sarif: boolean }, async args => {
       if (args.expectIndexable && args.expectExcluded) throw new Error(t("expectIndexable과 expectExcluded 중 하나만 지정하세요.", "Set only one of expectIndexable and expectExcluded."));
       const rules = args.failOn === undefined ? undefined : validateCiRules(args.failOn);
@@ -91,7 +91,7 @@ const tools = new Map([
       if (args.sarif) page.sarif = ciGateSarif(page.ciGate);
       return page;
     }, true),
-  tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL. Set crawl to follow internal links from one target and return crawl topology and observed readiness signals.", [],
+  tool("audit_site", "Audit HTTP(S) targets and discover pages from their sitemap or an explicit sitemap URL. Indexable pages of the same site that share a title or description get a warning listing the other pages. Set crawl to follow internal links from one target and return crawl topology and observed readiness signals. With crawl, only the start page gets the full page checks, so shared titles and descriptions are not compared.", [],
     { targets: array(url, 100), sitemap: url, limit: { type: "integer", minimum: 1, maximum: 100 }, expectIndexable: boolean,
       intentionallyExcluded: array(url, 100), failOn: failOnSchema, minScore: minScoreSchema, severity: severitySchema, sarif: boolean, crawl: boolean,
       maxPages: { type: "integer", minimum: 1, maximum: 100 } },

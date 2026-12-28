@@ -51,7 +51,7 @@ npx search-visibility compare before/report.json after/report.json --out compari
 | 検索・AIクローラーのrobots.txtチェック | `Googlebot`（Yahoo! JAPAN含む）、`Bingbot`、`Yeti`、`Baiduspider`、`360Spider`、`YisouSpider`、`YandexBot`、`Qwantbot`、`OAI-SearchBot`、`PerplexityBot`、`Claude-SearchBot`、`Google-Extended`、`GPTBot`、`Kimi-SearchBot` などの規則と `baidu-site-verification`・`yandex-verification` を含む所有確認メタ |
 | SNS・メッセンジャー共有診断 | Telegram、Discord (`theme-color`)、Threads/Meta、X、Slack、LinkedIn、LINE (`Linespider`)、はてなブックマーク (`HatenaBookmark`)、WhatsApp、Bluesky (`Bluesky Cardyb`) のクローラー許可とHTTPS `og:image`検証 |
 | Google検索 & AI流入 | Search Console多言語CSV（日本語・英語・韓国語・欧州言語対応）＋GA4/アクセスログのAIリファラー集計 |
-| AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間 |
+| AI回答観測 & 競合比較 | エンジン別のブランド言及率、自社引用率、競合Share of Voice (SoV)、Citation Gap、Wilson 95%信頼区間。韓国語のブランド名は助詞が付いた形（`가온에서는`）も言及として数え、`가온누리` のような別の名前は除外 |
 | Webhook通知 & ローカルMCP | Discord・Telegram・Slack通知 (`--notify-*` / `--notify-on`)、前後差分比較 (`compare`)、ゼロ依存 stdio MCP (`mcp`) |
 | ホワイトラベル HTML レポート（CLI） | 診断・`render`・保存レポートの `--output` に `--brand-name`・`--brand-logo`・`--accent-color` を適用し、ブラウザーの印刷で A4 PDF に保存。[詳細](#ホワイトラベルレポート) |
 | Chrome拡張機能 (MV3) | 現在のタブ（`localhost`含む）や**ドラッグ選択したURL・リンク右クリック**を1クリック診断・SNSカードプレビュー（X・LinkedIn・Slack・Discord・KakaoTalk）・Markdownコピーと A4 印刷向け HTML 出力（ホワイトラベルなし）・スナップショット差分・ボットビュー（生SSR vs DOM）比較・AI引用クリッパー（AI回答を検出したときだけクリップし、APIキー不要で `observations.config.json` を出力）＆プロンプトプレイリスト（Perplexity・ChatGPT・Google・Naver）・監視YAML（`--init-monitor`）＆ライブSVGバッジコピー・ローカル/固定ドメインバッジ通知・クローラーOn/Offトグル・フレームワーク対応AI修正プロンプト。[GitHub Release の ZIP でインストール](#chrome拡張機能のインストール) |
@@ -62,7 +62,10 @@ npx search-visibility compare before/report.json after/report.json --out compari
 search-visibility https://example.org/ --crawl --notify-discord "$DISCORD_WEBHOOK_URL" --notify-on warn --lang en
 search-visibility https://example.org/ --crawl --notify-telegram "$TG_BOT_TOKEN:$TG_CHAT_ID" --notify-on fail --lang en
 search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-on always --lang en
+search-visibility https://example.org/ --crawl --notify-slack "$SLACK_WEBHOOK_URL" --notify-baseline previous/report.json --lang en
 ```
+
+`--notify-baseline` に以前の診断の `report.json` を渡すと、新しい問題と解決した問題の名前とページをそれぞれ最大5行で通知します。読み取れなかったページの問題は解決済みとして数えません。以前のレポートにないページは別に示し、その問題を新しい問題として数えません。診断ルールのバージョンや言語が異なるレポートとは比較しません。
 
 ## Chrome拡張機能のインストール
 
@@ -214,7 +217,9 @@ search-visibility https://example.com --crawl --max-pages 40 --lang en を実行
 - **画像**: 画像の数と、`alt` 属性がない画像の数を表示します。空の `alt` は装飾用を示すため、不足として数えません。メニューやフッターに文字が多くても、本文が画像中心で文字が少ない場合は警告します。CSS の背景画像は確認しません。
 - **JSON-LD** はブロックごとに、構文エラー、`@type` なし、必須プロパティ不足、検査したプロパティの確認、詳細検査未対応を区別します。合格は列挙したプロパティの範囲のみを意味します。
 - **hreflang** は HTML、HTTP `Link` ヘッダー、XMLサイトマップの宣言を認め、コード・自己参照・戻りリンク・競合を検査します。収集範囲外の対象は未確認、`x-default` の欠如は任意の案内です。
-- **`compare`** は Search Console と AI の結果に比較可能・条件相違・条件未確認を表示し、条件が異なるか欠けていれば理由とともに `delta: null` を返します。Search Console はプロパティ・レポート・検索タイプ・集計単位・タイムゾーン・フィルタと、同じ長さで重ならない完了した期間が必要です。AI回答は質問原文・エンジン・`mode`・`locale`・`region`・`run` が同じものを対にします。サイトの FAIL・WARN の増減は、同じページ・インデックス目標・規則バージョンで robots.txt を読み取れた場合のみ計算します。
+- **同じタイトル・説明**: 1回の実行で複数のページを診断すると（`targets`、サイトマップ、`audit_site`）、同じサイトのインデックス対象ページのうちタイトルまたは説明が同じものに WARN を表示し、該当する他のページを列挙します。インデックス除外ページ、診断に失敗したページ、言語版、canonical が別の URL を指すページは比較しません。ホストだけが異なる canonical（ステージング環境のコピーなど）はそのページ自身とみなします。EUC-KR など UTF-8 以外のページで文字化けしたタイトルと説明は比較しません。1ページの診断（Webチェックリスト、拡張機能、`audit_url`）と `--crawl` の実行では比較しません。
+- **サイトマップ** はCLIとMCPで1件あたり展開後50 MiBまで読み取り、合計100 MiBを読んだ時点で残りは読みません。オリジンが異なる、またはURLが正しくないためスキップしたサイトマップは、理由とともにレポートの警告に表示します。Webhook通知では、読み取れなかったサイトマップをFAILとして数えます。応答しないサーバーもFAILですが、ツールの時間切れで読み終えられなかったサイトマップはレポートの警告にのみ表示します。
+- **`compare`** は Search Console と AI の結果に比較可能・条件相違・条件未確認を表示し、条件が異なるか欠けていれば理由とともに `delta: null` を返します。Search Console はプロパティ・レポート・検索タイプ・集計単位・タイムゾーン・フィルタと、同じ長さで重ならない完了した期間が必要です。AI回答は質問原文・エンジン・`mode`・`locale`・`region`・`run` が同じものを対にし、韓国語名の言及集計ルールが異なるバージョンのレポートとは増減を計算しません。サイトの FAIL・WARN の増減は、同じページ・インデックス目標・規則バージョンで robots.txt を読み取れた場合のみ計算します。
 - **すべての経路で同じ判定**を使います。CLI・MCP・Webチェックリスト・拡張機能は同じクローラー一覧を同じレベルで検査し（例: Googlebot のブロックは FAIL）、robots.txt は先頭 500 KiB（Google の文書化された上限）まで読み、コピーする確認コマンドの URL は引用符で囲みます。観測できない項目は画面に表示します（[経路ごとの対応範囲と制限](docs/channel-parity.md)、英語）。`compare` が比較しない入力は `notCompared` に一覧表示します。
 
 詳しくは（英語）: [判定ルール](docs/page-signals.en.md) · [Search Console](docs/search-console.en.md) · [AI比較](docs/ai-comparison.en.md) · [多言語URL](docs/localized-pages.en.md)
