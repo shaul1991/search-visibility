@@ -387,7 +387,7 @@ The CLI summarizes performance exports and answer observations you provide. The 
 
 **How many pages does it check, and how do I switch languages?**
 
-The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. It lists sitemaps skipped for a different origin or an unusable URL as report warnings. Each sitemap can be up to 50 MiB uncompressed, and reading stops once 100 MiB in total has been read. Webhook alerts count unreadable sitemaps as FAIL. Korean is the default for reports, and `--lang en|ko` overrides the config's `locale`. Without `--lang`, `--help`, `--init-ci`, `--init-monitor` and a run without input follow the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set: Korean when it starts with `ko`, English otherwise.
+The CLI audits up to 25 pages by default, with up to four concurrent checks. It uses the configured sitemap when supplied, or discovers same-origin sitemaps from the final URL's robots.txt. It lists sitemaps skipped for a different origin or an unusable URL as report warnings. Each sitemap can be up to 50 MiB uncompressed, and reading stops once 100 MiB in total has been read. Webhook alerts count unreadable sitemaps as FAIL. A server that never responds counts too, but a sitemap the tool ran out of time to finish only gets a warning in the report. Korean is the default for reports, and `--lang en|ko` overrides the config's `locale`. Without `--lang`, `--help`, `--init-ci`, `--init-monitor` and a run without input follow the first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set: Korean when it starts with `ko`, English otherwise.
 
 **Can I audit local pages?**
 

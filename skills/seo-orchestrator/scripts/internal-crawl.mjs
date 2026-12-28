@@ -54,7 +54,7 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
   const report = {
     start: seed.href, startStatus: null, maxPages, visited: [], truncated: false, blocked: [],
     brokenLinks: [], redirectChains: [], orphanPages: [], errors: [],
-    sitemap: { sitemapsRead: 0, sitemapsFailed: 0, truncated: false, discoveryErrors: [], warnings: [] },
+    sitemap: { sitemapsRead: 0, sitemapsFailed: 0, failedSitemaps: [], unreadSitemaps: [], truncated: false, discoveryErrors: [], warnings: [] },
     orphanCheckComplete: false, topology: [], readiness: [],
     checkHelp: crawlHelp(),
   };
@@ -202,17 +202,15 @@ export async function crawlSite(start, maxPages, { sitemap, onPage, expectIndexa
   const { roots: sameOrigin, skipped: skippedSitemaps } = sortDeclaredSitemaps(explicit ? [] : robots.sitemaps, origin);
   const declared = [...sameOrigin.values()];
   const roots = explicit ? [explicit] : declared.length ? declared : [new URL("/sitemap.xml", seed)];
-  if (Date.now() < deadline) {
-    const { urls, hreflang, ...metadata } = await discoverCrawlSitemaps(roots, {
-      allowRequest, skippedSitemaps, optionalMissing: !explicit && !declared.length,
-      signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))),
-    });
-    report.sitemap = metadata;
-    sitemapHreflang = hreflang;
-    report.orphanCheckComplete = !!seedPage && !!metadata.sitemapsRead && !metadata.truncated && !metadata.discoveryErrors.length &&
-      !report.truncated && !report.errors.length && !report.redirectChains.some(chain => chain.issue === "limit");
-    if (report.orphanCheckComplete) report.orphanPages = urls.filter(url => !reachable.has(url) && allowRequest(new URL(url)));
-  }
+  // 사이트맵마다 일반 점검과 같은 제한 시간을 주고, 크롤링 전체 시간이 끝나면 멈춘다.
+  const { urls, hreflang, ...metadata } = await discoverCrawlSitemaps(roots, {
+    allowRequest, skippedSitemaps, optionalMissing: !explicit && !declared.length, deadline,
+  });
+  report.sitemap = metadata;
+  sitemapHreflang = hreflang;
+  report.orphanCheckComplete = !!seedPage && !!metadata.sitemapsRead && !metadata.truncated && !metadata.discoveryErrors.length &&
+    !report.truncated && !report.errors.length && !report.redirectChains.some(chain => chain.issue === "limit");
+  if (report.orphanCheckComplete) report.orphanPages = urls.filter(url => !reachable.has(url) && allowRequest(new URL(url)));
   return { report, allowRequest, origin, seedPage, robots, hreflang: sitemapHreflang, exclusionDestinations };
 }
 

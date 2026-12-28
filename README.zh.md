@@ -213,7 +213,7 @@ CLI 和本地导入功能均为开源。使用自带密钥调用模型及使用�
 - **索引阻止**（robots meta 或 `X-Robots-Tag` 中的 `noindex`、`none` 或日期已过的 `unavailable_after`；无法解析的日期不作判定）连同目标爬虫、来源和指令值显示在评分上方。有意排除的页面请用 `intentionallyExcluded`、`--expect-excluded` 或网页与扩展中的复选框标记。扩展检测当前标签页时，HTTP 状态和响应头显示为未观测。结果过多时，最多显示 50 条阻止来源和 200 个 JSON-LD 区块详情，并注明省略数量。
 - **JSON-LD** 按代码块判定：语法错误、缺少 `@type`、缺少必需属性、所检属性存在，或不支持详细检查。通过仅代表所列属性范围。
 - **hreflang** 接受 HTML、HTTP `Link` 响应头或 XML 站点地图中的声明，检查代码、自引用、返回链接和冲突；采集范围外的目标标记为未确认。缺少 `x-default` 仅为可选提示。
-- **Sitemap**：CLI 和 MCP 每个文件最多读取解压后 50 MiB，累计读取达到 100 MiB 后不再读取其余文件。因来源不同或 URL 无效而跳过的 sitemap 会连同原因列在报告警告中。Webhook 通知将无法读取的 sitemap 计为 FAIL。
+- **Sitemap**：CLI 和 MCP 每个文件最多读取解压后 50 MiB，累计读取达到 100 MiB 后不再读取其余文件。因来源不同或 URL 无效而跳过的 sitemap 会连同原因列在报告警告中。Webhook 通知将无法读取的 sitemap 计为 FAIL。服务器无响应同样计为 FAIL，但因工具时间用尽而未读完的 sitemap 只在报告中给出警告。
 - **`compare`** 为 Search Console 和 AI 结果标注可比较、条件不同或条件未确认；条件不同或缺失时给出原因并返回 `delta: null`。Search Console 需要资源、报告、搜索类型、汇总单位、时区、过滤条件以及长度相同、互不重叠且完整的时间段。AI 回答按原始问题、引擎、`mode`、`locale`、`region` 和 `run` 配对。站点 FAIL/WARN 的增减仅在页面、索引目标和规则版本相同且可读取 robots.txt 时计算。
 - **所有渠道使用同一套判定。** CLI、MCP、网页清单和扩展以相同级别检查同一份爬虫列表（例如屏蔽 Googlebot 为 FAIL），robots.txt 读取前 500 KiB（Google 文档记载的上限），复制的验证命令会为 URL 加引号。某个渠道无法观测的项目会在界面中说明（[渠道一致范围与平台限制](docs/channel-parity.md)，英文）。`compare` 不对比的输入会列在 `notCompared` 中。
 

@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
+import { once } from "node:events";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { auditSite } from "../skills/seo-orchestrator/scripts/site-audit.mjs";
+import { auditSite, discoverCrawlSitemaps } from "../skills/seo-orchestrator/scripts/site-audit.mjs";
 import { crawlSite } from "../skills/seo-orchestrator/scripts/internal-crawl.mjs";
 import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
 import { summarizeReportForNotification } from "../skills/seo-orchestrator/scripts/notify.mjs";
@@ -224,6 +226,7 @@ test("sitemap reading stops after 100 MiB in total and says how many were left",
   assert.deepEqual(report.discoveryErrors, []);
   assert.equal(report.truncated, true);
   assert.ok(report.warnings.some(w => w.includes("100 MiB") && w.includes("2개")));
+  assert.deepEqual(report.unreadSitemaps, ["/3", "/4"].map(path => ({ target: origin + path, reason: "size-limit" })));
 });
 
 test("notification counts include sitemap failures past the page limit but not a guessed /sitemap.xml", async (t) => {
@@ -273,4 +276,69 @@ test("skipped sitemap warnings mask credentials in malformed URLs and keep @ in 
   assert.equal(skipped.match(/\*\*\*@example\.invalid\/m\.xml/g)?.length, 5, skipped);
   assert.doesNotMatch(skipped, /secret|se\/cret|user/);
   assert.ok(skipped.includes("https://cdn.example.invalid/@team/m.xml"));
+});
+
+test("a sitemap failure past the page limit keeps its address and reason", async (t) => {
+  const { origin } = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/index") return { body: `<sitemapindex>${["/ok", "/bad"].map(p => loc("sitemap", url.origin + p)).join("")}</sitemapindex>` };
+    if (url.pathname === "/ok") return { body: `<urlset>${["/1", "/2"].map(p => loc("url", url.origin + p)).join("")}</urlset>` };
+    if (url.pathname === "/bad") return { status: 503 };
+    return { body: html };
+  });
+  const report = await auditSite({ sitemap: origin + "/index", limit: 1 });
+  assert.deepEqual(report.discoveryErrors, []);
+  assert.equal(report.sitemapsFailed, 1);
+  assert.deepEqual(report.failedSitemaps, [{ target: origin + "/bad", error: "사이트맵 HTTP 503" }]);
+});
+
+test("sitemaps cut off by the tool's time limit are unverified, while a silent server is a failure", async (t) => {
+  const requested = [];
+  const server = http.createServer((req, res) => {
+    requested.push(req.url);
+    if (req.url === "/fast") res.end("<urlset/>");
+    else if (req.url === "/streaming") res.write("<urlset>");
+    else if (req.url === "/error-streaming") res.writeHead(503).write("x");
+    // 그 밖의 주소에는 응답하지 않는다.
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+  const at = path => new URL(path, `http://127.0.0.1:${server.address().port}`);
+  const failures = sitemap => summarizeReportForNotification({ site: { pages: [], crawl: { sitemap } } }).sitemapErrors;
+
+  // 전체 시간이 먼저 끝나면 읽던 파일과 요청하지 않은 파일 모두 확인하지 못한 것이다.
+  const cut = await discoverCrawlSitemaps([at("/fast"), at("/silent"), at("/never")], { deadline: Date.now() + 400 });
+  // 타이머가 몇 ms 먼저 끝나면 /never도 요청할 수 있지만 판정은 같다.
+  assert.deepEqual(requested.slice(0, 2), ["/fast", "/silent"]);
+  assert.equal(cut.sitemapsRead, 1);
+  assert.deepEqual([cut.sitemapsFailed, cut.failedSitemaps, failures(cut)], [0, [], 0]);
+  assert.deepEqual(cut.unreadSitemaps, ["/silent", "/never"].map(path => ({ target: at(path).href, reason: "time-limit" })));
+  assert.equal(cut.truncated, true);
+  assert.ok(cut.warnings.some(w => w.includes("시간 제한") && w.includes(at("/silent").href) && w.includes(at("/never").href)), cut.warnings.join("\n"));
+  assert.ok(!cut.warnings.some(w => w.includes("확인 실패")));
+
+  // 파일 하나의 제한 시간 동안 응답이 없으면 실패, 정상 응답을 받는 중이었으면 확인하지 못한 것이다.
+  const own = await discoverCrawlSitemaps(["/silent", "/streaming", "/error-streaming", "/fast"].map(at), { timeoutMs: 1000 });
+  assert.deepEqual(own.failedSitemaps.map(({ target }) => target), [at("/silent").href, at("/error-streaming").href]);
+  assert.deepEqual(own.unreadSitemaps, [{ target: at("/streaming").href, reason: "time-limit" }]);
+  assert.equal(own.sitemapsRead, 1);
+  assert.equal(failures(own), 2);
+});
+
+test("a crawl that uses up its time reports the declared sitemap as unverified", async (t) => {
+  const now = Date.now;
+  let elapsed = 0;
+  t.after(() => { Date.now = now; });
+  Date.now = () => now() + elapsed;
+  const requested = [];
+  const { origin } = await startHttpFixture(t, (url) => {
+    requested.push(url.pathname);
+    if (url.pathname === "/robots.txt") return { body: `Sitemap: ${url.origin}/map.xml\n` };
+    elapsed = 61_000;
+    return { body: html };
+  });
+  const { report } = await crawlSite(origin + "/", 1);
+  assert.ok(!requested.includes("/map.xml"));
+  assert.deepEqual(report.sitemap.unreadSitemaps, [{ target: origin + "/map.xml", reason: "time-limit" }]);
+  assert.equal(report.sitemap.sitemapsFailed, 0);
+  assert.equal(report.orphanCheckComplete, false);
 });
