@@ -40,6 +40,18 @@ test("summarizeReportForNotification and shouldSendNotification evaluate thresho
   assert.equal(shouldSendNotification({ ...summary, fail: 0, warn: 0, brokenLinks: 0 }, "warn"), false);
 });
 
+test("sitemap read failures count as FAIL in audits and crawls", () => {
+  const discoveryErrors = [{ target: "https://acme.example/sitemap.xml", error: "HTTP 503" }];
+  for (const site of [{ pages: [], discoveryErrors }, { pages: [], discoveryErrors: [], crawl: { sitemap: { discoveryErrors } } }]) {
+    const summary = summarizeReportForNotification({ site });
+    assert.equal(summary.fail, 1);
+    assert.equal(summary.sitemapErrors, 1);
+    assert.equal(shouldSendNotification(summary, "fail"), true);
+    assert.match(buildSlackPayload(summary, "ko").text, /FAIL 1[\s\S]*사이트맵 읽기 실패 1건/);
+    assert.match(buildSlackPayload(summary, "en").text, /could not be read: 1/);
+  }
+});
+
 test("build payloads for Discord, Slack, and Telegram", () => {
   const summary = summarizeReportForNotification(sampleReport);
   const discord = buildDiscordPayload(summary, "en");

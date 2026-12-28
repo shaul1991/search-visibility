@@ -1,5 +1,10 @@
 # 변경 이력
 
+## Unreleased
+
+- **Fixed — 사이트맵(CLI·MCP)**: robots.txt나 사이트맵 색인에 적힌 사이트맵을 출처가 다르거나 주소가 올바르지 않아 건너뛸 때 주소와 이유를 보고서 경고로 알립니다. 2 MiB를 넘는 정상 사이트맵을 읽기 실패로 처리하던 문제를 고쳐, 사이트맵 표준 한도인 50 MiB(압축을 푼 크기)까지 읽습니다. 메모리 사용을 제한하기 위해 합계 100 MiB를 읽으면 남은 사이트맵은 읽지 않고 개수를 경고합니다. 다른 출처의 사이트맵은 계속 요청하지 않습니다.
+- **Fixed — 웹훅 알림(CLI)**: 읽지 못한 사이트맵을 FAIL 건수에 더하고 알림 본문에 따로 표시합니다. `--notify-on fail`과 `warn`도 이 실패에 반응합니다. 페이지 상한을 채운 뒤의 실패도 세며, `--crawl`이 선언 없이 찾아본 `/sitemap.xml`의 실패는 세지 않습니다.
+
 ## 1.10.1 (2026-12-11)
 
 - **Fixed — 웹 체크리스트(workers.dev)**: Worker 주소에서 점검 결과 대신 `__name is not defined`가 뜨던 문제를 Worker 번들 설정(`keep_names: false`)으로 고쳤습니다. Worker를 workers.dev 주소로 열어도 canonical, `og:url`, JSON-LD `url`, `sitemap.xml`, `robots.txt`의 Sitemap, `llms.txt` 링크는 공식 도메인 `https://search-visibility.js.org/`를 가리키고, 점검·배지 API는 Worker 주소를 그대로 씁니다.

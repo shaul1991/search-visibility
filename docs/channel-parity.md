@@ -77,14 +77,14 @@ These differences existed before the parity rule and are still open. Close them 
 - The web matches favicon and manifest tags on raw HTML, and that pattern is slow on pages with many unclosed `<link ` strings.
 - A canonical that points to another URL is a plain pass on the web and extension.
 - HTTPS and redirect findings differ between the CLI and web.
-- The web and extension do not fetch sitemaps; a declared but broken sitemap passes there.
+- The web and extension do not fetch sitemaps; a declared but broken sitemap, or one the CLI and MCP skip for its origin, passes there.
 - The extension current-tab score covers fewer items than the web score.
 - The web checklist download is its own JSON format, not a `report.json`; the import page explains this.
 - Findings are English or Korean on the web and extension for Japanese, Spanish and Chinese; some errors and the extension context menu are English only.
 - The extension does not explain why a selected `localhost` URL or a failed selected-URL audit shows the current tab.
 - The AI fix prompt exists only on the web and extension.
 - The public audit API and current-tab audit collect one page. Saved crawl topology and readiness are available in all report viewers.
-- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or page collection errors.
+- Webhook summaries do not include AI answer observations (`report.ai.total` is never set) or page collection errors. Sitemap read failures are counted as FAIL.
 - Only the CLI applies white-label branding. The web and extension HTML exports have no brand input, and `compare` / `--compare` reject branding options, so comparison and trend reports are never branded.
 - The multi-site portfolio table exists only on the web and extension import pages. CLI and MCP comparisons and downloaded files do not include it.
 - Monitoring reports are en or ko only. A Monitor YAML copied from the Japanese, Spanish or Chinese web or extension screen writes English reports.

@@ -10,7 +10,11 @@ import { checkSiteSettings, RULESET } from "./report-input.mjs";
 
 const MAX_SITEMAPS = 10;
 const PAGE_CONCURRENCY = 4;
-const SITEMAP_BYTES = 2 * 1024 * 1024;
+// 사이트맵 프로토콜의 비압축 한도(52,428,800바이트). 압축 파일은 풀린 크기에도 적용한다.
+const SITEMAP_BYTES = 50 * 1024 * 1024;
+// 한 실행에서 읽은 크기가 이 값에 닿으면 남은 사이트맵을 읽지 않아 메모리 사용을 제한한다.
+const SITEMAP_TOTAL_BYTES = 100 * 1024 * 1024;
+const MAX_LISTED_SITEMAPS = 10;
 // 페이지 하나의 점검 한도. MCP의 audit_url도 같은 값을 쓴다.
 export const PAGE_BYTES = 4 * 1024 * 1024;
 export const TIMEOUT_MS = 15_000;
@@ -105,16 +109,42 @@ function parseSitemap(xml) {
   return { type, locations, alternates };
 }
 
-async function discover(roots, selected, report, { allowRequest, signal, optionalMissing, hreflang = new Map() } = {}) {
+// robots.txt 선언을 읽을 사이트맵(roots)과 건너뛸 사이트맵(skipped: URL → 이유)으로 나눈다.
+export function sortDeclaredSitemaps(values, origin, roots = new Map(), skipped = new Map()) {
+  for (const value of values) {
+    let url;
+    try { url = webUrl(value); } catch { skipped.set(value, "invalid"); continue; }
+    if (url.origin === origin) roots.set(url.href, url);
+    else skipped.set(url.href, "origin");
+  }
+  return { roots, skipped };
+}
+
+function skippedSitemapWarnings(skipped) {
+  const reasons = {
+    origin: t("다른 출처(프로토콜·호스트·포트)", "different origin (protocol, host or port)"),
+    invalid: t("올바른 HTTP(S) 절대 URL이 아니거나 인증정보가 포함됨", "not a valid absolute HTTP(S) URL, or it contains credentials"),
+  };
+  return Object.keys(reasons).flatMap(reason => {
+    const urls = [...skipped].filter(([, value]) => value === reason).map(([url]) => url);
+    if (!urls.length) return [];
+    const list = urls.slice(0, MAX_LISTED_SITEMAPS).map(url => url.replace(/\/\/[^/\s]*@/, "//***@").slice(0, 300)).join(", ") + (urls.length > MAX_LISTED_SITEMAPS ? ` … +${urls.length - MAX_LISTED_SITEMAPS}` : "");
+    return [t(`사이트맵 ${urls.length}개를 읽지 않고 건너뛰었습니다. 이유: ${reasons[reason]} — ${list}`,
+      `Sitemaps skipped without reading: ${urls.length}. Reason: ${reasons[reason]} — ${list}`)];
+  });
+}
+
+async function discover(roots, selected, report, { allowRequest, signal, optionalMissing, hreflang = new Map(), skippedSitemaps = new Map() } = {}) {
   const queue = roots.slice(0, MAX_SITEMAPS).map(url => url.href);
-  const seen = new Set(queue);
-  let skipped = 0, cappedSitemaps = roots.length > MAX_SITEMAPS;
+  const seen = new Set(queue), fetched = new Set();
+  let skipped = 0, cappedSitemaps = roots.length > MAX_SITEMAPS, totalBytes = 0;
   // 점검 상한에 도달해도 사이트맵의 언어 선언은 읽는다. 문서 수는 MAX_SITEMAPS로 제한한다.
-  while (queue.length) {
+  while (queue.length && totalBytes < SITEMAP_TOTAL_BYTES) {
     // 상한 이후의 사이트맵은 언어 선언 확인용이므로 읽기 실패를 수집 오류로 세지 않는다.
     const beyondLimit = selected.size >= report.limit;
     if (beyondLimit) report.truncated = true;
     const target = queue.shift();
+    fetched.add(target);
     const origin = new URL(target).origin;
     try {
       const res = await fetchResource(target, UA, {
@@ -124,6 +154,7 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
       if (res.status !== 200) throw new Error((currentLocale() === "en" ? `Sitemap HTTP ${res.status}` : `사이트맵 HTTP ${res.status}`));
       // .xml.gz files may also be served without a Content-Encoding header.
       const bytes = res.bytes[0] === 0x1f && res.bytes[1] === 0x8b ? gunzipSync(res.bytes, { maxOutputLength: SITEMAP_BYTES }) : res.bytes;
+      totalBytes += bytes.length;
       const { type, locations, alternates } = parseSitemap(new TextDecoder().decode(bytes));
       report.sitemapsRead++;
       // 점검 상한을 넘는 항목의 선언도 상호 참조 확인에 쓴다.
@@ -150,8 +181,12 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
       }
       for (const raw of locations) {
         let url;
-        try { url = webUrl(raw); } catch { skipped++; continue; }
-        if (url.origin !== origin) { skipped++; continue; }
+        try { url = webUrl(raw); } catch { /* 아래에서 건너뛴 이유를 남긴다. */ }
+        if (url?.origin !== origin) {
+          if (type === "sitemapindex") skippedSitemaps.set(url?.href ?? raw, url ? "origin" : "invalid");
+          else skipped++;
+          continue;
+        }
         if (type === "sitemapindex") {
           if (seen.has(url.href)) continue;
           if (seen.size >= MAX_SITEMAPS) { cappedSitemaps = true; continue; }
@@ -163,9 +198,18 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
         }
       }
     } catch (error) {
+      // 알림 건수에는 상한 이후의 실패도 넣는다. 선언 없이 추측한 /sitemap.xml의 실패는 뺀다.
+      if (!(optionalMissing && target === roots[0].href)) report.sitemapsFailed++;
       if (!beyondLimit) report.discoveryErrors.push({ target, error: error.message });
       report.warnings.push((currentLocale() === "en" ? `Could not read sitemap ${target} — ${error.message}` : `사이트맵 ${target} 확인 실패 — ${error.message}`));
     }
+  }
+  for (const url of fetched) skippedSitemaps.delete(url);
+  report.warnings.push(...skippedSitemapWarnings(skippedSitemaps));
+  if (queue.length) {
+    report.truncated = true;
+    const megabytes = SITEMAP_TOTAL_BYTES / 1024 / 1024;
+    report.warnings.push(t(`읽은 사이트맵이 합계 ${megabytes} MiB에 도달해 남은 ${queue.length}개를 읽지 않았습니다.`, `Sitemaps left unread after ${megabytes} MiB in total: ${queue.length}.`));
   }
   if (skipped) report.warnings.push((currentLocale() === "en" ? `Skipped ${skipped} sitemap entries because they were outside the sitemap origin or not valid HTTP(S) URLs.` : `다른 출처이거나 올바른 HTTP(S) URL이 아닌 사이트맵 항목 ${skipped}개를 생략했습니다.`));
   if (cappedSitemaps) {
@@ -177,7 +221,7 @@ async function discover(roots, selected, report, { allowRequest, signal, optiona
 export async function discoverCrawlSitemaps(roots, options) {
   const selected = new Map();
   const hreflang = new Map();
-  const report = { limit: 1000, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
+  const report = { limit: 1000, truncated: false, sitemapsRead: 0, sitemapsFailed: 0, discoveryErrors: [], warnings: [] };
   await discover(roots, selected, report, { ...options, hreflang });
   return { ...report, urls: [...selected.keys()], hreflang };
 }
@@ -192,7 +236,7 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
   const excludedFinals = new Set(crawlScope?.exclusionDestinations?.values());
   const root = !crawlScope && sitemap !== undefined ? webUrl(sitemap) : null;
   const selected = new Map();
-  const report = { ruleset: RULESET, pages: [], limit, truncated: false, sitemapsRead: 0, discoveryErrors: [], warnings: [] };
+  const report = { ruleset: RULESET, pages: [], limit, truncated: false, sitemapsRead: 0, sitemapsFailed: 0, discoveryErrors: [], warnings: [] };
   const sitemapHreflang = new Map(crawlScope?.hreflang ?? []);
   for (const input of (crawlScope && !crawlScope.seedPage ? [] : targets)) {
     if (typeof input !== "string" || !input.trim()) throw new Error(t("targets 항목에 빈 값이 있습니다.", "targets contains an empty entry."));
@@ -240,16 +284,13 @@ export async function auditSite({ targets = [], sitemap, baseDir = process.cwd()
     await discover([root], selected, report, { hreflang: sitemapHreflang });
   } else if (!crawlScope) {
     await auditSelected();
-    const roots = new Map();
+    const roots = new Map(), skippedSitemaps = new Map();
     for (const page of audited.values()) {
       const finalUrl = page.hreflang?.url;
-      for (const value of page.robots?.sitemaps ?? []) {
-        let url;
-        try { url = webUrl(value); } catch { continue; }
-        if (url.origin === new URL(finalUrl).origin) roots.set(url.href, url);
-      }
+      const declared = page.robots?.sitemaps ?? [];
+      if (declared.length) sortDeclaredSitemaps(declared, new URL(finalUrl).origin, roots, skippedSitemaps);
     }
-    if (roots.size) await discover([...roots.values()], selected, report, { hreflang: sitemapHreflang });
+    if (roots.size || skippedSitemaps.size) await discover([...roots.values()], selected, report, { hreflang: sitemapHreflang, skippedSitemaps });
   }
   if (report.truncated && selected.size >= limit) report.warnings.push((currentLocale() === "en" ? `Selected up to ${limit} pages to audit. Split the targets across runs to cover the full set.` : `최대 ${limit}페이지까지 선택하여 점검했습니다. 전체 범위를 확인하려면 대상을 나눠 실행하세요.`));
   if (root && !selected.size && !report.discoveryErrors.length) report.warnings.push(t("사이트맵에서 점검할 페이지를 찾지 못했습니다.", "The sitemap contained no pages to audit."));

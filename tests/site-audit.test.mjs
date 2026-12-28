@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { auditSite } from "../skills/seo-orchestrator/scripts/site-audit.mjs";
+import { crawlSite } from "../skills/seo-orchestrator/scripts/internal-crawl.mjs";
+import { withLocale } from "../skills/seo-orchestrator/scripts/locale.mjs";
+import { summarizeReportForNotification } from "../skills/seo-orchestrator/scripts/notify.mjs";
 import { startHttpFixture } from "./loopback.mjs";
 
 const baseDir = fileURLToPath(new URL("./fixtures/", import.meta.url));
@@ -73,7 +76,7 @@ test("site audit rejects unsupported inputs before starting the audit", async ()
 
 test("size limits apply to compressed sitemaps and uncompressed page bodies", async (t) => {
   const { origin } = await startHttpFixture(t, (url) => {
-    if (url.pathname === "/map") return { body: gzipSync(Buffer.alloc(2 * 1024 * 1024 + 1, 32)) };
+    if (url.pathname === "/map") return { body: gzipSync(Buffer.alloc(50 * 1024 * 1024 + 1, 32)) };
     return { body: Buffer.alloc(4 * 1024 * 1024 + 1, 32) };
   });
   const report = await auditSite({ sitemap: origin + "/map", targets: [origin + "/large"] });
@@ -160,4 +163,103 @@ Sitemap: /relative` };
   assert.equal(explicit.sitemapsRead, 1);
   assert.equal(explicit.pages.length, 1);
   assert.equal(requested.filter(path => path === "/map").length, 1);
+});
+
+test("sitemaps declared on another origin or with an unusable URL are reported with the reason, in audits and crawls", async (t) => {
+  const { origin } = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/robots.txt") return { body: "Sitemap: https://cdn.example.invalid/map.xml\nSitemap: /relative.xml\n" };
+    if (url.pathname === "/sitemap.xml") return { status: 404 };
+    return { body: html };
+  });
+  const check = warnings => {
+    assert.ok(warnings.some(w => w.includes("건너뛰었습니다") && w.includes("다른 출처") && w.includes("https://cdn.example.invalid/map.xml")), warnings.join("\n"));
+    assert.ok(warnings.some(w => w.includes("건너뛰었습니다") && w.includes("절대 URL") && w.includes("/relative.xml")));
+  };
+  const report = await auditSite({ targets: [origin + "/"] });
+  assert.equal(report.pages.length, 1);
+  assert.deepEqual(report.discoveryErrors, []);
+  check(report.warnings);
+  const { report: crawl } = await crawlSite(origin + "/", 5);
+  assert.deepEqual(crawl.sitemap.discoveryErrors, []);
+  check(crawl.sitemap.warnings);
+  const english = await withLocale("en", () => auditSite({ targets: [origin + "/"] }));
+  assert.ok(english.warnings.some(w => w.includes("different origin") && w.includes("https://cdn.example.invalid/map.xml")));
+});
+
+test("sitemap indexes name skipped child sitemaps and cap a long list", async (t) => {
+  const { origin } = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/index") return { body: `<sitemapindex>${Array.from({ length: 12 }, (_, i) => loc("sitemap", `https://cdn.example.invalid/${i}.xml`)).join("")}</sitemapindex>` };
+    return { body: html };
+  });
+  const { warnings } = await auditSite({ sitemap: origin + "/index" });
+  const warning = warnings.find(w => w.includes("사이트맵 12개"));
+  assert.ok(warning?.includes("https://cdn.example.invalid/9.xml"));
+  assert.ok(warning.endsWith("… +2"));
+});
+
+test("valid sitemaps over 2 MiB are read, plain and compressed", async (t) => {
+  const { origin } = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/robots.txt") return { status: 404 };
+    if (!url.pathname.startsWith("/map")) return { body: html };
+    const body = `<urlset>${`<!--${"x".repeat(1000)}-->`.repeat(3 * 1024)}${loc("url", url.origin + "/page")}</urlset>`;
+    return { body: url.pathname === "/map.gz" ? gzipSync(body) : body };
+  });
+  for (const path of ["/map", "/map.gz"]) {
+    const report = await auditSite({ sitemap: origin + path });
+    assert.deepEqual(report.discoveryErrors, []);
+    assert.deepEqual(report.pages.map(p => p.target), [origin + "/page"]);
+  }
+});
+
+test("sitemap reading stops after 100 MiB in total and says how many were left", async (t) => {
+  const requested = [];
+  const large = gzipSync(`<urlset>${" ".repeat(50 * 1024 * 1024 - 17)}</urlset>`);
+  const { origin } = await startHttpFixture(t, (url) => {
+    requested.push(url.pathname);
+    if (url.pathname === "/index") return { body: `<sitemapindex>${["/1", "/2", "/3", "/4"].map(p => loc("sitemap", url.origin + p)).join("")}</sitemapindex>` };
+    return { body: large };
+  });
+  const report = await auditSite({ sitemap: origin + "/index" });
+  assert.deepEqual(requested, ["/index", "/1", "/2"]);
+  assert.deepEqual(report.discoveryErrors, []);
+  assert.equal(report.truncated, true);
+  assert.ok(report.warnings.some(w => w.includes("100 MiB") && w.includes("2개")));
+});
+
+test("notification counts include sitemap failures past the page limit but not a guessed /sitemap.xml", async (t) => {
+  let robots = "";
+  const { origin } = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/robots.txt") return { body: robots };
+    if (url.pathname === "/ok.xml") return { body: `<urlset>${["/1", "/2"].map(p => loc("url", url.origin + p)).join("")}</urlset>` };
+    if (url.pathname === "/bad.xml") return { status: 503 };
+    return { body: html };
+  });
+  const failures = site => summarizeReportForNotification({ site }).sitemapErrors;
+  const crawled = async () => failures({ pages: [], crawl: (await crawlSite(origin + "/", 1)).report });
+  assert.equal(await crawled(), 0);
+  for (const order of [["ok", "bad"], ["bad", "ok"]]) {
+    robots = order.map(name => `Sitemap: ${origin}/${name}.xml\n`).join("");
+    assert.equal(failures(await auditSite({ targets: [origin + "/"], limit: 1 })), 1);
+    assert.equal(await crawled(), 1);
+  }
+});
+
+test("a sitemap read for another target is not reported as skipped, and credentials are masked", async (t) => {
+  const first = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/robots.txt") return { body: `Sitemap: ${other}/child.xml\nSitemap: https://user:secret@example.invalid/map.xml\n` };
+    return { body: html };
+  });
+  if (!first.tcp) return t.skip("A second origin requires the TCP transport");
+  const second = await startHttpFixture(t, (url) => {
+    if (url.pathname === "/robots.txt") return { body: `Sitemap: ${url.origin}/index.xml\n` };
+    if (url.pathname === "/index.xml") return { body: `<sitemapindex>${loc("sitemap", url.origin + "/child.xml")}</sitemapindex>` };
+    if (url.pathname === "/child.xml") return { body: "<urlset/>" };
+    return { body: html };
+  });
+  const other = second.origin;
+  const { warnings, sitemapsRead } = await auditSite({ targets: [first.origin + "/", other + "/"] });
+  assert.equal(sitemapsRead, 2);
+  assert.ok(!warnings.some(w => w.includes("child.xml")), warnings.join("\n"));
+  assert.ok(warnings.some(w => w.includes("https://***@example.invalid/map.xml")));
+  assert.ok(!warnings.some(w => w.includes("secret")));
 });
