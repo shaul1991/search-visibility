@@ -1,3 +1,4 @@
+import { actionView, contentView } from "./action-plan.mjs";
 import { buildExtensionPrompt, evaluatePageSnapshot, evaluateSelectedAudit, extractUrlFromSelection, INDEX_TITLES, isNewerVersion, isPublicHttpUrl, SUPPORTED_LANGS } from "./evaluator.mjs";
 import { findingHelpKey, renderAuditHelp } from "./audit-help.mjs";
 import { CI_RULES, CI_SEVERITIES, applyCiSeverity, ciGateSarif, ciPageFindings, evaluateCiGate } from "./ci-gate.mjs";
@@ -239,6 +240,62 @@ function esc(s) {
 }
 
 // Executed inside the active tab to inspect DOM and same-origin robots.txt / llms.txt
+// Runs in the extension isolated world. Keep the inspected document unchanged.
+function inspectLive(url) {
+  if (location.href !== url) return;
+  globalThis.__visibilityStop?.();
+  const effects = new Map();
+  let frame;
+  function update() {
+    let last = 0;
+    const issues = new Set();
+    for (const node of document.querySelectorAll("img:not([alt]),h1,h2,h3,h4,h5,h6")) {
+      if (node.tagName === "IMG") issues.add(node);
+      else {
+        const level = Number(node.tagName[1]);
+        if (level > last + 1) issues.add(node);
+        last = level;
+      }
+    }
+    for (const [node, effect] of effects)
+      if (!issues.has(node)) {
+        effect.cancel();
+        effects.delete(node);
+      }
+    for (const node of issues) {
+      if (effects.size >= 100) break;
+      if (!effects.has(node))
+        effects.set(
+          node,
+          node.animate([{ outline: "3px solid #e34824" }, { outline: "3px solid #e34824" }], {
+            duration: 30000,
+            fill: "both",
+          }),
+        );
+    }
+  }
+  const observer = new MutationObserver(() => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(update);
+  });
+  observer.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["alt"],
+  });
+  const timer = setTimeout(stop, 30000);
+  function stop() {
+    clearTimeout(timer);
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+    for (const effect of effects.values()) effect.cancel();
+    delete globalThis.__visibilityStop;
+  }
+  globalThis.__visibilityStop = stop;
+  update();
+}
+
 async function collectInPage(draftsOnly = false) {
   const title = document.title || "";
   const challengeDom = Boolean(
@@ -571,6 +628,7 @@ function render() {
 
   app.innerHTML = `
     ${modeBanner}
+    ${actionView(report.actions, lang)}
     ${report.pageAccess ? `<section class="card banner banner-WARN">${esc(accessNote)}${renderAuditHelp("access", lang, esc, accessNote)}</section>` : indexingBanner(report.indexing, t, report.truncated)}
     ${!report.pageAccess && report.truncated ? `<section class="card banner banner-WARN">${esc(t.truncatedNote)}${renderAuditHelp("page-size", lang, esc, t.truncatedNote)}</section>` : ""}
     <section class="card">
@@ -609,6 +667,8 @@ function render() {
     ${report.pageAccess ? "" : renderSocialPreview(report.preview, lang, esc, previewPlatform)}
 
     ${renderCiGate(gate, CI_RULES, CI_GATE_COPY[lang] || CI_GATE_COPY.en, gateOpen, esc, report.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey)}
+    ${mode==="tab" && !report.pageAccess ? `<button type="button" class="btn-outline" id="inspect-live">${esc(roadmap.inspect)}</button>` : ""}
+    ${report.pageAccess ? "" : contentView(report.contentReview,lang)}
     ${report.pageAccess ? "" : renderDrafts(report.generation, roadmap, esc)}
 
     <section class="card">
@@ -820,6 +880,12 @@ function render() {
   });
   if (gate) document.getElementById("download-sarif")?.addEventListener("click", () =>
     downloadJson(ciGateSarif(gate), "search-visibility.sarif", document));
+  document.getElementById("inspect-live")?.addEventListener("click", async (event) => {
+    const button=event.currentTarget;
+    try {
+      await chrome.scripting.executeScript({target:{tabId:activeTabId},func:inspectLive,args:[report.url]});
+    } catch (error) {button.textContent=error.message;}
+  });
   document.getElementById("generate-drafts")?.addEventListener("click", async (event) => {
     const button = event.currentTarget;
     button.disabled = true;

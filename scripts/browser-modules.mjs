@@ -2,10 +2,10 @@
 export const SCRIPTS = "skills/seo-orchestrator/scripts/";
 
 // 판정 모듈
-export const JUDGEMENT_MODULES = ["robots.mjs", "index-status.mjs", "structured-data.mjs", "hreflang.mjs", "link-header.mjs", "canonical.mjs", "command.mjs", "ci-gate.mjs", "ci-gate-copy.mjs", "llms-status.mjs", "page-access.mjs", "audit-help.mjs", "audit-help-technical-copy.mjs", "audit-help-report-copy.mjs", "social-preview.mjs", "popup-export.mjs", "framework-detect.mjs", "bot-view-gap.mjs", "image-content.mjs", "citation-clipper.mjs", "badge-svg.mjs", "monitor-template.mjs"];
+export const JUDGEMENT_MODULES = ["action-plan.mjs", "robots.mjs", "index-status.mjs", "structured-data.mjs", "hreflang.mjs", "link-header.mjs", "canonical.mjs", "command.mjs", "ci-gate.mjs", "ci-gate-copy.mjs", "llms-status.mjs", "page-access.mjs", "audit-help.mjs", "audit-help-technical-copy.mjs", "audit-help-report-copy.mjs", "social-preview.mjs", "popup-export.mjs", "framework-detect.mjs", "bot-view-gap.mjs", "image-content.mjs", "citation-clipper.mjs", "badge-svg.mjs", "monitor-template.mjs"];
 
 // 가져온 자료로 보고서를 만들고 비교하는 모듈
-export const REPORT_MODULES = ["report-input.mjs", "observations.mjs", "search-performance.mjs", "ai-referrals.mjs", "scope.mjs", "ai-performance.mjs",
+export const REPORT_MODULES = ["publishing.mjs", "content-review.mjs", "change-review.mjs", "visibility-lab.mjs", "lab-ui.mjs", "report-input.mjs", "observations.mjs", "search-performance.mjs", "ai-referrals.mjs", "scope.mjs", "ai-performance.mjs",
   "naver-advisor.mjs", "url-inspection.mjs", "comparison-pairs.mjs", "report-html.mjs", "report-sources.mjs", "crawl-report.mjs",
   "visibility-report.mjs", "visibility-comparison.mjs", "probe-evidence.mjs", "html.mjs", "generate-assets.mjs", "generate-assets-ui.mjs",
   "crawler-logs.mjs", "crawler-logs-ui.mjs", "roadmap-copy.mjs", "roadmap-import.mjs", "rendering-evidence.mjs",

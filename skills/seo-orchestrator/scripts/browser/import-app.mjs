@@ -1,6 +1,7 @@
 // 자료로 보고서를 만들고 저장한 report.json을 열거나 비교한다. 웹 가져오기 화면과 확장이 함께 쓴다.
 // 파일은 이 브라우저에서만 읽어 어디에도 보내지 않으며, 판정과 보고서는 CLI와 같은 공용 모듈이 만든다.
 // 한 폴더(extension/, import/lib/)에 복사해 읽으므로 옆의 모듈만 가져온다.
+import { labPanel } from "./lab-ui.mjs";
 import { parseGoogleAiPerformance } from "./ai-performance.mjs";
 import { parseAiReferrals } from "./ai-referrals.mjs";
 import { t, withLocale } from "./locale.mjs";
@@ -772,6 +773,16 @@ export function remoteImageHosts(html) {
 const LANGUAGE_NAMES = { en: "English", ko: "한국어", ja: "日本語", es: "Español", zh: "简体中文" };
 
 const STYLES = `
+#visibility-lab summary { cursor:pointer; font-weight:650; padding:.45rem 0 }
+#visibility-lab textarea { display:block; width:100%; box-sizing:border-box; border:1px solid var(--line); color:var(--ink); background:transparent; padding:.75rem; font:inherit; border-radius:.5rem; resize:vertical }
+#visibility-lab textarea[rows="8"] {font: .875rem/1.5 ui-monospace,monospace}
+#visibility-lab input, #visibility-lab textarea {margin:.5rem 0}
+#visibility-lab button {margin:0 .5rem .5rem 0}
+#visibility-lab article details, #visibility-lab div[aria-live] details {border-top:1px solid var(--line);padding:.3rem 0}
+#visibility-lab pre {max-height:24rem; overflow:auto}
+#visibility-lab [aria-live] {overflow-wrap:anywhere}
+#visibility-lab [aria-live] h2 {margin-top:1rem}
+
 :root { color-scheme: light dark; }
 body { margin: 0; background: #f6f6f2; }
 .sv-import { --card: #fff; --ink: #17231e; --muted: #4c5a53; --line: #c3ccc2; --accent: #1b3a2d; --on-accent: #fff; --link: #075b45; --alert: #fee2e2; --alert-ink: #8f1d1d; --note: #fef3c7; --note-ink: #713f12;
@@ -1118,7 +1129,9 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
     if (state.done) previewTitle.focus();
   }
 
+  const lab = labPanel(make, text, doc);
   function applyCopy() {
+    lab.localize(lang);
     const words = copy();
     doc.documentElement.lang = lang;
     doc.title = `${words.title} · Search Visibility`;
@@ -1194,7 +1207,7 @@ export function mountImportApp(root, { homeHref, lang: requested, search, langua
   });
 
   root.setAttribute("class", "sv-import");
-  root.replaceChildren(style, top, title, intro, privacy, filesCard, settingsCard, runCard, resultCard);
+  root.replaceChildren(style, top, title, intro, privacy, lab.panel, filesCard, settingsCard, runCard, resultCard);
   applyCopy();
   refresh();
   return { addFiles, run: execute };

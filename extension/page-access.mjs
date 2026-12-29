@@ -85,6 +85,8 @@ export function normalizePageAccessReport(report, lang = report.locale) {
     ...report,
     status: issue.httpStatus,
     pageAccess: issue,
+    actions: [{ id:"access", priority:1, evidence:[issue.httpStatus], effort:2 }],
+    contentReview: undefined,
     score: null,
     counts,
     items,

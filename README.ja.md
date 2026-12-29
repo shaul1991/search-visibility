@@ -10,6 +10,20 @@ Search Visibility は、AI検索での可視性（GEO・AEO）と技術SEOを監
 
 ウェブ版では同意した場合のみ、ランダムなブラウザーIDで訪問、手動診断、レポートのダウンロード、プロンプトのコピー、GitHubへのクリックを30日間集計します。統計にはURLやIPを保存しません。チェックを外すと共有は停止します。
 
+## 最適化ラボ
+
+監査結果に優先作業を最大3件、根拠と再確認手順付きで表示します。ウェブと拡張機能で下書きを生成してメタデータの変更案を確認できます。拡張機能では alt がない画像と見出し階層の飛びを30秒間強調できます。
+
+取り込み画面の最適化ラボでURLとHTMLまたは[サンプル](examples/demo/lab.json)を読み込み、質問、競合の引用、基準情報、検索実績を調べます。以前のレポートを追加して公開前後を比較できます。関連する文は確認候補で、指標は引用率を予測しません。
+
+```sh
+node skills/seo-orchestrator/scripts/visibility.mjs lab examples/demo/lab.json --html > lab.html
+```
+
+MCP · `visibility_lab` → `{ "input": { "pages": [{ "url": "https://example.org/", "html": "<h1>Example</h1>" }] } }`
+
+Git 管理の静的 HTML は `search-visibility review-pr page.html https://example.org/` で差分を確認します。対象を確認して `--approve <preview-hash>` を追加すると新しいブランチをプッシュし、GitHub の下書き PR を作成します。
+
 ## 1分クイックスタート
 
 Node.js 18以降が必要です。`npx -y` はインストールの確認なしで npm に公開されている CLI を実行します。URLを監査対象のページに置き換えてください。CLI の出力は英語（`--lang en`）と韓国語に対応し、`--lang` を省略したレポートは韓国語（または設定ファイルの `locale`）になります。

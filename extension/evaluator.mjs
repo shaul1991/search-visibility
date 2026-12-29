@@ -1,3 +1,6 @@
+import { reviewPage } from "./content-review.mjs";
+export { actionView, contentView } from "./action-plan.mjs";
+import { actionPlan, actionView } from "./action-plan.mjs";
 import { canonicalDeclarations, describeCanonical, evaluateCanonical } from "./canonical.mjs";
 import { findingHelpKey } from "./audit-help.mjs";
 import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "./ci-gate.mjs";
@@ -301,6 +304,8 @@ export function evaluateSelectedAudit(response, targetUrl, lang = "en") {
   const data = normalizePageAccessReport(response, lang);
   const status = data.status ?? data.indexing?.httpStatus;
   return {
+    actions: data.actions,
+    contentReview: data.pageAccess ? undefined : data.contentReview,
     locale: lang,
     url: data.finalUrl || targetUrl, status, host: data.host, isPublic: true, score: data.score, counts: data.counts, items: data.items && localizeImageItems(data.items, data.images, lang),
     ...(data.images && { images: data.images }),
@@ -443,6 +448,8 @@ export function evaluatePageSnapshot(snapshot, lang = "en", { intent = "index", 
 
   return {
     locale: lang,
+    ...(drafts && snapshot.draftHtml && {contentReview:reviewPage({url:snapshot.url,html:snapshot.draftHtml,bodyComplete:!snapshot.draftTruncated})}),
+    actions: actionPlan({pageAccess, indexing, canonical: content?.declared, ciRules, structuredData, page:{title:snapshot.title, meta:snapshot.meta, h1:[snapshot.firstH1]}}),
     url: snapshot.url,
     host: urlObj.host,
     isPublic: !isLocal,
@@ -625,6 +632,7 @@ export function buildExtensionPrompt(report, overrides = {}, lang = "en", ciGate
     const roadmap = ROADMAP_COPY[lang] ?? ROADMAP_COPY.en;
     lines.push(`${roadmap.score} · ${ciGate.score?.value ?? "—"} / ${ciGate.minScore}`);
   }
+  if (report.actions?.length) lines.push(actionView(report.actions, lang, true));
   lines.push(ciGate ? (ROADMAP_COPY[lang] ?? ROADMAP_COPY.en).verifyGate : t.after, verifyCmd);
   return lines.join("\n");
 }

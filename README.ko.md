@@ -10,6 +10,20 @@ Search Visibility는 AI 검색 가시성(GEO·AEO)과 기술 SEO를 점검하는
 
 웹 체크리스트에서 동의하면 30일간 임의의 브라우저 ID로 방문, 수동 진단, 보고서 다운로드, 프롬프트 복사, GitHub 클릭을 집계합니다. 이용 통계에는 URL과 IP를 저장하지 않습니다. 선택을 해제하면 공유가 중단됩니다.
 
+## 최적화 실험실
+
+점검 결과에 우선 조치 세 가지와 근거, 재검사 방법을 표시합니다. 웹과 확장에서 초안을 생성하면 메타데이터 변경안을 볼 수 있습니다. 확장에서는 alt가 없는 이미지와 제목 단계가 건너뛴 위치를 30초간 강조할 수 있습니다.
+
+가져오기 화면에서 최적화 실험실을 열어 URL과 HTML을 넣거나 [예시](examples/demo/lab.json)를 여세요. 목표 질문, 경쟁사 인용, 기준 정보, 검색 실적을 분석합니다. 이전 보고서를 함께 열면 배포 전후를 비교합니다. 관련 문장은 검토 후보이며 신호 충족률로 인용률을 예측할 수 없습니다.
+
+```sh
+node skills/seo-orchestrator/scripts/visibility.mjs lab examples/demo/lab.json --html > lab.html
+```
+
+MCP · `visibility_lab` → `{ "input": { "pages": [{ "url": "https://example.org/", "html": "<h1>Example</h1>" }] } }`
+
+Git에 등록된 정적 HTML은 `search-visibility review-pr page.html https://example.org/`로 변경안을 확인합니다. 대상과 diff를 검토한 뒤 `--approve <미리보기 해시>`를 추가하면 새 브랜치를 푸시하고 GitHub 초안 PR을 엽니다.
+
 ## 1분 퀵스타트
 
 Node.js 18 이상이 필요합니다. `npx -y`는 설치 확인 없이 npm에 게시된 CLI를 실행합니다. 예시 URL을 점검할 페이지로 바꾸세요. `--lang`을 생략하면 보고서는 한국어(또는 설정 파일의 `locale`)로 작성되며, 영어 보고서는 `--lang en`으로 만듭니다.

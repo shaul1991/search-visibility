@@ -248,8 +248,8 @@ export function analyzeObservations({ brand, aliases, domains, ownedUrlPrefixes,
       if (result.cited) citedCompetitors.push({ brand: rival.brand, matchedSources: result.matchedSources });
     });
     if (record.cited === false && citedCompetitors.length) {
-      const { engine, query, observedAt, model, locale, evidenceUrl } = record;
-      citationGaps.push({ engine, query, observedAt, model, locale, evidenceUrl, competitors: citedCompetitors });
+      const { engine, query, observedAt, model, locale, evidenceUrl, region, mode, run } = record;
+      citationGaps.push({ engine, query, observedAt, model, locale, evidenceUrl, region, mode, run, competitors: citedCompetitors });
     }
     const engineKey = engine.normalize("NFKC").toLowerCase();
     if (!engines.has(engineKey)) engines.set(engineKey, []);

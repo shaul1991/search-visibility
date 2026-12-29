@@ -1,3 +1,4 @@
+import { actionView, priorities as topActions } from "./action-plan.mjs";
 import { referralMetric } from "./ai-referrals.mjs";
 import { crawlLines } from "./crawl-report.mjs";
 import { currentLocale, t, withLocale } from "./locale.mjs";
@@ -269,6 +270,7 @@ function pageDetails(page) {
   const fails = results.filter((r) => r.level === "FAIL").length;
   const warnings = results.filter((r) => r.level === "WARN").length;
   return `<details class="audit-page" data-error="0" data-fails="${fails}" data-warnings="${warnings}"><summary>${html(page.target)} <small>· ${currentLocale() === "en" ? `${number(fails)} failures · ${number(warnings)} warnings` : `실패 ${fails}건 · 경고 ${warnings}건`}</small></summary>
+    ${page.pageAccess ? "" : actionView(page.actions, currentLocale())}
     ${crawlerDetails(page.robots)}
     ${results.length ? findingsList(results) : `<p>${t("수집된 진단 항목이 없습니다.", "No checks were collected.")}</p>`}</details>`;
 }
@@ -759,6 +761,7 @@ function renderLocalizedReport(report) {
 ${sample === true ? `<p class="sample">${t("이 보고서는 합성 예시 데이터로 생성했습니다.", "This report uses synthetic sample data.")}</p>` : ""}
 <p>${t("생성 시각", "Generated at")} <time>${html(generatedAt)}</time></p></div></header>
 <main class="sheet"><nav aria-label="${t("보고서 섹션", "Report sections")}"><a href="#pages">${t("페이지 진단", "Page audit")}</a><a href="#search">${t("Google 검색 실적", "Google Search performance")}</a><a href="#answers">${t("AI 답변 관측", "AI answer observations")}</a>${sourceLinks(report)}${aiReferrals ? `<a href="#referrals">${t("AI 유입", "AI referrals")}</a>` : ""}${report.externalSignals ? `<a href="#external-signals">${t("외부 신호", "External signals")}</a>` : ""}${report.geoAssets ? `<a href="#geo-assets">${t("파일 초안", "File drafts")}</a>` : ""}${report.botLogs ? `<a href="#bot-logs">${t("크롤러 로그", "Crawler logs")}</a>` : ""}</nav>
+${actionView(topActions(site.pages), currentLocale())}
 <section aria-labelledby="overview"><h2 id="overview">${t("점검 요약", "Overview")}</h2>${indexingAlerts(site.pages)}<dl class="metrics">
   <div><dt>${t("페이지 점검 완료", "Pages audited")}</dt><dd>${number(site.pages.length - failedPages - unavailablePages)}${t("개", "")}<small>${audited}</small></dd></div>
   ${score ? `<div><dt>${t("CI 규칙 점수", "CI rule score")}</dt><dd>${scoreText}<small>

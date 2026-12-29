@@ -10,6 +10,20 @@ Search Visibility es una CLI y un servidor MCP de código abierto para auditar l
 
 Con tu permiso, la página web usa un ID aleatorio del navegador durante 30 días para contar visitas, auditorías manuales, descargas de informes, copias de prompts y clics en GitHub. Las estadísticas no guardan URL ni IP. Desmarca la casilla para dejar de compartir.
 
+## Laboratorio de optimización
+
+Cada auditoría prioriza hasta tres acciones con pruebas y pasos de verificación. Genera borradores en la web o la extensión para ver cambios de metadatos. La extensión resalta imágenes sin alt y saltos de encabezados durante 30 segundos.
+
+En Importar, abre el laboratorio con una URL y HTML o el [ejemplo](examples/demo/lab.json). Evalúa preguntas, citas de competidores, datos de referencia y rendimiento. Añade un informe anterior para comparar despliegues. Los pasajes requieren revisión y la cobertura no predice las citas.
+
+```sh
+node skills/seo-orchestrator/scripts/visibility.mjs lab examples/demo/lab.json --html > lab.html
+```
+
+MCP · `visibility_lab` → `{ "input": { "pages": [{ "url": "https://example.org/", "html": "<h1>Example</h1>" }] } }`
+
+Revisa el cambio de un archivo HTML estático bajo Git con `search-visibility review-pr page.html https://example.org/`. Tras verificar el destino y los cambios, añadir `--approve <preview-hash>` sube una rama nueva y abre un borrador de PR en GitHub.
+
 ## Inicio rápido (1 minuto)
 
 Requiere Node.js 18 o posterior. `npx -y` ejecuta la CLI publicada en npm sin pedir confirmación de instalación. Sustituye la URL de ejemplo por la página que quieras auditar. La CLI escribe en inglés (`--lang en`) o coreano. Sin `--lang`, los informes salen en coreano (o en el `locale` del archivo de configuración).

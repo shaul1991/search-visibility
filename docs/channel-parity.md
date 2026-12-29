@@ -2,6 +2,31 @@
 
 The project rule is in [AGENTS.md](../AGENTS.md): a feature is done when every channel reflects it. This page records what each channel covers, the limits that cannot be removed, and the gaps that are still open. Update it in the same PR that changes any of them.
 
+## Optimization lab
+
+| Entry | Page review | Combined evidence |
+| --- | --- | --- |
+| CLI | Audit JSON `actions`, report `site.priorities`, Markdown and HTML | `search-visibility lab input.json` or append `--html` |
+| MCP | `audit_url`, `audit_site`, `build_report` | `visibility_lab` with the same object in `input` |
+| Web | Checklist and Worker audit. Request drafts to include `contentReview` | Open Import → Optimization lab. Processing stays local |
+| Extension | Selected URL uses the Worker. Current tab uses DOM-only evidence, with live highlighting for missing alt and skipped headings | The same import panel and downloadable JSON |
+
+### Input contract
+
+From a checkout, run `node skills/seo-orchestrator/scripts/visibility.mjs lab examples/demo/lab.json --html > lab.html`. Start with [the runnable example](../examples/demo/lab.json). Inputs are inline values. The lab never follows a link or opens a path in the JSON.
+
+- `pages` and `competitorPages` accept up to 30 entries combined. Each entry takes `url`, `html` (up to 2,097,152 characters), optional `robotsHeaders`, `bodyComplete` and `type`. Choose `product`, `article`, `docs`, `local`, `software`, `company`, `repository` or `page`. Auto selection uses product, article and docs signals, otherwise page. Missing profile fields are editorial checks. A field suggestion is not a search engine requirement.
+- `questions` accepts up to 50 strings. The existing extractor samples up to 6,000 characters. Review the source before using a draft. The four content checks cover one H1, contiguous heading levels, an extractable summary and no repeated substantial sentence. GEO checks cover external links, dates, identity and structured types. FAQ counts exact questions with an extracted answer. Social checks cover Open Graph title, description and image plus Twitter card. No denominator or incomplete body gives null. These ratios are separate from the existing CI score.
+- `brand`, `domains`, `competitors` and `observations` use the existing AI observation format. Match a competitor page URL to a cited source to compare frequent terms and questions. Group gaps by question, engine, locale, model, region and mode. Repeat candidates include only runs with a gap. Older reports may omit collection conditions. Verify those before repeating a probe. No causal claim is made.
+- `facts` maps a label to accepted strings. Alternatively provide `officialFacts` entries with `label`, `value`, `source`, effective `from` and optional inclusive `until`, `region`, `locale`. Dates use YYYY-MM-DD. Only explicit label/value lines in provided answers are checked. The source is a reference supplied by the operator. `reviewBefore` selects older page dates for manual review.
+- `searchConsole` accepts CSV text. Opportunities use the imported table's weighted CTR. `queryPages` needs paired query and URL rows. `conversions` accepts engine, landing, sessions and convertedSessions per row. `reports` summarizes up to ten site reports.
+- `before` and `after` take saved reports. For a control comparison pass `change` with target and control page labels, date and hypothesis. Matched Search Console windows and an intervening date are required. Contrast subtracts the control change from the target change. Unreadable or absent pages do not count as fixes. A deployment preview compares two supplied snapshots with the same ruleset. It does not run a build.
+- The existing weekly monitor and optional probes supply snapshots. Use the lab AI instructions in a model of your choice after reviewing their contents. No automatic model submission occurs.
+
+### Applying changes
+
+All channels produce review material. A browser cannot write to a Git checkout. Use the local CLI from a trusted checkout with Git and GitHub CLI to preview one tracked static HTML file. Review the repository, base branch, diff and approval value. The optional approved command creates a draft PR on GitHub, never merges it. It requires the remote base to match local HEAD. A failed PR request can leave the pushed branch. Reparse checks cover title and description only. Run your project's tests separately. Framework snippets require integration, including a page ID for WordPress. They are never applied automatically.
+
 ## Web operations
 
 [Optional usage metrics](web-usage.md) measure interactions with the hosted checklist only. Audit inputs, verdicts, reports, AI prompts, local imports, CLI, MCP and the extension are unchanged. Local tools send no usage events.

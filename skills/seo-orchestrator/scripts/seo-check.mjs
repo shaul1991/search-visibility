@@ -11,6 +11,7 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { isCliEntry } from "./cli-entry.mjs";
 
+import { actionPlan, actionView } from "./action-plan.mjs";
 import { parseHtml, checkCanonical, canonicalDeclarations, httpUrl } from "./html.mjs";
 import { renderingEvidence } from "./rendering-evidence.mjs";
 import { imageEvidence, imageFindings } from "./image-content.mjs";
@@ -427,6 +428,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
     ...(framework && { framework }),
     ...(images && { images }),
     ...(pageAccess ? { pageAccess } : { renderingEvidence: renderingEvidence(html, { parsed, structuredData }) }),
+    actions: actionPlan({ pageAccess, indexing, canonical, ciRules, structuredData, page: parsed }),
     ciRules,
     ciScore: scoreCiPages([{ ciRules }]),
     // 사이트 감사가 페이지끼리 비교한 뒤 지운다.
@@ -448,7 +450,7 @@ export async function run(target, { expectIndexable = false, expectExcluded = fa
   return result;
 }
 
-function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess, checkHelp }) {
+function toMarkdown({ actions, target, checkedAt, results, indexing, robots, pageAccess, checkHelp }) {
   const icon = { FAIL: "❌", WARN: "⚠️", INFO: "ℹ️" };
   const order = { FAIL: 0, WARN: 1, INFO: 2 };
   const grouped = new Map();
@@ -470,6 +472,7 @@ function toMarkdown({ target, checkedAt, results, indexing, robots, pageAccess, 
       ...(indexing.omitted ? [`- … +${indexing.omitted}`] : []),
       "",
     ] : []),
+    actionView(actions,currentLocale(),true),
     ...(robots?.scopeNote ? [robots.scopeNote, ""] : []),
     t("| 상태 | 채널 | 항목 | 내용 | Skill | 도움말 키 |", "| Status | Channel | Check | Details | Skill | Help key |"),
     "| --- | --- | --- | --- | --- | --- |",
