@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Extension privacy policy · Search Visibility</title>
+  <meta name="description" content="What the Search Visibility Chrome extension reads, what it stores in your browser, and what it sends to the audit server." />
+  <link rel="canonical" href="https://search-visibility.js.org/privacy/" />
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0 auto; padding: 24px 20px 64px; max-width: 720px; font: 16px/1.7 system-ui, sans-serif; overflow-wrap: anywhere; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+    article { border-top: 1px solid #8886; margin-top: 32px; }
+    h1 { font-size: 26px; line-height: 1.35; }
+    h2 { font-size: 18px; margin-top: 28px; }
+    li { margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <nav aria-label="Languages">
+    <a href="../">Search Visibility</a>
+    <a href="#en" lang="en">English</a>
+    <a href="#ko" lang="ko">한국어</a>
+    <a href="#ja" lang="ja">日本語</a>
+    <a href="#es" lang="es">Español</a>
+    <a href="#zh" lang="zh">简体中文</a>
+  </nav>
+  <main>
+    <article id="en" lang="en">
+      <h1>Search Visibility extension privacy policy</h1>
+      <p>Effective date: December 29, 2026 · Operator: shaul1991</p>
+      <p><strong>Summary:</strong> The extension needs no account, does not use data for advertising or user tracking, and does not sell data. Audits of the current tab run in your browser. An address is sent to a server for auditing only when you use the features listed below.</p>
+      <h2>1. Information the extension reads</h2>
+      <ul>
+        <li>When you open the extension, it reads the current tab's address, title, metadata, links, structured data and selected text. It also requests robots.txt, llms.txt and llms-full.txt from the same site.</li>
+        <li>On supported AI answer pages, it also reads the question, the answer and the cited links. They are not kept unless you choose to save them.</li>
+      </ul>
+      <h2>2. Information stored only in your browser</h2>
+      <ul>
+        <li>Audit records you save (address, time and results) and AI answers you save (question, answer, cited links and time)</li>
+        <li>Pinned sites, your prompt list and recent launches, and your brand name and domains</li>
+        <li>The latest audit result for pinned sites and local development pages (address, time and counts). This is saved automatically when you open the extension to audit them.</li>
+        <li>Your language setting and the result of the latest version check</li>
+      </ul>
+      <p>This information is not sent to the operator. You can delete saved AI answers and the current page's audit record in the extension, and removing the extension deletes everything. Files you open on the import page are also processed only in your browser.</p>
+      <h2>3. Information sent outside your browser</h2>
+      <ul>
+        <li><strong>Audit server (Cloudflare):</strong> The address is sent when you open the extension with a public address selected, generate drafts for that address, or press the button that compares the page with the bot view. The server reads that public page, audits it and caches the result for about 3 minutes.</li>
+        <li><strong>Right-click menu:</strong> Opens search-visibility.js.org with the selected address. That site is hosted on GitHub Pages and uses the same audit server.</li>
+        <li><strong>GitHub:</strong> The extension checks whether a new version exists. Audited addresses are not sent.</li>
+        <li><strong>AI and search links in the prompt list:</strong> Selecting a link opens that service with the prompt.</li>
+      </ul>
+      <h2>4. Server logs</h2>
+      <p>The audit server's request logs may include the audited address, request time, IP address and browser information. They are used only to find errors and prevent abuse, and are kept at Cloudflare for up to 7 days. Do not audit addresses that contain secrets or personal information.</p>
+      <h2>5. Use and sharing</h2>
+      <p>Data is used only to provide the audit features, find errors and prevent abuse. It is not shared with anyone other than the services listed above. The use of information complies with the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
+      <h2>6. Changes and contact</h2>
+      <p>If this policy changes, this page and its effective date will be updated. Contact: <a href="https://github.com/shaul1991/search-visibility/issues">github.com/shaul1991/search-visibility/issues</a> (this is a public board, so do not post personal information).</p>
+    </article>
+    <article id="ko" lang="ko">
+      <h1>Search Visibility 확장 프로그램 개인정보처리방침</h1>
+      <p>시행일: 2026년 12월 29일 · 운영자: shaul1991</p>
+      <p><strong>요약:</strong> 이 확장은 계정을 요구하지 않고, 광고나 이용자 추적에 데이터를 쓰지 않으며, 데이터를 팔지 않습니다. 현재 탭 점검은 브라우저 안에서 처리합니다. 아래에 적은 기능을 쓸 때만 점검할 주소를 서버로 보냅니다.</p>
+      <h2>1. 확장이 읽는 정보</h2>
+      <ul>
+        <li>확장을 열면 현재 탭의 주소, 제목, 메타데이터, 링크, 구조화 데이터, 선택한 글을 읽습니다. 같은 사이트의 robots.txt, llms.txt, llms-full.txt도 요청합니다.</li>
+        <li>지원하는 AI 답변 페이지에서는 질문, 답변, 인용 링크도 읽습니다. 저장을 누르기 전에는 보관하지 않습니다.</li>
+      </ul>
+      <h2>2. 브라우저에만 저장하는 정보</h2>
+      <ul>
+        <li>직접 저장한 점검 기록(주소, 시각, 결과)과 AI 답변(질문, 답변, 인용 링크, 시각)</li>
+        <li>고정한 사이트, 질문 목록과 최근 실행 기록, 브랜드 이름과 도메인</li>
+        <li>고정한 사이트와 로컬 개발 페이지의 최근 점검 결과(주소, 시각, 개수). 확장을 열어 점검하면 자동으로 저장합니다.</li>
+        <li>언어 설정과 최신 버전 확인 결과</li>
+      </ul>
+      <p>이 정보는 운영자에게 전송하지 않습니다. AI 답변과 현재 페이지의 점검 기록은 확장에서 지울 수 있고, 확장을 삭제하면 모두 지워집니다. 가져오기 화면에서 연 파일도 브라우저 안에서만 처리합니다.</p>
+      <h2>3. 외부로 보내는 정보</h2>
+      <ul>
+        <li><strong>점검 서버(Cloudflare):</strong> 공개 주소를 선택한 채 확장을 열거나, 그 주소의 초안을 만들거나, 봇 화면과 비교하는 단추를 누르면 해당 주소를 보냅니다. 서버는 그 공개 페이지를 읽어 점검하고 결과를 약 3분간 캐시합니다.</li>
+        <li><strong>우클릭 메뉴:</strong> 선택한 주소를 담아 search-visibility.js.org를 엽니다. 이 사이트는 GitHub Pages에서 제공되며 같은 점검 서버를 씁니다.</li>
+        <li><strong>GitHub:</strong> 새 버전이 있는지 확인합니다. 점검 주소는 보내지 않습니다.</li>
+        <li><strong>질문 목록의 AI·검색 링크:</strong> 누르면 해당 질문을 담아 그 서비스를 엽니다.</li>
+      </ul>
+      <h2>4. 서버 로그</h2>
+      <p>점검 서버의 요청 로그에는 점검한 주소, 요청 시각, IP 주소, 브라우저 정보가 포함될 수 있습니다. 오류 확인과 남용 방지에만 쓰며 Cloudflare에 최대 7일 보관됩니다. 비밀값이나 개인정보가 든 주소는 점검하지 마세요.</p>
+      <h2>5. 이용과 공유</h2>
+      <p>데이터는 점검 기능 제공, 오류 확인, 남용 방지에만 씁니다. 위에 적은 서비스 외에는 공유하지 않습니다. Chrome 웹 스토어 사용자 데이터 정책과 제한적 사용 요건을 따릅니다.</p>
+      <h2>6. 변경과 문의</h2>
+      <p>내용이 바뀌면 이 페이지와 시행일을 고칩니다. 문의: <a href="https://github.com/shaul1991/search-visibility/issues">github.com/shaul1991/search-visibility/issues</a> (공개 게시판이므로 개인정보는 적지 마세요)</p>
+    </article>
+    <article id="ja" lang="ja">
+      <h1>Search Visibility 拡張機能のプライバシーポリシー</h1>
+      <p>施行日：2026年12月29日 · 運営者：shaul1991</p>
+      <p><strong>概要：</strong>この拡張機能はアカウントを必要とせず、広告や利用者の追跡にデータを使用せず、データを販売しません。現在のタブの点検はブラウザ内で処理します。点検するURLをサーバーに送信するのは、以下に記載した機能を使用したときだけです。</p>
+      <h2>1. 拡張機能が読み取る情報</h2>
+      <ul>
+        <li>拡張機能を開くと、現在のタブのURL、タイトル、メタデータ、リンク、構造化データ、選択したテキストを読み取ります。同じサイトのrobots.txt、llms.txt、llms-full.txtも取得します。</li>
+        <li>対応するAI回答ページでは、質問、回答、引用リンクも読み取ります。保存を選ぶまでは保持しません。</li>
+      </ul>
+      <h2>2. ブラウザ内にのみ保存する情報</h2>
+      <ul>
+        <li>自分で保存した点検記録（URL、時刻、結果）とAI回答（質問、回答、引用リンク、時刻）</li>
+        <li>固定したサイト、質問リストと最近の実行記録、ブランド名とドメイン</li>
+        <li>固定したサイトとローカル開発ページの最新の点検結果（URL、時刻、件数）。拡張機能を開いて点検すると自動的に保存されます。</li>
+        <li>言語設定と最新バージョンの確認結果</li>
+      </ul>
+      <p>これらの情報は運営者に送信されません。AI回答と現在のページの点検記録は拡張機能内で削除でき、拡張機能を削除するとすべて消去されます。インポート画面で開いたファイルもブラウザ内でのみ処理します。</p>
+      <h2>3. 外部に送信する情報</h2>
+      <ul>
+        <li><strong>点検サーバー（Cloudflare）：</strong>公開URLを選択した状態で拡張機能を開く、そのURLの下書きを生成する、またはボットから見た画面と比較するボタンを押すと、該当するURLを送信します。サーバーはその公開ページを読み取って点検し、結果を約3分間キャッシュします。</li>
+        <li><strong>右クリックメニュー：</strong>選択したURLを付けてsearch-visibility.js.orgを開きます。このサイトはGitHub Pagesで提供され、同じ点検サーバーを使用します。</li>
+        <li><strong>GitHub：</strong>新しいバージョンの有無を確認します。点検したURLは送信しません。</li>
+        <li><strong>質問リストのAI・検索リンク：</strong>選択すると、その質問を付けて該当サービスを開きます。</li>
+      </ul>
+      <h2>4. サーバーログ</h2>
+      <p>点検サーバーのリクエストログには、点検したURL、リクエスト時刻、IPアドレス、ブラウザ情報が含まれる場合があります。エラーの確認と不正利用の防止にのみ使用し、Cloudflareに最大7日間保管されます。秘密情報や個人情報を含むURLは点検しないでください。</p>
+      <h2>5. 利用と共有</h2>
+      <p>データは点検機能の提供、エラーの確認、不正利用の防止にのみ使用します。上記のサービス以外とは共有しません。Chrome ウェブストアのユーザーデータ ポリシーと、限定的な使用の要件に従います。</p>
+      <h2>6. 変更とお問い合わせ</h2>
+      <p>内容が変わる場合は、このページと施行日を更新します。お問い合わせ：<a href="https://github.com/shaul1991/search-visibility/issues">github.com/shaul1991/search-visibility/issues</a>（公開の掲示板のため、個人情報は書き込まないでください）</p>
+    </article>
+    <article id="es" lang="es">
+      <h1>Política de privacidad de la extensión Search Visibility</h1>
+      <p>Fecha de entrada en vigor: 29 de diciembre de 2026 · Responsable: shaul1991</p>
+      <p><strong>Resumen:</strong> La extensión no requiere una cuenta, no usa datos para publicidad ni para rastrear a los usuarios y no vende datos. La auditoría de la pestaña actual se realiza en el navegador. La dirección que se va a auditar solo se envía a un servidor cuando usas las funciones indicadas a continuación.</p>
+      <h2>1. Información que lee la extensión</h2>
+      <ul>
+        <li>Al abrir la extensión, se leen la dirección, el título, los metadatos, los enlaces, los datos estructurados y el texto seleccionado de la pestaña actual. También se solicitan robots.txt, llms.txt y llms-full.txt del mismo sitio.</li>
+        <li>En las páginas de respuestas de IA compatibles, también se leen la pregunta, la respuesta y los enlaces citados. No se conservan a menos que decidas guardarlos.</li>
+      </ul>
+      <h2>2. Información guardada solo en el navegador</h2>
+      <ul>
+        <li>Los registros de auditoría que guardas (dirección, hora y resultados) y las respuestas de IA que guardas (pregunta, respuesta, enlaces citados y hora)</li>
+        <li>Los sitios fijados, la lista de preguntas y sus usos recientes, y el nombre y los dominios de tu marca</li>
+        <li>El último resultado de auditoría de los sitios fijados y de las páginas de desarrollo local (dirección, hora y recuentos). Se guarda automáticamente al abrir la extensión para auditarlos.</li>
+        <li>El idioma elegido y el resultado de la última comprobación de versión</li>
+      </ul>
+      <p>Esta información no se envía al responsable. Puedes borrar las respuestas de IA y el registro de auditoría de la página actual en la extensión, y al eliminar la extensión se borra todo. Los archivos que abres en la página de importación también se procesan solo en el navegador.</p>
+      <h2>3. Información que se envía fuera del navegador</h2>
+      <ul>
+        <li><strong>Servidor de auditoría (Cloudflare):</strong> La dirección se envía cuando abres la extensión con una dirección pública seleccionada, generas borradores para esa dirección o pulsas el botón que compara la página con la vista del bot. El servidor lee esa página pública, la audita y guarda el resultado en caché durante unos 3 minutos.</li>
+        <li><strong>Menú contextual:</strong> Abre search-visibility.js.org con la dirección seleccionada. Ese sitio está alojado en GitHub Pages y usa el mismo servidor de auditoría.</li>
+        <li><strong>GitHub:</strong> La extensión comprueba si hay una versión nueva. No se envían las direcciones auditadas.</li>
+        <li><strong>Enlaces de IA y búsqueda de la lista de preguntas:</strong> Al elegir uno, se abre ese servicio con la pregunta.</li>
+      </ul>
+      <h2>4. Registros del servidor</h2>
+      <p>Los registros de solicitudes del servidor de auditoría pueden incluir la dirección auditada, la hora de la solicitud, la dirección IP y la información del navegador. Solo se usan para detectar errores y evitar abusos, y se conservan en Cloudflare durante un máximo de 7 días. No audites direcciones que contengan secretos o datos personales.</p>
+      <h2>5. Uso y divulgación</h2>
+      <p>Los datos solo se usan para ofrecer las funciones de auditoría, detectar errores y evitar abusos. No se comparten con nadie más que los servicios indicados arriba. Se cumple la política de datos de usuario de Chrome Web Store, incluidos los requisitos de uso limitado.</p>
+      <h2>6. Cambios y contacto</h2>
+      <p>Si esta política cambia, se actualizarán esta página y la fecha de entrada en vigor. Contacto: <a href="https://github.com/shaul1991/search-visibility/issues">github.com/shaul1991/search-visibility/issues</a> (es un foro público, así que no publiques datos personales).</p>
+    </article>
+    <article id="zh" lang="zh">
+      <h1>Search Visibility 扩展程序隐私政策</h1>
+      <p>生效日期：2026年12月29日 · 运营者：shaul1991</p>
+      <p><strong>摘要：</strong>本扩展程序不要求注册账号，不将数据用于广告或跟踪用户，也不出售数据。对当前标签页的检查在浏览器内完成。只有在您使用下列功能时，才会将要检查的网址发送到服务器。</p>
+      <h2>1. 扩展程序读取的信息</h2>
+      <ul>
+        <li>打开扩展程序时，会读取当前标签页的网址、标题、元数据、链接、结构化数据和选中的文字，并请求同一网站的 robots.txt、llms.txt 和 llms-full.txt。</li>
+        <li>在支持的 AI 回答页面上，还会读取问题、回答和引用链接。在您选择保存之前，不会保留这些内容。</li>
+      </ul>
+      <h2>2. 仅存储在浏览器中的信息</h2>
+      <ul>
+        <li>您主动保存的检查记录（网址、时间、结果）和 AI 回答（问题、回答、引用链接、时间）</li>
+        <li>固定的网站、问题列表及最近的打开记录、品牌名称和域名</li>
+        <li>固定网站和本地开发页面的最近检查结果（网址、时间、数量）。打开扩展程序进行检查时会自动保存。</li>
+        <li>语言设置和最新版本的检查结果</li>
+      </ul>
+      <p>这些信息不会发送给运营者。您可以在扩展程序中删除 AI 回答和当前页面的检查记录；移除扩展程序后，所有信息都会被删除。在导入页面打开的文件也只在浏览器内处理。</p>
+      <h2>3. 发送到外部的信息</h2>
+      <ul>
+        <li><strong>检查服务器（Cloudflare）：</strong>当您在选中公开网址的情况下打开扩展程序、为该网址生成草稿，或点击与爬虫视图比较的按钮时，会发送相应网址。服务器读取并检查该公开页面，并将结果缓存约 3 分钟。</li>
+        <li><strong>右键菜单：</strong>携带选中的网址打开 search-visibility.js.org。该网站由 GitHub Pages 托管，并使用同一检查服务器。</li>
+        <li><strong>GitHub：</strong>检查是否有新版本。不会发送检查过的网址。</li>
+        <li><strong>问题列表中的 AI 和搜索链接：</strong>点击后会携带该问题打开相应服务。</li>
+      </ul>
+      <h2>4. 服务器日志</h2>
+      <p>检查服务器的请求日志可能包含检查的网址、请求时间、IP 地址和浏览器信息。日志仅用于排查错误和防止滥用，在 Cloudflare 最多保留 7 天。请勿检查包含机密或个人信息的网址。</p>
+      <h2>5. 使用与共享</h2>
+      <p>数据仅用于提供检查功能、排查错误和防止滥用。除上述服务外，不会与他人共享。我们遵守 Chrome 应用商店的用户数据政策，包括有限使用要求。</p>
+      <h2>6. 变更与联系方式</h2>
+      <p>如内容有变更，将更新本页面和生效日期。联系方式：<a href="https://github.com/shaul1991/search-visibility/issues">github.com/shaul1991/search-visibility/issues</a>（这是公开讨论区，请勿填写个人信息）</p>
+    </article>
+  </main>
+</body>
+</html>
