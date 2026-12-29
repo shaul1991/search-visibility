@@ -1,5 +1,6 @@
 // GitHub Pages(search-visibility.js.org)에 올릴 정적 파일을 만든다.
 // 점검 화면은 Worker가 그리는 HTML이고, import/는 파일을 브라우저에서만 처리하는 가져오기·비교 화면이다.
+// privacy/는 Chrome 웹 스토어에 등록하는 확장 프로그램 개인정보처리방침이다.
 // 사용법: node scripts/build-pages.mjs <출력 폴더>
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -81,9 +82,11 @@ export async function buildPages(outDir) {
   ]);
   const copies = new Map([
     ["logo.png", "docs/assets/logo.png"],
+    ["privacy/index.html", "web/privacy.html"],
     ...[...BROWSER_SOURCES].map(([name, source]) => [`import/lib/${name}`, source]),
   ]);
   await mkdir(join(out, "import", "lib"), { recursive: true });
+  await mkdir(join(out, "privacy"), { recursive: true });
   for (const [path, body] of texts) await writeFile(join(out, path), body);
   for (const [path, source] of copies) await copyFile(new URL(source, root), join(out, path));
   return [...texts.keys(), ...copies.keys()];

@@ -57,7 +57,23 @@ test("the checklist files are the Worker responses with the API base rewritten",
   assert.equal(built(".nojekyll"), "");
   for (const name of ["robots.txt", "sitemap.xml", "llms.txt"]) assert.equal(built(name), await served(`/${name}`), name);
   assert.deepEqual(readFileSync(join(out, "logo.png")), readFileSync(join(root, "docs/assets/logo.png")));
-  assert.deepEqual(readdirSync(out).sort(), [".nojekyll", "CNAME", "import", "index.html", "llms.txt", "logo.png", "robots.txt", "sitemap.xml"]);
+  assert.deepEqual(readdirSync(out).sort(), [".nojekyll", "CNAME", "import", "index.html", "llms.txt", "logo.png", "privacy", "robots.txt", "sitemap.xml"]);
+});
+
+test("the extension privacy policy has the same sections in 5 languages and runs no scripts", () => {
+  const html = built("privacy/index.html");
+  assert.equal(html, read("web/privacy.html"));
+  assert.doesNotMatch(html, /<script|\son\w+=/i);
+  assert.match(html, /<link rel="canonical" href="https:\/\/search-visibility\.js\.org\/privacy\/" \/>/);
+  const articles = [...html.matchAll(/<article id="(\w+)" lang="(\w+)">([\s\S]*?)<\/article>/g)];
+  assert.deepEqual(articles.map(([, id]) => id), ["en", "ko", "ja", "es", "zh"]);
+  for (const [, id, lang, body] of articles) {
+    assert.equal(lang, id);
+    assert.ok(html.includes(`<a href="#${id}" lang="${id}">`), id);
+    assert.equal(body.match(/<h2>/g).length, 6, id);
+    assert.equal(body.match(/<li>/g).length, 10, id);
+    for (const word of ["Cloudflare", "GitHub", "robots.txt", "llms-full.txt", "2026"]) assert.ok(body.includes(word), `${id}: ${word}`);
+  }
 });
 
 test("the import folder holds every browser module and loads only its own files", async () => {
