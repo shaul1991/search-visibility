@@ -1,3 +1,4 @@
+import { actionView, contentView } from "../skills/seo-orchestrator/scripts/action-plan.mjs";
 import { collectUsage, usageClient } from "./usage.mjs";
 import { CRAWLER_SCOPE_NOTES } from "../skills/seo-orchestrator/scripts/robots.mjs";
 import { AUDIT_CHECK_HELP, AUDIT_HELP_COPY, FINDING_HELP_ALIASES, auditHelp, findingHelpKey, renderAuditHelp } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
@@ -434,6 +435,8 @@ function renderHtml(origin) {
     const llmsPromptLines = ${llmsPromptLines.toString()};
     const localizeLlmsItems = ${localizeLlmsItems.toString()};
     const IMAGE_COPY = ${JSON.stringify(IMAGE_COPY)};
+    const contentView = ${contentView.toString()};
+    const actionView = ${actionView.toString()};
     const imageFindings = ${imageFindings.toString()};
     const localizeImageItems = ${localizeImageItems.toString()};
     const AUDIT_CHECK_HELP = ${JSON.stringify(AUDIT_CHECK_HELP)};
@@ -542,7 +545,7 @@ function renderHtml(origin) {
         toolsTitle: "공식 검증 도구로 이어서 확인",
         truncatedNote: "페이지가 점검 한도를 넘어 앞부분만 읽었습니다. 읽은 범위에서 찾지 못한 항목은 미확인입니다.",
         singlePageNote: "한 페이지만 점검합니다. 다른 페이지와 제목이나 설명이 같은지는 확인하지 않았습니다.",
-        importTitle: "자료 가져오기 · 보고서 비교",
+        importTitle: "자료 가져오기 · 보고서 비교 · 최적화 실험실",
         importSub: "Search Console, URL 검사, Google·Bing AI, 네이버, AI 답변 파일을 브라우저에서 처리합니다. 저장한 report.json 한 건을 열거나 최대 열 건을 비교할 수 있습니다.",
         importLink: "가져오기·비교 화면 열기",
         footerTitle: "공식 채널 · 커뮤니티",
@@ -619,7 +622,7 @@ function renderHtml(origin) {
         toolsTitle: "Verify further with official tools",
         truncatedNote: "The page exceeds the audit limit, so only the first part was read. Items not found in that part are unverified.",
         singlePageNote: "This audit reads one page. Whether other pages use the same title or description was not checked.",
-        importTitle: "Import data & compare reports",
+        importTitle: "Import data & compare reports · Optimization lab",
         importSub: "Process Search Console, URL Inspection, Google/Bing AI, Naver and AI answer files in your browser. Open one saved report.json or compare up to ten.",
         importLink: "Open import & compare",
         footerTitle: "Official Channels & Community",
@@ -696,7 +699,7 @@ function renderHtml(origin) {
         toolsTitle: "公式検証ツールでさらに確認",
         truncatedNote: "ページが診断の上限を超えたため、先頭部分のみ読み取りました。その範囲で見つからなかった項目は未確認です。",
         singlePageNote: "1ページのみを診断します。他のページとタイトルや説明が重複していないかは確認していません。",
-        importTitle: "データの取り込みとレポート比較",
+        importTitle: "データの取り込みとレポート比較 · 最適化ラボ",
         importSub: "Search Console、URL 検査、Google・Bing の AI、Naver、AI 回答のファイルをブラウザ内で処理します。保存した report.json を開いたり、最大10件を比較したりできます。",
         importLink: "取り込み・比較画面を開く",
         footerTitle: "公式チャンネル・コミュニティ",
@@ -773,7 +776,7 @@ function renderHtml(origin) {
         toolsTitle: "Verificar con herramientas oficiales",
         truncatedNote: "La página supera el límite de la auditoría y solo se leyó la primera parte. Lo que no aparece en esa parte queda sin verificar.",
         singlePageNote: "Esta auditoría lee una sola página. No se comprobó si otras páginas usan el mismo título o la misma descripción.",
-        importTitle: "Importar datos y comparar informes",
+        importTitle: "Importar datos y comparar informes · Laboratorio de optimización",
         importSub: "Procesa archivos de Search Console, Inspección de URL, IA de Google y Bing, Naver y respuestas de IA en tu navegador. Abre un report.json guardado o compara hasta diez.",
         importLink: "Abrir importación y comparación",
         footerTitle: "Canales oficiales y comunidad",
@@ -850,7 +853,7 @@ function renderHtml(origin) {
         toolsTitle: "使用官方工具进一步验证",
         truncatedNote: "页面超过检测上限，仅读取了开头部分。在该部分中未发现的项目均为未确认。",
         singlePageNote: "仅检查一个页面，未确认其他页面是否使用相同的标题或描述。",
-        importTitle: "导入数据并对比报告",
+        importTitle: "导入数据并对比报告 · 优化实验室",
         importSub: "在浏览器内处理 Search Console、网址检查、Google/Bing AI、Naver 和 AI 回答文件。可以打开一份已保存的 report.json，或比较最多十份报告。",
         importLink: "打开导入与对比页面",
         footerTitle: "官方频道与社区",
@@ -1088,6 +1091,7 @@ function renderHtml(origin) {
       }
       if (gate?.minScore !== undefined) lines.push((ROADMAP_COPY[currentLang] || ROADMAP_COPY.en).score + " · " +
         (gate.score?.value ?? (COPY[currentLang] || COPY.en).ci.status.unverified) + " / " + gate.minScore);
+      if (data.actions?.length) lines.push(actionView(data.actions, currentLang, true));
       lines.push(gate ? (ROADMAP_COPY[currentLang] || ROADMAP_COPY.en).verifyGate : t.after, verifyCmd);
       return lines.join("\\n");
     }
@@ -1193,6 +1197,7 @@ function renderHtml(origin) {
       const score = data.pageAccess ? esc(accessCopy.scoreUnavailable)
         : esc(data.score) + '<span style="font-size:16px;font-weight:600;color:var(--muted)"> / 100</span>';
       results.innerHTML =
+        actionView(data.actions, lang) +
         (data.pageAccess ? '' : indexingBanner(data, c)) +
         '<div class="summary-grid">' +
           '<div class="stat-card"><div class="stat-label">' + esc(c.scoreLabel) + help(data.pageAccess ? "access" : "checklist-score", c.scoreLabel) + '</div><div class="stat-value">' + score + '</div>' +
@@ -1223,6 +1228,7 @@ function renderHtml(origin) {
         renderSnapshotDiff(diff, lang, esc) +
         (data.pageAccess ? '' : renderSocialPreview(data.preview, lang, esc, previewPlatform)) +
         renderCiGate(gate, CI_RULES, c.ci, gateOpen, esc, data.ciScore, roadmap, lang, renderAuditHelp, findingHelpKey) +
+        (data.pageAccess ? '' : contentView(data.contentReview,lang)) +
         (data.pageAccess ? '' : renderDrafts(data.generation, roadmap, esc)) +
         '<section class="card prompt-card">' +
           '<h2 class="cat-title"><span>' + esc(c.promptTitle) + '</span><button type="button" class="btn-primary" id="copy-prompt-btn">' + esc(c.copyPrompt) + '</button></h2>' +

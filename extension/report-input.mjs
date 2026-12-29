@@ -1,5 +1,6 @@
 // 설정 객체와 자료 읽기 함수로 report.json을 만든다. CLI·MCP·웹·확장이 같은 설정 규칙을 쓴다.
 // 브라우저에서도 읽으므로 Node 전용 API를 쓰지 않는다.
+import { priorities } from "./action-plan.mjs";
 import { currentLocale, t, validateLocale, withLocale } from "./locale.mjs";
 import { analyzeObservations } from "./observations.mjs";
 import { parseSearchPerformance } from "./search-performance.mjs";
@@ -151,7 +152,8 @@ async function collect(config, locale, { readText, readJson, audit, referrals, f
   }
   const probe = probeReportSection(ai);
   return {
-    schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, site, searchPerformance, ai,
+    site:site.pages.length ? {...site,priorities:priorities(site.pages)}:site,
+    schemaVersion: 1, locale, generatedAt: new Date().toISOString(), brand: config.brand || "", sample: config.sample === true, searchPerformance, ai,
     ...((rules || threshold !== undefined) && { ciGate: evaluateSiteCiGate(rules ?? [], site, threshold) }),
     ...(aiReferrals && { aiReferrals }), ...(aiPerformance && { aiPerformance }), ...(naver && { naverSearchAdvisor: naver }),
     ...(inspections && { urlInspection: analyzeUrlInspections(inspections, site.pages) }),

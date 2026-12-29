@@ -1,3 +1,4 @@
+import { runLab } from "./visibility-lab.mjs";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { currentLocale, t } from "./locale.mjs";
@@ -119,6 +120,7 @@ const tools = new Map([
     { before: object, after: object }, ({ before, after }) => compareReports(before, after)),
   tool("compare_report_history", "Compare 2–10 Search Visibility reports in supplied order. Each adjacent pair respects the same comparison conditions.", ["reports"],
     { reports: array(object, 10) }, ({ reports }) => compareHistory(reports)),
+  tool("visibility_lab", "Local optimization review. input accepts pages [{url,html,type?}], questions, brand, domains, competitors, competitorPages, observations, facts, officialFacts [{label,value,source,from,until?,region?,locale?}], reviewBefore, queryPages, conversions, reports, searchConsole CSV, before and after reports, change {target,control,date,hypothesis}. Returns candidates, drafts and measured changes. No publication.", ["input"], {input:object}, ({input})=>runLab(input)),
   tool("render_report", "Return self-contained HTML for a saved Search Visibility v1 report.", ["report"],
     { report: object, lang: { type: "string", enum: ["ko", "en"] } }, ({ report, lang }) => ({ html: renderSavedReport(report, lang) })),
   tool("generate_geo_assets", "Generate local-review drafts from a site URL or inline pages. Provide pages as objects with html, url, and optionally observed X-Robots-Tag lines in robotsHeaders. Provide robotsText for inline robots rules. robotsPolicy accepts search/training/grounding/user set to allow or block.", [],

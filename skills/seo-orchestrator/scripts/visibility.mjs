@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+import { priorities, actionView } from "./action-plan.mjs";
+import { runLab } from "./visibility-lab.mjs";
+import { labHtml } from "./lab-ui.mjs";
 import { t, currentLocale, withLocale } from "./locale.mjs";
 import { link, mkdir, mkdtemp, readFile, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { dirname, basename, join, relative, resolve } from "node:path";
@@ -36,6 +39,8 @@ const BRAND_OPTIONS = ["brand-name", "brand-logo", "accent-color"];
 const help = () => (currentLocale() === "en" ? `Usage: search-visibility <config.json|URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
        search-visibility --url <URL> [--out <new folder>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
        search-visibility --ai-referrals <file> [--out <new folder>] [--lang en|ko]
+       search-visibility review-pr <file.html> <URL> [--approve <preview-hash>]
+       search-visibility lab <input.json> [--html] [--lang en|ko]
        search-visibility init [config.json] [--lang en|ko]
        search-visibility compare <before.report.json> <after.report.json> [--out <new folder>] [--lang en|ko]
        search-visibility render <report.json> --output <new file.html> [--brand-name <name>] [--brand-logo <https URL>] [--accent-color <#hex>]
@@ -72,6 +77,8 @@ The default output is a new folder under visibility-reports/ in the current dire
 Exit codes: 0 completed, 1 gate violation, 2 input, collection, write or unverified gate.` : `사용법: search-visibility <설정.json|URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
         search-visibility --url <URL> [--out <새 폴더>] [--fail-on-findings] [--crawl [--max-pages n]] [--ai-referrals <file>] [--expect-excluded] [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>] [--lang en|ko]
         search-visibility --ai-referrals <파일> [--out <새 폴더>] [--lang en|ko]
+        search-visibility review-pr <파일.html> <URL> [--approve <미리보기 해시>]
+        search-visibility lab <입력.json> [--html] [--lang en|ko]
         search-visibility init [설정.json] [--lang en|ko]
         search-visibility compare <변경전.report.json> <변경후.report.json> [--out <새 폴더>] [--lang en|ko]
         search-visibility render <report.json> --output <새 파일.html> [--brand-name <이름>] [--brand-logo <https URL>] [--accent-color <#hex>]
@@ -458,6 +465,27 @@ async function initConfig(file) {
 
 async function main() {
   const argv = process.argv.slice(2);
+  if (argv[0] === "review-pr") {
+    if (argv.length !== 3 && !(argv.length === 5 && argv[3] === "--approve" && argv[4])) throw new Error(help());
+    const { reviewPr } = await import("./review-pr.mjs");
+    console.log(JSON.stringify(await reviewPr(argv[1], argv[2], argv[4]), null, 2));
+    return 0;
+  }
+  if (argv[0] === "lab") {
+    const { values, positionals } = parseArgs({
+      args: argv.slice(1), allowPositionals: true, options: { html: { type: "boolean" }, lang: { type: "string" } },
+    });
+    if (positionals.length !== 1) throw new Error(help());
+    const config = await readJson(positionals[0]);
+    if (values.lang !== undefined) config.lang = values.lang;
+    const result = runLab(config);
+    if (values.html) {
+      const start = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">' +
+        '<title>Search Visibility</title><main style="max-width:850px;margin:auto;font:16px/1.6 system-ui">';
+      console.log(start + labHtml(result, config.lang) + '</main>');
+    } else console.log(JSON.stringify(result, null, 2));
+    return 0;
+  }
   const args = argv.map((arg, index) => ["--generate", "--probe"].includes(arg) &&
     (argv[index + 1] === undefined || argv[index + 1].startsWith("-")) ? arg + "=" : arg);
   const {values, positionals, tokens} = parseArgs({args, allowPositionals:true, tokens:true, options:{
@@ -711,6 +739,8 @@ function printAuditSummary(report, files) {
     ? `Pages: ${pages.length} · Search Console rows: ${rows} · AI answers: ${answers}`
     : `페이지 ${pages.length}개 · Search Console ${rows}행 · AI 답변 ${answers}건`;
   console.log(`${sample}${summary}\n${files}`);
+  const next = actionView(priorities(pages), currentLocale(), true);
+  if (next) console.log(next);
   for (const line of summaryLines(report)) console.log(line);
   for (const line of indexingLines(pages)) console.log(line);
   if (report.aiReferrals) {

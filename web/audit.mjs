@@ -1,3 +1,5 @@
+import { reviewPage } from "../skills/seo-orchestrator/scripts/content-review.mjs";
+import { actionPlan } from "../skills/seo-orchestrator/scripts/action-plan.mjs";
 import { canonicalDeclarations, checkCanonical, parseHtml } from "../skills/seo-orchestrator/scripts/html.mjs";
 import { auditHelpMap, findingHelpKey } from "../skills/seo-orchestrator/scripts/audit-help.mjs";
 import { CI_SEVERITIES, applyCiSeverity, checkCiRules, ciGateSarif, ciPageFindings, evaluateCiGate, scoreCiPages, validateCiRules, validateMinScore } from "../skills/seo-orchestrator/scripts/ci-gate.mjs";
@@ -364,6 +366,8 @@ export async function runWebAudit(inputUrl, { lang = "ko", intent = "index", fai
       const indexingText = pageAccess ? { title: describePageAccess(pageAccess, locale), notes: [] } : describeIndexing(indexing, locale);
       return {
         locale,
+        ...(draftPage && !pageAccess && {contentReview: reviewPage({url: finalUrl.href, html:pageRes.body, robotsHeaders:xRobots, bodyComplete:!truncated, mergedHeaders:true})}),
+        actions: actionPlan({pageAccess, indexing, canonical, ciRules, structuredData, page: pageAccess ? null : page, truncated}),
         checkedAt: new Date().toISOString(),
         inputUrl: startUrl.href,
         finalUrl: finalUrl.href,

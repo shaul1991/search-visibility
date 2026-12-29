@@ -75,7 +75,7 @@ test("MCP stdio negotiates versions and handles JSON-RPC framing, notifications 
   const { tools } = (await rpc.request("tools/list")).result;
   assert.deepEqual(tools.map(tool => tool.name), [
     "audit_url", "audit_site", "build_report", "compare_reports", "compare_report_history",
-    "render_report", "generate_geo_assets", "probe_ai_answers", "analyze_crawler_logs", "analyze_observations",
+    "visibility_lab", "render_report", "generate_geo_assets", "probe_ai_answers", "analyze_crawler_logs", "analyze_observations",
     "check_ecosystem", "merge_external_signals", "generate_geo_patches", "parse_bot_logs",
   ]);
   assert.equal((await rpc.request("unknown")).error.code, -32601);
@@ -547,4 +547,14 @@ test("CI policy returns the same rule statuses, reasons and evidence in CLI, MCP
   assert.equal(cliPage.ciRules.noindex.status, "fail");
   assert.equal(cliPage.ciRules["missing-canonical"].status, "pass");
   assert.deepEqual(cliPage.ciRules["blocked-ai-bots"].values, ["OAI-SearchBot"]);
+});
+
+test("visibility_lab returns the same local review through MCP and the CLI", async t => {
+  const rpc = client(t, "en");
+  await rpc.initialize("2025-11-25");
+  const file = "examples/demo/lab.json";
+  const input = JSON.parse(await readFile(file, "utf8"));
+  const result = await rpc.result("visibility_lab", { input });
+  assert.deepEqual(result, JSON.parse((await execute("lab", file)).stdout));
+  await rpc.close();
 });

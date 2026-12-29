@@ -10,6 +10,20 @@ Search Visibility is an open-source CLI and MCP server for AI search visibility 
 
 The web checklist optionally counts visits, manual audits, report downloads, prompt copies and GitHub clicks using a random browser ID for 30 days. Usage statistics exclude URLs and IP addresses. Uncheck the box to stop sharing.
 
+## Optimization lab
+
+Audits rank the next three actions with evidence and recheck steps. On the web or in the extension, generate drafts to preview metadata edits. The extension can also highlight images without alt and skipped heading levels for 30 seconds.
+
+In Import, open Optimization lab to analyze HTML with a page URL or load the [sample](examples/demo/lab.json). Try questions, rival citations, supplied facts and search performance. Load a previous report to inspect deployment changes. Matching passages are candidates. Signal coverage does not predict citations.
+
+```sh
+node skills/seo-orchestrator/scripts/visibility.mjs lab examples/demo/lab.json --html > lab.html
+```
+
+MCP · `visibility_lab` → `{ "input": { "pages": [{ "url": "https://example.org/", "html": "<h1>Example</h1>" }] } }`
+
+For a tracked static HTML file, preview the diff with `search-visibility review-pr page.html https://example.org/`. Adding `--approve <preview-hash>` pushes a new branch and opens a GitHub draft PR. Check the target and diff first.
+
 ## Quickstart
 
 Requires Node.js 18 or later. `npx -y` runs the published CLI from npm without an install prompt. Replace the example URL with the page you want to audit. Without `--lang`, reports are in Korean (or the config's `locale`), so add `--lang en` for English.

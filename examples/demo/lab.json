@@ -1,0 +1,55 @@
+{
+  "lang": "en",
+  "pages": [
+    {
+      "url": "https://example.org/docs/",
+      "type": "docs",
+      "html": "<html lang=\"en\"><head><title>Help</title></head><body><h1>Cloud plan</h1><h2>Data retention?</h2><p>Cloud data retention is 30 days on the free plan.</p><img src=\"file.png\"></body></html>"
+    }
+  ],
+  "questions": [
+    "Data retention?",
+    "Refunds?"
+  ],
+  "brand": "Cloud",
+  "domains": [
+    "example.org"
+  ],
+  "competitors": [
+    {
+      "brand": "Other",
+      "domains": [
+        "other.example"
+      ]
+    }
+  ],
+  "facts": {
+    "Retention": "30 days"
+  },
+  "observations": [
+    {
+      "engine": "Demo",
+      "query": "Data retention?",
+      "observedAt": "2026-01-01",
+      "answer": "Retention: 60 days",
+      "sources": [
+        "https://other.example/plans"
+      ],
+      "locale": "en",
+      "mode": "web",
+      "region": "US",
+      "run": 1
+    }
+  ],
+  "queryPages": [
+    {
+      "query": "cloud",
+      "url": "https://example.org/"
+    },
+    {
+      "query": "cloud",
+      "url": "https://example.org/docs/"
+    }
+  ],
+  "searchConsole": "Top pages,Clicks,Impressions\nhttps://example.org/,4,100\nhttps://example.org/docs/,1,100"
+}
