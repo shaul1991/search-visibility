@@ -1,0 +1,7 @@
+# Search Visibility Checklist
+> Free live SEO & AI visibility checklist powered by shaul1991/search-visibility.
+
+## Links
+- [Live Checklist](https://search-visibility.js.org/): Audit any public URL for SEO, AI crawlers, llms.txt, social previews, and JSON-LD.
+- [Import & Compare](https://search-visibility.js.org/import/): Process Search Console, URL Inspection, Google/Bing AI, Naver, and AI answer files in the browser and compare up to ten report.json files.
+- [Open Source CLI & MCP](https://github.com/shaul1991/search-visibility): Zero-dependency Node 18+ CLI, BFS crawler, and local MCP server.
