@@ -10,7 +10,7 @@ import { withLocale } from "./locale.mjs";
 function editorialQueue(ai, pages, rivals) {
   const groups = new Map();
   for (const gap of ai?.competition?.citationGaps ?? []) {
-    const key = JSON.stringify([gap.query, gap.engine, gap.locale]);
+    const key = JSON.stringify([gap.query, gap.engine, gap.locale, gap.model, gap.region, gap.mode]);
     const rows = groups.get(key) ?? [];
     rows.push(gap);
     groups.set(key, rows);
@@ -19,7 +19,7 @@ function editorialQueue(ai, pages, rivals) {
     .sort((a, b) => b.length - a.length)
     .slice(0, 50)
     .map((rows) => {
-      const { query, engine, locale } = rows[0];
+      const { query, engine, locale, model, region, mode } = rows[0];
       const options = pages
         .filter((page) => !page.noindex && page.bodyComplete)
         .flatMap((page) => {
@@ -53,15 +53,14 @@ function editorialQueue(ai, pages, rivals) {
         query,
         engine,
         locale,
+        model, region, mode,
         runs: rows.length,
         options,
         gaps,
         brief,
         task: options.length ? "review-page" : "consider-new-page",
         references,
-        repeat: ai.records
-          .filter((r) => r.query === query && r.engine === engine && r.locale === locale)
-          .map(({ query, engine, locale, region, mode, run }) => ({ query, engine, locale, region, mode, run })),
+        repeat: rows.map(({run}) => ({query, engine, locale, model, region, mode, run})),
       };
     });
 }

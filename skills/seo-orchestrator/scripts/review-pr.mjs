@@ -80,7 +80,7 @@ export async function reviewPr(file, url, approval) {
     await writeFile(target, html);
     const diff = git("-C", temp, "diff", "--", path);
     if (!diff) throw new Error("Empty patch");
-    if (!approval) return { repo, base, head, branch, path, edits, diff, approval: key };
+    if (!approval) return { repo, base, head, branch, path, url: pageUrl.href, edits, diff, approval: key };
     if (approval !== key) throw new Error("Preview changed. Review again.");
     if (git("ls-remote", "--heads", "origin", "refs/heads/" + base).split(/\s/)[0] !== head)
       throw new Error("Base branch changed");

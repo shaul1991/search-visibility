@@ -263,3 +263,30 @@ test("review-pr runs in an isolated worktree, rejects stale approval, and leaves
   assert.equal(git("status", "--porcelain"), "");
   assert.equal(git("worktree", "list").trim().split("\n").length, 1);
 });
+
+test("only actual citation gap runs are repeated within a collection context", () => {
+  const row = input.observations[0];
+  const observations = [
+    row,
+    { ...row, run: 2, sources: [page.url] },
+    { ...row, region: "CA", run: 3 },
+    { ...row, mode: "api", run: 4 },
+    { ...row, run: 5 },
+  ];
+  const queue = runLab({ ...input, observations }).editorialQueue;
+  assert.equal(queue.length, 3);
+  assert.deepEqual(queue[0].repeat.map(r => r.run), [1, 5]);
+  assert.deepEqual(queue.map(group => group.runs), [2, 1, 1]);
+  const legacy = { schemaVersion: 1, site: { pages: [] }, ai: structuredClone(runLab(input).ai) };
+  delete legacy.ai.competition.citationGaps[0].run;
+  assert.equal(runLab({after: legacy}).editorialQueue[0].repeat[0].run, undefined);
+});
+
+test("partial fetches and absent schema details do not establish deployment changes", () => {
+  const p = { target: "/docs", ciRules: { noindex: { status: "fail" } }, structuredData: { types: ["Article"] } };
+  const next = { ...p, ciRules: { noindex: { status: "pass" } }, structuredData: {} };
+  for (const evidence of [{truncated:true}, {indexing:{bodyComplete:false}}, {indexing:{httpStatus:403}}]) {
+    assert.deepEqual(deployment([p], [{...next, ...evidence}]), [{target:p.target, state:"unverified"}]);
+  }
+  assert.equal(deployment([p],[next]).some(row=>row.state==="schema-loss"), false);
+});

@@ -66,7 +66,10 @@ export function deployment(before, after) {
     const previous = old.get(target);
     if (
       !previous ||
-      [previous, page].some((p) => p.status != null && (p.status < 200 || p.status >= 300)) ||
+      [previous, page].some((p) => {
+        const status = p.status ?? p.indexing?.httpStatus;
+        return p.truncated || p.indexing?.bodyComplete === false || (status != null && (status < 200 || status >= 300));
+      }) ||
       previous.error ||
       page.error ||
       previous.pageAccess ||
@@ -95,8 +98,8 @@ export function deployment(before, after) {
       page.structuredData &&
       !page.structuredData.omittedBlocks &&
       !previous.structuredData.omittedBlocks &&
-      !page.truncated &&
-      !previous.truncated
+      Array.isArray(page.structuredData.types) &&
+      Array.isArray(previous.structuredData.types)
     )
       for (const type of previous.structuredData.types ?? [])
         if (!page.structuredData.types?.includes(type)) changes.push({ target, rule: type, state: "schema-loss" });
